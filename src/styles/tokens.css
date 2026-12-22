@@ -1,0 +1,150 @@
+/* The values of both themes. Text colours reach a contrast of 4.5:1 on every surface. */
+:root {
+  color-scheme: dark;
+
+  --bg: #0b0d12;
+  /* Title bar and sidebar. The page is a sheet that lies on it. */
+  --frame: #10131b;
+  --surface: #121620;
+  --raised: #191f2b;
+  --hover: #212836;
+  --popup: #171c27;
+
+  --line: #222938;
+  --line-strong: #343d50;
+  --track: #4b556a;
+
+  --ink: #f5f6fa;
+  --ink-2: #a3aaba;
+  --ink-3: #8a92a3;
+
+  --accent: #a79bff;
+  --accent-solid: #6d5deb;
+  --accent-solid-hover: #7969f3;
+  --teal: #39d9c5;
+  --success: #35c98a;
+  --warning: #e7b85c;
+  --danger: #f1757d;
+  --danger-solid: #c93b46;
+  --danger-solid-hover: #d64753;
+
+  /* A hint of light on the upper edge of raised surfaces. */
+  --edge-light: rgb(255 255 255 / 0.045);
+  --shade: rgb(0 0 0 / 0.36);
+  --backdrop: rgb(5 6 10 / 0.66);
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f7f8fb;
+  --frame: #eceef4;
+  --surface: #ffffff;
+  --raised: #ffffff;
+  --hover: #e7eaf1;
+  --popup: #ffffff;
+
+  --line: #e1e4ec;
+  --line-strong: #cbd0dc;
+  --track: #9aa1b1;
+
+  --ink: #151922;
+  --ink-2: #4e5667;
+  --ink-3: #5e6677;
+
+  --accent: #5746d9;
+  --accent-solid: #6553e4;
+  --accent-solid-hover: #5746d9;
+  --teal: #0a7468;
+  --success: #13734a;
+  --warning: #855800;
+  --danger: #be2f3c;
+  --danger-solid: #c93b46;
+  --danger-solid-hover: #b5303b;
+
+  --edge-light: rgb(255 255 255 / 0.9);
+  --shade: rgb(27 33 51 / 0.12);
+  --backdrop: rgb(30 35 50 / 0.38);
+}
+
+@theme {
+  /* Only the colours of the design system exist. A typo or a stock colour has no effect. */
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --ease-*: initial;
+}
+
+@theme inline {
+  --color-transparent: transparent;
+  --color-current: currentColor;
+  --color-white: #ffffff;
+  --color-black: #000000;
+
+  --color-bg: var(--bg);
+  --color-frame: var(--frame);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-hover: var(--hover);
+  --color-popup: var(--popup);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-track: var(--track);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-ink-3: var(--ink-3);
+  --color-accent: var(--accent);
+  --color-accent-solid: var(--accent-solid);
+  --color-accent-solid-hover: var(--accent-solid-hover);
+  --color-teal: var(--teal);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-danger: var(--danger);
+  --color-danger-solid: var(--danger-solid);
+  --color-danger-solid-hover: var(--danger-solid-hover);
+  --color-backdrop: var(--backdrop);
+
+  --font-sans:
+    "Inter Variable", "Segoe UI Variable Text", "Segoe UI", "Yu Gothic UI", "Microsoft YaHei UI", "Malgun Gothic",
+    "Leelawadee UI", "Nirmala UI", sans-serif;
+  --font-subtitle: "Be Vietnam Pro", "Inter Variable", "Segoe UI", sans-serif;
+  --font-mono: "Cascadia Mono", Consolas, monospace;
+
+  --text-2xs: 11px;
+  --text-2xs--line-height: 16px;
+  --text-xs: 12px;
+  --text-xs--line-height: 18px;
+  --text-sm: 13px;
+  --text-sm--line-height: 20px;
+  --text-md: 14px;
+  --text-md--line-height: 22px;
+  --text-lg: 16px;
+  --text-lg--line-height: 24px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 26px;
+  --text-2xl--line-height: 34px;
+
+  --radius-sm: 5px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 9999px;
+
+  --shadow-raised: 0 1px 2px var(--shade), inset 0 1px 0 var(--edge-light);
+  --shadow-panel: 0 1px 3px color-mix(in srgb, var(--shade) 60%, transparent), inset 0 1px 0 var(--edge-light);
+  --shadow-popup: 0 0 0 1px var(--line-strong), 0 12px 32px -8px var(--shade), 0 4px 12px -4px var(--shade);
+
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+
+  --animate-indeterminate: indeterminate 1.4s ease-in-out infinite;
+  @keyframes indeterminate {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
+}

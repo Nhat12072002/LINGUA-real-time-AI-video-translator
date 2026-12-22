@@ -1,0 +1,309 @@
+/** Answers every command from memory, close enough to the real backend to click through the pages. */
+import type { AppEvent, EngineStatus, Session, Settings, Theme, TranscriptSegment } from "@/types";
+import { exampleStatus } from "@/test/app";
+import { appError, defaultSettings, mockBackend } from "@/test/backend";
+import * as data from "./data";
+import { type Scenario, usedBootstrap } from "./scenarios";
+
+type Args = Record<string, unknown>;
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+let counter = 0;
+const newId = () => `new-${(counter += 1)}`;
+
+function text(args: Args, name: string): string {
+  const value = args[name];
+  return typeof value === "string" ? value : "";
+}
+
+function object(args: Args, name: string): Args {
+  const value = args[name];
+  return typeof value === "object" && value !== null ? { ...value } : {};
+}
+
+function find<T extends { id: string }>(list: T[], id: string): T {
+  const entry = list.find((item) => item.id === id);
+  if (!entry) throw appError("not_found", "This entry does not exist any more.");
+  return entry;
+}
+
+/** Drops one entry in place, because the lists are shared by all commands. */
+function remove<T extends { id: string }>(list: T[], id: string) {
+  const index = list.findIndex((item) => item.id === id);
+  if (index >= 0) list.splice(index, 1);
+}
+
+/** The sound of a voice with pauses, for the meters. Only the preview invents sound. */
+function levelsAt(time: number) {
+  const talking = Math.sin(time / 1700) + Math.sin(time / 730) > -0.35;
+  const bars = Array.from({ length: 5 }, (_, index) => {
+    const t = time + index * 10;
+    const syllable = 0.5 + 0.5 * Math.sin(t / 58) * Math.sin(t / 211);
+    return talking ? 0.04 + 0.42 * syllable * (0.65 + 0.35 * Math.random()) : 0.002 + 0.004 * Math.random();
+  });
+  const peak = Math.max(...bars);
+  return { peak, rms: peak * 0.6, speech: talking, bars };
+}
+
+export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
+  const first = usedBootstrap();
+  Object.assign(first, scenario.state?.(first));
+  if (theme) first.settings.general.theme = theme;
+
+  let settings: Settings = first.settings;
+  let status: EngineStatus = first.status;
+  const connections = [...first.connections];
+  const sessions = [...data.sessions];
+  const glossary = [...data.glossary];
+  const stored = new Map<string, TranscriptSegment>();
+  let voices = [...data.voices];
+  let models = [...data.localModels];
+  let timers: number[] = [];
+
+  const emit = (event: AppEvent) => void backend.emit(event);
+  const setStatus = (next: EngineStatus) => {
+    status = next;
+    emit({ type: "status", status });
+    return status;
+  };
+
+  function startLevels() {
+    timers.push(window.setInterval(() => void backend.emitLevels(levelsAt(performance.now())), 50));
+  }
+
+  function stopSession() {
+    for (const timer of timers) window.clearInterval(timer);
+    timers = [];
+    return setStatus(exampleStatus("idle", { features: settings.features }));
+  }
+
+  /** Plays the sample dialogue: heard word by word, then translated. */
+  async function speakDialogue(sessionId: string) {
+    for (let index = 0; status.sessionId === sessionId; index += 1) {
+      const line = data.dialogueLine(index, { id: `${sessionId}-${index}`, sessionId });
+      const words = line.originalText.split(" ");
+      let revision = 1;
+      const show = (change: Partial<TranscriptSegment>) => {
+        const segment = { ...line, translatedText: null, translationStatus: "pending" as const, revision, ...change };
+        revision += 1;
+        if (status.sessionId === sessionId) emit({ type: "segment", segment });
+      };
+      for (let count = 2; count < words.length; count += 2) {
+        show({ originalText: words.slice(0, count).join(" "), transcriptionStatus: "partial" });
+        await pause(320);
+      }
+      show({ translationStatus: "translating" });
+      await pause(900);
+      show({ translatedText: line.translatedText, translationStatus: "done" });
+      await pause(700);
+    }
+  }
+
+  async function start(): Promise<EngineStatus> {
+    const sessionId = newId();
+    setStatus(exampleStatus("starting", { sessionId, detail: "Loading the speech model" }));
+    await pause(900);
+    if (status.sessionId !== sessionId) throw appError("cancelled", "The start was cancelled.");
+    startLevels();
+    void speakDialogue(sessionId);
+    return setStatus(
+      exampleStatus("listening", {
+        sessionId,
+        features: settings.features,
+        speech: settings.features.voice ? data.SERVICES.speech : null,
+      }),
+    );
+  }
+
+  async function download(id: string) {
+    const totalBytes = find(models, id).downloadBytes;
+    for (let part = 0; part < 1; part += 0.05) {
+      emit({
+        type: "download",
+        progress: {
+          modelId: id,
+          state: "downloading",
+          downloadedBytes: totalBytes * part,
+          totalBytes,
+          bytesPerSecond: totalBytes / 6,
+          error: null,
+        },
+      });
+      await pause(300);
+    }
+    models = models.map((model) => (model.id === id ? { ...model, installed: true } : model));
+    emit({
+      type: "download",
+      progress: { modelId: id, state: "installed", downloadedBytes: totalBytes, totalBytes, bytesPerSecond: 0, error: null },
+    });
+  }
+
+  function linesOf(session: Session): TranscriptSegment[] {
+    return Array.from({ length: 36 }, (_, index) => {
+      const id = `${session.id}-${index}`;
+      const line = stored.get(id) ?? data.dialogueLine(index, { id, sessionId: session.id });
+      stored.set(id, line);
+      return line;
+    });
+  }
+
+  function changeLine(id: string, change: Partial<TranscriptSegment>): TranscriptSegment {
+    const line = stored.get(id) ?? data.liveLines.find((segment) => segment.id === id);
+    if (!line) throw appError("not_found", "This line does not exist any more.");
+    const next = { ...line, ...change, revision: line.revision + 1 };
+    stored.set(id, next);
+    emit({ type: "segment", segment: next });
+    return next;
+  }
+
+  const commands: Record<string, (args: Args) => unknown> = {
+    bootstrap: () => first,
+    setup_status: () => scenario.setup ?? data.setup,
+    update_settings: (args) => {
+      settings = { ...settings, ...object(args, "patch") };
+      emit({ type: "settings", settings });
+      return settings;
+    },
+    reset_settings: () => {
+      settings = { ...defaultSettings(), general: settings.general };
+      return settings;
+    },
+    list_audio_devices: () => data.devices,
+    list_audio_apps: () => data.audioApps,
+    start_session: start,
+    stop_session: stopSession,
+
+    save_connection: (args) => {
+      const { apiKey, id, ...input } = object(args, "input");
+      const known = connections.find((connection) => connection.id === id);
+      const base = known ?? { ...data.connections[2], id: newId(), builtin: false, hasKey: false };
+      const saved = Object.assign({ ...base }, input, { hasKey: base.hasKey || Boolean(apiKey), status: "unknown" });
+      if (known) connections.splice(connections.indexOf(known), 1, { ...known, ...saved });
+      emit({ type: "connections", connections: known ? connections : [...connections, { ...data.connections[2]!, ...saved }] });
+      return saved;
+    },
+    delete_connection: (args) => {
+      remove(connections, text(args, "id"));
+      emit({ type: "connections", connections: [...connections] });
+    },
+    test_connection: async () => {
+      await pause(700);
+      return { ok: true, latencyMs: 212, message: "Connected. 12 voices available.", error: null };
+    },
+    list_service_models: (args) =>
+      data.providers
+        .flatMap((provider) => provider.services)
+        .find((service) => service.service === args["service"] && service.models.length > 0)?.models ?? [],
+
+    list_local_models: () => models,
+    download_models: ({ ids }) => {
+      if (Array.isArray(ids)) for (const id of ids) void download(String(id));
+    },
+    cancel_download: (args) =>
+      emit({
+        type: "download",
+        progress: { modelId: text(args, "id"), state: "cancelled", downloadedBytes: 0, totalBytes: 1, bytesPerSecond: 0, error: null },
+      }),
+    delete_model: (args) =>
+      (models = models.map((model) => (model.id === args["id"] ? { ...model, installed: false } : model))),
+
+    list_voices: () => voices,
+    set_favorite_voice: (args) => {
+      const { voiceId } = object(args, "voice");
+      voices = voices.map((voice) => (voice.voiceId === voiceId ? { ...voice, favorite: args["favorite"] === true } : voice));
+    },
+    preview_voice: async (args) => {
+      const voice = { connectionId: text(object(args, "voice"), "connectionId"), voiceId: text(object(args, "voice"), "voiceId") };
+      emit({ type: "voice_preview", voice, state: "loading" });
+      await pause(600);
+      emit({ type: "voice_preview", voice, state: "playing" });
+      setTimeout(() => emit({ type: "voice_preview", voice, state: "stopped" }), 2500);
+    },
+    stop_preview: () => emit({ type: "voice_preview", voice: { connectionId: "", voiceId: "" }, state: "stopped" }),
+
+    list_sessions: (args) => {
+      const query = object(args, "query");
+      const wanted = text(query, "text").toLowerCase();
+      const found = sessions.filter((session) => session.title.toLowerCase().includes(wanted));
+      const offset = Number(query["offset"] ?? 0);
+      return { sessions: found.slice(offset, offset + Number(query["limit"] ?? 50)), total: found.length };
+    },
+    get_session: (args) => {
+      const session = find(sessions, text(args, "id"));
+      const speakers = data.speakers.map((speaker) => ({ ...speaker, sessionId: session.id }));
+      return { session, segments: linesOf(session), speakers };
+    },
+    rename_session: (args) => Object.assign(find(sessions, text(args, "id")), { title: text(args, "title") }),
+    delete_session: (args) => remove(sessions, text(args, "id")),
+    delete_all_sessions: () => sessions.splice(0),
+    update_segment: (args) => {
+      const patch = object(args, "patch");
+      return changeLine(text(args, "id"), {
+        ...patch,
+        ...("originalText" in patch && { transcriptionStatus: "edited" }),
+        ...("translatedText" in patch && { translationStatus: "edited" }),
+      });
+    },
+    retranslate_segment: async (args) => {
+      await pause(900);
+      return changeLine(text(args, "id"), { translatedText: "Câu này vừa được dịch lại.", translationStatus: "done", error: null });
+    },
+    speak_segment: () => pause(600),
+    update_speaker: (args) => {
+      const speaker = Object.assign(find(data.speakers, text(args, "id")), object(args, "patch"));
+      emit({ type: "speakers", speakers: [...data.speakers] });
+      return speaker;
+    },
+    add_speaker: (args) => ({
+      ...data.speakers[2],
+      id: newId(),
+      number: data.speakers.length + 1,
+      name: text(args, "name"),
+      sessionId: text(args, "sessionId"),
+    }),
+    render_export: () =>
+      data.liveLines
+        .slice(0, 6)
+        .map((line, index) => `${index + 1}\n00:00:0${index},000 --> 00:00:0${index + 1},000\n${line.translatedText}\n`)
+        .join("\n"),
+    export_session: () => "Documents\\LINGUA\\The Lighthouse Keeper.srt",
+    statistics: () => data.statistics,
+
+    list_glossary: () => glossary,
+    save_glossary_entry: (args) => {
+      const { id, ...input } = object(args, "input");
+      const known = glossary.find((entry) => entry.id === id);
+      const saved = Object.assign({ ...(known ?? glossary[0]!) }, input, { id: known?.id ?? newId(), updatedAt: Date.now() });
+      if (known) glossary.splice(glossary.indexOf(known), 1, saved);
+      else glossary.push(saved);
+      return saved;
+    },
+    delete_glossary_entry: (args) => remove(glossary, text(args, "id")),
+
+    reset_overlay_position: () => null,
+    set_overlay_locked: () => null,
+    hide_overlay: () => null,
+    open_folder: () => null,
+  };
+
+  for (const [name, error] of Object.entries(scenario.failing ?? {})) {
+    commands[name] = async () => {
+      await pause(150);
+      throw error;
+    };
+  }
+  for (const name of scenario.silent ?? []) commands[name] = () => new Promise(() => {});
+
+  const answered = commands["bootstrap"];
+  commands["bootstrap"] = async (args) => {
+    const result = await answered?.(args);
+    // After the answer, like events that belong to a running application.
+    window.setTimeout(() => {
+      scenario.events?.forEach(emit);
+      if (status.state === "listening") startLevels();
+    }, 30);
+    return result;
+  };
+
+  const backend = mockBackend(commands);
+}

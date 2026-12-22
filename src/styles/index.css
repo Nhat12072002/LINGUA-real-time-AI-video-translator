@@ -1,0 +1,6 @@
+/* Everything is imported here, so that Tailwind only looks for class names in the application. */
+@import "tailwindcss" source("../");
+@import "tw-animate-css";
+@import "./fonts.css";
+@import "./tokens.css";
+@import "./base.css";

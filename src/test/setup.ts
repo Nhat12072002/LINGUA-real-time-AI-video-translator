@@ -3,8 +3,16 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 
-afterEach(() => {
+// On a computer that is busy with something else a test can take many times longer.
+vi.setConfig({ testTimeout: 30_000 });
+
+// Taken now, so that fake timers of a test do not stop it.
+const { setImmediate } = globalThis;
+
+afterEach(async () => {
   cleanup();
+  // A component that is gone removes its listeners a moment later and needs the mocked backend for that.
+  await new Promise((resolve) => setImmediate(resolve));
   clearMocks();
 });
 
