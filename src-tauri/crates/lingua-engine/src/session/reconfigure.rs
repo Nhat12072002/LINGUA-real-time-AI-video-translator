@@ -1,0 +1,167 @@
+//! Carries changed settings into the running session.
+
+use super::{Breaker, Recognition, Session, Slot, Translation, Voice, listen, listening_source, wants_translation};
+use lingua_audio::dsp::segmenter::SegmenterConfig;
+use lingua_types::{AppResult, Settings};
+use std::sync::Arc;
+
+/// Handles one change after the other. Changes that arrive meanwhile are taken together.
+pub(super) async fn run(session: Arc<Session>) {
+    let mut changes = session.settings.subscribe();
+    let mut active = session.settings();
+    loop {
+        let wanted = changes.borrow_and_update().clone();
+        if wanted != active {
+            tokio::select! {
+                _ = session.hush.cancelled() => return,
+                _ = adopt(&session, &active, &wanted) => {}
+            }
+            active = wanted;
+        }
+        tokio::select! {
+            _ = session.hush.cancelled() => return,
+            changed = changes.changed() => if changed.is_err() { return },
+        }
+    }
+}
+
+async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings) {
+    let target_changed = old.translation.target_language != new.translation.target_language;
+    if target_changed {
+        let mut book = session.book();
+        book.conversation.forget_translations();
+        book.speakers.uncast();
+    }
+    session.board.update(|s| s.features = new.features);
+
+    // These two decide about every service.
+    let general = |s: &Settings| (s.privacy.local_only, s.performance.threads);
+    let general = general(old) != general(new);
+
+    let recognition = |s: &Settings| (s.recognition.service.clone(), s.recognition.source_language.clone());
+    if general || recognition(old) != recognition(new) {
+        change_recognition(session, new).await;
+    }
+    let listening = |s: &Settings| (s.recognition.latency_mode, s.recognition.voice_threshold.to_bits());
+    if listening(old) != listening(new) {
+        tune(session, new);
+    }
+    if old.recognition.identify_speakers != new.recognition.identify_speakers {
+        let wanted = new.recognition.identify_speakers;
+        let identifier = wanted.then(|| session.ports.services.speaker_identifier(new)).flatten();
+        session.stages_mut().identifier = identifier;
+    }
+    let translation = |s: &Settings| (wants_translation(s), s.translation.service.clone());
+    if general || translation(old) != translation(new) {
+        change_translation(session, new).await;
+    }
+    let speech = |s: &Settings| {
+        let language = &s.translation.target_language;
+        let chosen = s.dubbing.voices.get(language).map(|v| v.connection_id.clone());
+        (s.features.voice, s.dubbing.service.clone(), chosen, language.clone())
+    };
+    if general || speech(old) != speech(new) {
+        change_voice(session, new).await;
+    } else if let Slot::On(voice) = session.voice() {
+        if (&old.dubbing, &old.audio) != (&new.dubbing, &new.audio) {
+            voice.settings_changed();
+        }
+        recast(session, &voice, old, new);
+    }
+    let default = session.ports.sound.default_playback();
+    if listening_source(old, default.clone()) != listening_source(new, default) {
+        change_source(session).await;
+    }
+}
+
+async fn change_recognition(session: &Session, settings: &Settings) {
+    let opened = async {
+        let service = session.ports.services.recognizer(settings)?;
+        service.worker.prepare().await?;
+        AppResult::Ok(service)
+    };
+    match opened.await {
+        Ok(service) => {
+            session.board.update(|s| s.recognition = Some(service.info.clone()));
+            session.stages_mut().recognition = Arc::new(Recognition { service, breaker: Breaker::default() });
+        }
+        // The old provider may go on, unless the user has just forbidden it.
+        Err(error) if settings.privacy.local_only && !session.recognition().service.info.is_local => {
+            session.fail(error);
+        }
+        Err(error) => session.board.problem("The speech recognition was not changed", &error),
+    }
+}
+
+fn tune(session: &Session, settings: &Settings) {
+    match session.ports.services.voice_detector(settings) {
+        Ok(detector) => {
+            let config = SegmenterConfig::for_mode(settings.recognition.latency_mode);
+            session.tell_ears(listen::Command::Tune { detector, config });
+        }
+        Err(error) => session.board.problem("The voice detector was not changed", &error),
+    }
+}
+
+async fn change_translation(session: &Session, settings: &Settings) {
+    if !wants_translation(settings) {
+        session.board.update(|s| s.translation = None);
+        session.stages_mut().translation = Slot::Off;
+        return;
+    }
+    let opened = async { Translation::open(session.ports.services.translator(settings)?).await };
+    let slot = match opened.await {
+        Ok(translation) => Slot::On(translation),
+        Err(error) => {
+            session.board.problem("The translation is not available", &error);
+            Slot::Broken(error)
+        }
+    };
+    session.board.update(|s| s.translation = slot.on().map(|t| t.service.info.clone()));
+    session.stages_mut().translation = slot;
+}
+
+async fn change_voice(session: &Arc<Session>, settings: &Settings) {
+    let old = std::mem::replace(&mut session.stages_mut().voice, Slot::Off);
+    if let Slot::On(old) = old {
+        old.silence();
+    }
+    session.board.update(|s| s.speech = None);
+    if !settings.features.voice {
+        return;
+    }
+    let opened = async { Voice::open(session, session.ports.services.synthesizer(settings)?).await };
+    match opened.await {
+        Ok(voice) => {
+            session.board.update(|s| s.speech = Some(voice.service.info.clone()));
+            session.stages_mut().voice = Slot::On(voice.clone());
+            let mut book = session.book();
+            if voice.cast(&mut book.speakers, settings) {
+                session.publish_speakers(&book);
+            }
+        }
+        Err(error) => {
+            session.board.problem("The voice is not available", &error);
+            session.stages_mut().voice = Slot::Broken(error);
+        }
+    }
+}
+
+/// The user chose another voice, or switched the automatic choice.
+fn recast(session: &Session, voice: &Voice, old: &Settings, new: &Settings) {
+    let casting = |s: &Settings| (s.dubbing.auto_assign, s.dubbing.voices.get(&s.translation.target_language).cloned());
+    if casting(old) == casting(new) {
+        return;
+    }
+    let mut book = session.book();
+    book.speakers.uncast();
+    voice.cast(&mut book.speakers, new);
+    session.publish_speakers(&book);
+}
+
+async fn change_source(session: &Session) {
+    match session.open_capture().await {
+        Ok(stream) => session.tell_ears(listen::Command::Source(stream)),
+        Err(error) => session.board.problem("The audio source was not changed", &error),
+    }
+}

@@ -82,7 +82,8 @@ pub fn detect(text: &str) -> Option<LanguageGuess> {
 }
 
 /// Frequent characters that simplified Chinese writes differently.
-const TRADITIONAL: &str = "這們個來時說國會對學過還後沒麼開發經點長見問現實間關無話動樣於種應將兩業電機義從當車頭給讓嗎誰請謝難歡愛聽買賣錢";
+const TRADITIONAL: &str =
+    "這們個來時說國會對學過還後沒麼開發經點長見問現實間關無話動樣於種應將兩業電機義從當車頭給讓嗎誰請謝難歡愛聽買賣錢";
 /// Characters that are written only in Cantonese.
 const CANTONESE: &str = "嘅咗喺嚟哋冇嘢啲咁俾佢";
 
