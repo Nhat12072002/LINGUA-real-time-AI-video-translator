@@ -1,0 +1,479 @@
+{
+  "languages": [
+    {
+      "code": "vi",
+      "flag": "VN",
+      "name": "Vietnamese",
+      "nativeName": "Tiếng Việt",
+      "rtl": false
+    },
+    {
+      "code": "en",
+      "flag": "US",
+      "name": "English",
+      "nativeName": "English",
+      "rtl": false
+    },
+    {
+      "code": "zh-Hans",
+      "flag": "CN",
+      "name": "Chinese (Simplified)",
+      "nativeName": "简体中文",
+      "rtl": false
+    },
+    {
+      "code": "zh-Hant",
+      "flag": "TW",
+      "name": "Chinese (Traditional)",
+      "nativeName": "繁體中文",
+      "rtl": false
+    },
+    {
+      "code": "ja",
+      "flag": "JP",
+      "name": "Japanese",
+      "nativeName": "日本語",
+      "rtl": false
+    },
+    {
+      "code": "ko",
+      "flag": "KR",
+      "name": "Korean",
+      "nativeName": "한국어",
+      "rtl": false
+    },
+    {
+      "code": "th",
+      "flag": "TH",
+      "name": "Thai",
+      "nativeName": "ไทย",
+      "rtl": false
+    },
+    {
+      "code": "fr",
+      "flag": "FR",
+      "name": "French",
+      "nativeName": "Français",
+      "rtl": false
+    },
+    {
+      "code": "de",
+      "flag": "DE",
+      "name": "German",
+      "nativeName": "Deutsch",
+      "rtl": false
+    },
+    {
+      "code": "es",
+      "flag": "ES",
+      "name": "Spanish",
+      "nativeName": "Español",
+      "rtl": false
+    },
+    {
+      "code": "pt",
+      "flag": "BR",
+      "name": "Portuguese",
+      "nativeName": "Português",
+      "rtl": false
+    },
+    {
+      "code": "it",
+      "flag": "IT",
+      "name": "Italian",
+      "nativeName": "Italiano",
+      "rtl": false
+    },
+    {
+      "code": "ru",
+      "flag": "RU",
+      "name": "Russian",
+      "nativeName": "Русский",
+      "rtl": false
+    },
+    {
+      "code": "ar",
+      "flag": "SA",
+      "name": "Arabic",
+      "nativeName": "العربية",
+      "rtl": true
+    },
+    {
+      "code": "hi",
+      "flag": "IN",
+      "name": "Hindi",
+      "nativeName": "हिन्दी",
+      "rtl": false
+    },
+    {
+      "code": "id",
+      "flag": "ID",
+      "name": "Indonesian",
+      "nativeName": "Bahasa Indonesia",
+      "rtl": false
+    },
+    {
+      "code": "ms",
+      "flag": "MY",
+      "name": "Malay",
+      "nativeName": "Bahasa Melayu",
+      "rtl": false
+    },
+    {
+      "code": "nl",
+      "flag": "NL",
+      "name": "Dutch",
+      "nativeName": "Nederlands",
+      "rtl": false
+    },
+    {
+      "code": "pl",
+      "flag": "PL",
+      "name": "Polish",
+      "nativeName": "Polski",
+      "rtl": false
+    },
+    {
+      "code": "tr",
+      "flag": "TR",
+      "name": "Turkish",
+      "nativeName": "Türkçe",
+      "rtl": false
+    },
+    {
+      "code": "uk",
+      "flag": "UA",
+      "name": "Ukrainian",
+      "nativeName": "Українська",
+      "rtl": false
+    },
+    {
+      "code": "cs",
+      "flag": "CZ",
+      "name": "Czech",
+      "nativeName": "Čeština",
+      "rtl": false
+    },
+    {
+      "code": "sv",
+      "flag": "SE",
+      "name": "Swedish",
+      "nativeName": "Svenska",
+      "rtl": false
+    },
+    {
+      "code": "da",
+      "flag": "DK",
+      "name": "Danish",
+      "nativeName": "Dansk",
+      "rtl": false
+    },
+    {
+      "code": "fi",
+      "flag": "FI",
+      "name": "Finnish",
+      "nativeName": "Suomi",
+      "rtl": false
+    },
+    {
+      "code": "no",
+      "flag": "NO",
+      "name": "Norwegian",
+      "nativeName": "Norsk",
+      "rtl": false
+    },
+    {
+      "code": "el",
+      "flag": "GR",
+      "name": "Greek",
+      "nativeName": "Ελληνικά",
+      "rtl": false
+    },
+    {
+      "code": "hu",
+      "flag": "HU",
+      "name": "Hungarian",
+      "nativeName": "Magyar",
+      "rtl": false
+    },
+    {
+      "code": "ro",
+      "flag": "RO",
+      "name": "Romanian",
+      "nativeName": "Română",
+      "rtl": false
+    },
+    {
+      "code": "bg",
+      "flag": "BG",
+      "name": "Bulgarian",
+      "nativeName": "Български",
+      "rtl": false
+    },
+    {
+      "code": "sk",
+      "flag": "SK",
+      "name": "Slovak",
+      "nativeName": "Slovenčina",
+      "rtl": false
+    },
+    {
+      "code": "hr",
+      "flag": "HR",
+      "name": "Croatian",
+      "nativeName": "Hrvatski",
+      "rtl": false
+    },
+    {
+      "code": "sr",
+      "flag": "RS",
+      "name": "Serbian",
+      "nativeName": "Српски",
+      "rtl": false
+    },
+    {
+      "code": "lt",
+      "flag": "LT",
+      "name": "Lithuanian",
+      "nativeName": "Lietuvių",
+      "rtl": false
+    },
+    {
+      "code": "lv",
+      "flag": "LV",
+      "name": "Latvian",
+      "nativeName": "Latviešu",
+      "rtl": false
+    },
+    {
+      "code": "et",
+      "flag": "EE",
+      "name": "Estonian",
+      "nativeName": "Eesti",
+      "rtl": false
+    },
+    {
+      "code": "sl",
+      "flag": "SI",
+      "name": "Slovenian",
+      "nativeName": "Slovenščina",
+      "rtl": false
+    },
+    {
+      "code": "he",
+      "flag": "IL",
+      "name": "Hebrew",
+      "nativeName": "עברית",
+      "rtl": true
+    },
+    {
+      "code": "fa",
+      "flag": "IR",
+      "name": "Persian",
+      "nativeName": "فارسی",
+      "rtl": true
+    },
+    {
+      "code": "ur",
+      "flag": "PK",
+      "name": "Urdu",
+      "nativeName": "اردو",
+      "rtl": true
+    },
+    {
+      "code": "bn",
+      "flag": "BD",
+      "name": "Bengali",
+      "nativeName": "বাংলা",
+      "rtl": false
+    },
+    {
+      "code": "ta",
+      "flag": null,
+      "name": "Tamil",
+      "nativeName": "தமிழ்",
+      "rtl": false
+    },
+    {
+      "code": "te",
+      "flag": null,
+      "name": "Telugu",
+      "nativeName": "తెలుగు",
+      "rtl": false
+    },
+    {
+      "code": "tl",
+      "flag": "PH",
+      "name": "Filipino",
+      "nativeName": "Filipino",
+      "rtl": false
+    },
+    {
+      "code": "km",
+      "flag": "KH",
+      "name": "Khmer",
+      "nativeName": "ខ្មែរ",
+      "rtl": false
+    },
+    {
+      "code": "lo",
+      "flag": "LA",
+      "name": "Lao",
+      "nativeName": "ລາວ",
+      "rtl": false
+    },
+    {
+      "code": "my",
+      "flag": "MM",
+      "name": "Burmese",
+      "nativeName": "မြန်မာ",
+      "rtl": false
+    },
+    {
+      "code": "yue",
+      "flag": "HK",
+      "name": "Cantonese",
+      "nativeName": "粵語",
+      "rtl": false
+    }
+  ],
+  "settings": {
+    "audio": {
+      "duckLevel": 0.20000000298023224,
+      "originalAudio": "duck",
+      "outputDeviceId": null,
+      "source": {
+        "type": "system"
+      }
+    },
+    "dubbing": {
+      "autoAssign": true,
+      "catchUp": true,
+      "delayMs": 0,
+      "maxLagMs": 12000,
+      "pauseMs": 120,
+      "service": {
+        "connectionId": "local",
+        "model": null
+      },
+      "tuning": {
+        "pitch": 0.0,
+        "similarity": 0.75,
+        "speed": 1.0,
+        "stability": 0.5,
+        "style": null,
+        "volume": 1.0
+      },
+      "voices": {}
+    },
+    "features": {
+      "originalSubtitles": true,
+      "translatedSubtitles": true,
+      "voice": false
+    },
+    "general": {
+      "closeToTray": false,
+      "favoriteLanguages": [],
+      "recentLanguages": [],
+      "setupDone": false,
+      "theme": "dark"
+    },
+    "overlay": {
+      "clickThrough": false,
+      "height": null,
+      "locked": false,
+      "visible": true,
+      "width": null,
+      "x": null,
+      "y": null
+    },
+    "performance": {
+      "keepModelsLoaded": true,
+      "threads": null
+    },
+    "privacy": {
+      "historyDays": null,
+      "localOnly": false,
+      "saveHistory": true
+    },
+    "recognition": {
+      "identifySpeakers": true,
+      "latencyMode": "balanced",
+      "livePreview": true,
+      "service": {
+        "connectionId": "local",
+        "model": null
+      },
+      "sourceLanguage": null,
+      "voiceThreshold": 0.5
+    },
+    "shortcuts": [
+      {
+        "action": "toggle_listening",
+        "keys": "Ctrl+Shift+S"
+      },
+      {
+        "action": "toggle_dual_subtitles",
+        "keys": "Ctrl+Shift+D"
+      },
+      {
+        "action": "toggle_overlay",
+        "keys": "Ctrl+Shift+H"
+      },
+      {
+        "action": "cycle_mode",
+        "keys": "Ctrl+Shift+M"
+      },
+      {
+        "action": "toggle_overlay_lock",
+        "keys": "Ctrl+Shift+L"
+      }
+    ],
+    "subtitles": {
+      "align": "center",
+      "backgroundColor": "#0B0D12",
+      "backgroundOpacity": 0.550000011920929,
+      "delayMs": 0,
+      "fontFamily": "Be Vietnam Pro",
+      "fontSize": 30,
+      "fontWeight": 600,
+      "holdMs": 5000,
+      "maxLines": 2,
+      "maxWidth": 92,
+      "originalColor": "#C9CEDA",
+      "outlineColor": "#000000",
+      "outlineWidth": 1.5,
+      "showSpeakers": false,
+      "textColor": "#FFFFFF",
+      "translationFirst": true
+    },
+    "translation": {
+      "contextLines": 6,
+      "service": {
+        "connectionId": "local",
+        "model": null
+      },
+      "style": "natural",
+      "targetLanguage": "vi",
+      "useGlossary": true
+    }
+  },
+  "status": {
+    "capture": null,
+    "detail": null,
+    "detectedLanguage": null,
+    "error": null,
+    "features": {
+      "originalSubtitles": true,
+      "translatedSubtitles": true,
+      "voice": false
+    },
+    "offline": false,
+    "recognition": null,
+    "sessionId": null,
+    "speech": null,
+    "startedAt": null,
+    "state": "idle",
+    "translation": null
+  }
+}
