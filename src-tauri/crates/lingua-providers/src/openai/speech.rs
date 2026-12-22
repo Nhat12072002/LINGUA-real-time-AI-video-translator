@@ -107,7 +107,10 @@ impl Synthesizer {
         match json {
             Ok(json) => Ok(self.read_voices(&json)),
             // Every server knows only its own address for the list.
-            Err(e) if e.code == ErrorCode::InvalidResponse || (e.code == ErrorCode::ProviderFailed && !e.retryable) => {
+            Err(e)
+                if matches!(e.code, ErrorCode::InvalidResponse | ErrorCode::NotFound | ErrorCode::ProviderFailed)
+                    && !e.retryable =>
+            {
                 tracing::debug!("no voice list at this address: {e}");
                 Ok(vec![])
             }
