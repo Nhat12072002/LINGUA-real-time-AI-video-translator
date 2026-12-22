@@ -2,5 +2,6 @@
 
 pub mod contract;
 pub mod http;
+mod terms;
 
 pub use contract::*;
