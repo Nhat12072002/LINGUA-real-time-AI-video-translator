@@ -1,6 +1,8 @@
 //! Voices that run on this computer: Supertonic 3 for 31 languages, and the
 //! small Piper voice for Vietnamese.
 
+mod icu;
+mod normalize;
 mod polish;
 mod sentences;
 mod voices;
@@ -247,7 +249,7 @@ impl Line {
     ) -> Self {
         let speed = if speed.is_finite() { speed.clamp(0.5, 2.0) } else { 1.0 };
         let (native, rest) = share_speed(preset.model.pace(language), speed);
-        let pieces = sentences::split(text).into();
+        let pieces = sentences::split(&normalize::for_speech(text, language)).into();
         Self { engines, preset, language, pieces, native, rest, pause_ms: 0.0, speed }
     }
 
