@@ -73,7 +73,7 @@ pub enum SegmentEvent {
         samples: Vec<f32>,
         end: SegmentEnd,
     },
-    /// A line that had previews turned out to be noise.
+    /// A line that had previews, or that continued a cut line, turned out to be noise.
     Discarded {
         index: u64,
     },
@@ -89,7 +89,8 @@ struct Open {
     speech_frames: u32,
     silent_frames: u32,
     frames_since_preview: u32,
-    previewed: bool,
+    /// The receiver knows about this line, so it must hear how the line ends.
+    announced: bool,
 }
 
 /// Turns 32 ms frames plus a speech flag into lines of dialogue.
@@ -164,7 +165,7 @@ impl Segmenter {
             && open.speech_frames >= frames(self.config.min_speech_ms)
         {
             open.frames_since_preview = 0;
-            open.previewed = true;
+            open.announced = true;
             events.push(SegmentEvent::Preview {
                 index: open.index,
                 start_ms: self.offset_ms + frame_ms(open.first_frame),
@@ -195,7 +196,7 @@ impl Segmenter {
             speech_frames: 1,
             silent_frames: 0,
             frames_since_preview: 0,
-            previewed: false,
+            announced: false,
         });
         self.next_index += 1;
     }
@@ -211,7 +212,7 @@ impl Segmenter {
         self.pre_roll.extend(tail_frames.into_iter().rev().take(max_pre_roll).rev());
 
         if open.speech_frames < frames(self.config.min_speech_ms) {
-            if open.previewed {
+            if open.announced {
                 events.push(SegmentEvent::Discarded { index: open.index });
             }
             return;
@@ -221,7 +222,8 @@ impl Segmenter {
         events.push(SegmentEvent::Finished { index: open.index, start_ms, end_ms, samples: open.samples, end });
     }
 
-    /// Splits nonstop speech at the quietest moment of its last third.
+    /// Splits nonstop speech at the quietest moment of its last third. At least
+    /// one frame stays behind and opens the next line.
     fn cut(&mut self, events: &mut Vec<SegmentEvent>) {
         let Some(mut open) = self.open.take() else { return };
         let n = open.loudness.len();
@@ -230,7 +232,7 @@ impl Segmenter {
             let window = &open.loudness[i.saturating_sub(1)..(i + 2).min(n)];
             window.iter().sum::<f32>() / window.len() as f32
         };
-        let at = (from..n).min_by(|a, b| smooth(*a).total_cmp(&smooth(*b))).unwrap_or(n - 1) + 1;
+        let at = (from..n - 1).min_by(|a, b| smooth(*a).total_cmp(&smooth(*b))).unwrap_or(from) + 1;
 
         let rest_samples = open.samples.split_off(at * FRAME_LEN);
         let rest_loudness = open.loudness.split_off(at);
@@ -242,9 +244,6 @@ impl Segmenter {
             samples: open.samples,
             end: SegmentEnd::MaxLength,
         });
-        if rest_loudness.is_empty() {
-            return;
-        }
         let count = rest_loudness.len() as u32;
         self.open = Some(Open {
             index: self.next_index,
@@ -255,7 +254,7 @@ impl Segmenter {
             speech_frames: count.saturating_sub(open.silent_frames).max(1),
             silent_frames: open.silent_frames.min(count),
             frames_since_preview: 0,
-            previewed: false,
+            announced: true,
         });
         self.next_index += 1;
     }
@@ -341,6 +340,14 @@ mod tests {
             assert_eq!(pair[0].1, pair[1].0, "gap or overlap between cuts");
         }
         assert!(lines.iter().all(|l| l.1 - l.0 <= 10_100));
+    }
+
+    #[test]
+    fn a_cut_line_always_hears_whether_it_continues() {
+        // The quietest moment is right before the end, so nearly nothing is left after the cut.
+        let events = run(LatencyMode::Balanced, &[(true, 9_900, 0.2), (true, 40, 0.01), (false, 1_000, 0.0)]);
+        assert_eq!(finished(&events).len(), 1);
+        assert!(matches!(events.last(), Some(SegmentEvent::Discarded { index: 1 })));
     }
 
     #[test]
