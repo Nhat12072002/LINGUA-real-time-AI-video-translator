@@ -6,7 +6,8 @@
   "engines": { "node": ">=22.12" },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && node scripts/check-build.mjs",
+    "preview:ui": "vite --config tests/preview/vite.config.mjs --open /tests/preview/index.html",
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --deny-warnings src",
     "test": "node scripts/vitest.mjs run",
