@@ -1,0 +1,480 @@
+//! Fakes for everything around the engine.
+
+use crate::ports::{Events, Journal, OriginalSound, Ports, Service, Services, Sound, VoiceOutput};
+use async_trait::async_trait;
+use lingua_audio::capture::{CaptureControl, CaptureEvent, CaptureStream};
+use lingua_audio::dsp::rms;
+use lingua_audio::playback::{PlayerEvent, VoiceLine};
+use lingua_audio::volume::VolumeTarget;
+use lingua_providers::{
+    Recognition, RecognitionRequest, SpeakerIdentifier, SpeechRecognizer, SpeechRequest, SpeechStream,
+    SpeechSynthesizer, TranslationRequest, Translator, VoiceDetector,
+};
+use lingua_types::{
+    ActiveService, AppError, AppEvent, AppResult, AudioLevels, Capabilities, CaptureInfo, CaptureSource, EngineMetrics,
+    EngineStatus, Gender, Notice, PipelineActivity, Session, Settings, SpeakerProfile, TranscriptSegment, Voice,
+};
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+use tokio_util::sync::CancellationToken;
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Remembers all events and everything that was stored.
+#[derive(Default)]
+pub struct Recorder {
+    events: Mutex<Vec<AppEvent>>,
+    pub levels: AtomicUsize,
+    pub stored: Mutex<Vec<TranscriptSegment>>,
+    pub sessions: Mutex<Vec<Session>>,
+    /// True between the start and the end of a session.
+    live: Arc<AtomicBool>,
+    pub removed_speakers: Mutex<Vec<String>>,
+}
+
+impl Events for Recorder {
+    fn event(&self, event: AppEvent) {
+        lock(&self.events).push(event);
+    }
+    fn levels(&self, _: AudioLevels) {
+        self.levels.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+impl Journal for Recorder {
+    fn started(&self, session: &Session) {
+        self.live.store(true, Ordering::Relaxed);
+        lock(&self.sessions).push(session.clone());
+    }
+    fn segment(&self, segment: &TranscriptSegment) {
+        lock(&self.stored).push(segment.clone());
+    }
+    fn speaker(&self, _: &SpeakerProfile) {}
+    fn speaker_removed(&self, id: &str) {
+        lock(&self.removed_speakers).push(id.into());
+    }
+    fn finished(&self, session: &Session) {
+        self.live.store(false, Ordering::Relaxed);
+        lock(&self.sessions).push(session.clone());
+    }
+}
+
+impl Recorder {
+    fn pick<T>(&self, pick: impl Fn(&AppEvent) -> Option<T>) -> Vec<T> {
+        lock(&self.events).iter().filter_map(pick).collect()
+    }
+    pub fn count(&self) -> usize {
+        lock(&self.events).len()
+    }
+    pub fn activity(&self) -> PipelineActivity {
+        let all = self.pick(|e| if let AppEvent::Activity { activity } = e { Some(*activity) } else { None });
+        all.last().copied().unwrap_or_default()
+    }
+    pub fn notices(&self) -> Vec<Notice> {
+        self.pick(|e| if let AppEvent::Notice { notice } = e { Some(notice.clone()) } else { None })
+    }
+    pub fn statuses(&self) -> Vec<EngineStatus> {
+        self.pick(|e| if let AppEvent::Status { status } = e { Some(status.clone()) } else { None })
+    }
+    pub fn segments(&self) -> Vec<TranscriptSegment> {
+        self.pick(|e| if let AppEvent::Segment { segment } = e { Some(segment.clone()) } else { None })
+    }
+    pub fn removed(&self) -> Vec<String> {
+        self.pick(|e| if let AppEvent::SegmentRemoved { segment_id } = e { Some(segment_id.clone()) } else { None })
+    }
+    pub fn metrics(&self) -> Vec<EngineMetrics> {
+        self.pick(|e| if let AppEvent::Metrics { metrics } = e { Some(metrics.clone()) } else { None })
+    }
+}
+
+/// What the fake sound card "hears".
+#[derive(Clone, Copy)]
+pub enum Take {
+    /// Somebody speaks for so many milliseconds.
+    Speech(u32),
+    Silence(u32),
+    /// Nothing is heard until the test calls [`FakeSound::go_on`].
+    Gate,
+    Interrupted,
+    Recovered,
+    Lost,
+}
+
+pub fn problem(code: lingua_types::ErrorCode) -> AppError {
+    AppError::new(code, format!("{code:?} happened."))
+}
+
+/// A line that came out of the fake loudspeaker.
+#[derive(Debug, Clone, Copy)]
+pub struct Played {
+    pub sequence: i64,
+    pub speed: f32,
+    pub pitch: f32,
+    pub samples: usize,
+}
+
+#[derive(Default)]
+pub struct FakeSound {
+    pub takes: Mutex<Vec<Take>>,
+    /// Error for the next attempt to capture.
+    pub refuse: Mutex<Option<AppError>>,
+    pub opened: Mutex<Vec<CaptureSource>>,
+    pub played: Arc<Mutex<Vec<Played>>>,
+    pub volumes: Arc<Mutex<Vec<f32>>>,
+    pub silenced: Arc<AtomicUsize>,
+    pub running: Arc<AtomicUsize>,
+    gate: Arc<AtomicUsize>,
+    live: Arc<AtomicBool>,
+}
+
+impl FakeSound {
+    /// Opens the next [`Take::Gate`].
+    pub fn go_on(&self) {
+        self.gate.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+impl Sound for FakeSound {
+    fn capture(&self, source: &CaptureSource) -> AppResult<CaptureStream> {
+        if let Some(error) = lock(&self.refuse).take() {
+            return Err(error);
+        }
+        lock(&self.opened).push(source.clone());
+        let info =
+            CaptureInfo { source: source.clone(), label: "Test sound".into(), excludes_own_voice: true, warning: None };
+        let takes = std::mem::take(&mut *lock(&self.takes));
+        let (running, gate, live) = (self.running.clone(), self.gate.clone(), self.live.clone());
+        CaptureStream::spawn(move |mut out, control, ready| {
+            ready.send(Ok(info.clone()));
+            running.fetch_add(1, Ordering::Relaxed);
+            // The engine ignores what it hears before the session starts.
+            while !live.load(Ordering::Relaxed) && !control.is_stopped() {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            for take in takes {
+                let (ms, level) = match take {
+                    Take::Speech(ms) => (ms, 0.1),
+                    Take::Silence(ms) => (ms, 0.0),
+                    Take::Gate => {
+                        let one_less = |n: usize| n.checked_sub(1);
+                        while gate.try_update(Ordering::Relaxed, Ordering::Relaxed, one_less).is_err()
+                            && !control.is_stopped()
+                        {
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
+                        continue;
+                    }
+                    Take::Interrupted => {
+                        out.event(CaptureEvent::Interrupted(problem(lingua_types::ErrorCode::AudioDeviceLost)));
+                        continue;
+                    }
+                    Take::Recovered => {
+                        out.event(CaptureEvent::Recovered(info.clone()));
+                        continue;
+                    }
+                    Take::Lost => {
+                        out.event(CaptureEvent::Ended(Some(problem(lingua_types::ErrorCode::AudioDeviceLost))));
+                        continue;
+                    }
+                };
+                for _ in 0..ms / 32 {
+                    if control.is_stopped() {
+                        break;
+                    }
+                    // A square wave keeps the loudness of every frame equal.
+                    let wave = (0..512).map(|i| if i / 40 % 2 == 0 { level } else { -level });
+                    out.audio(wave.collect());
+                    std::thread::sleep(Duration::from_micros(200));
+                }
+            }
+            while !control.is_stopped() {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            running.fetch_sub(1, Ordering::Relaxed);
+        })
+    }
+
+    fn default_playback(&self) -> Option<String> {
+        Some("speakers".into())
+    }
+
+    fn open_voice(
+        &self,
+        _: Option<String>,
+        on_event: Box<dyn FnMut(PlayerEvent) + Send>,
+    ) -> AppResult<Box<dyn VoiceOutput>> {
+        Ok(Box::new(FakePlayer {
+            on_event: Arc::new(Mutex::new(on_event)),
+            played: self.played.clone(),
+            stops: self.silenced.clone(),
+        }))
+    }
+
+    fn original(&self, _: VolumeTarget, _: Arc<CaptureControl>) -> Box<dyn OriginalSound> {
+        Box::new(FakeVolume(self.volumes.clone()))
+    }
+}
+
+type OnEvent = Arc<Mutex<Box<dyn FnMut(PlayerEvent) + Send>>>;
+
+struct FakePlayer {
+    on_event: OnEvent,
+    played: Arc<Mutex<Vec<Played>>>,
+    stops: Arc<AtomicUsize>,
+}
+
+impl VoiceOutput for FakePlayer {
+    /// "Plays" for a tenth of the real time.
+    fn play(&self, line: VoiceLine) {
+        let (on_event, played, stops) = (self.on_event.clone(), self.played.clone(), self.stops.clone());
+        let before = stops.load(Ordering::Relaxed);
+        std::thread::spawn(move || {
+            lock(&on_event)(PlayerEvent::Started { id: line.id });
+            let samples: usize = line.audio.iter().map(|c| c.len()).sum();
+            let end = Instant::now() + Duration::from_millis(samples as u64 * 100 / line.rate as u64);
+            while Instant::now() < end && stops.load(Ordering::Relaxed) == before {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let completed = stops.load(Ordering::Relaxed) == before;
+            lock(&played).push(Played { sequence: line.id as i64, speed: line.speed, pitch: line.pitch, samples });
+            lock(&on_event)(PlayerEvent::Finished { id: line.id, completed });
+        });
+    }
+    fn stop(&self) {
+        self.stops.fetch_add(1, Ordering::Relaxed);
+    }
+    fn set_device(&self, _: Option<String>) {}
+}
+
+struct FakeVolume(Arc<Mutex<Vec<f32>>>);
+
+impl OriginalSound for FakeVolume {
+    fn set_level(&self, level: f32) {
+        lock(&self.0).push(level);
+    }
+}
+
+impl Drop for FakeVolume {
+    fn drop(&mut self) {
+        lock(&self.0).push(1.0);
+    }
+}
+
+struct LoudnessDetector;
+
+impl VoiceDetector for LoudnessDetector {
+    fn is_speech(&mut self, frame: &[f32]) -> bool {
+        rms(frame) > 0.01
+    }
+    fn reset(&mut self) {}
+}
+
+/// Providers that answer from a script.
+#[derive(Default)]
+pub struct Script {
+    /// Answers for finished lines. When it is empty, lines are numbered.
+    pub texts: Mutex<VecDeque<AppResult<String>>>,
+    pub recognised: AtomicUsize,
+    pub previews: AtomicUsize,
+    pub hints: Mutex<Vec<RecognitionRequest>>,
+    /// Answers for translations. When it is empty, translation works.
+    pub translations: Mutex<VecDeque<AppError>>,
+    pub translated: Mutex<Vec<TranslationRequest>>,
+    pub voices: Mutex<VecDeque<AppError>>,
+    pub spoken: Mutex<Vec<SpeechRequest>>,
+    pub recognition_ms: AtomicU32,
+    pub translation_ms: AtomicU32,
+    /// Extra time for the first translation.
+    pub first_translation_ms: AtomicU32,
+    pub loading_ms: AtomicU32,
+    pub no_voices: AtomicBool,
+    pub is_cloud: AtomicBool,
+    /// Translations wait as long as this is set.
+    pub hold_translation: AtomicBool,
+    pub prints: AtomicUsize,
+    pub refuse_translator: Mutex<Option<AppError>>,
+    pub released: AtomicUsize,
+}
+
+pub struct Fakes {
+    pub recorder: Arc<Recorder>,
+    pub sound: Arc<FakeSound>,
+    pub script: Arc<Script>,
+}
+
+impl Fakes {
+    pub fn new(takes: &[Take]) -> (Self, Ports) {
+        let recorder = Arc::new(Recorder::default());
+        let sound = FakeSound { takes: Mutex::new(takes.to_vec()), live: recorder.live.clone(), ..Default::default() };
+        let fakes = Self { recorder, sound: Arc::new(sound), script: Arc::default() };
+        let ports = Ports {
+            services: Arc::new(FakeServices(fakes.script.clone())),
+            events: fakes.recorder.clone(),
+            journal: fakes.recorder.clone(),
+            sound: fakes.sound.clone(),
+        };
+        (fakes, ports)
+    }
+
+    pub fn say(&self, texts: &[&str]) {
+        *lock(&self.script.texts) = texts.iter().map(|t| Ok((*t).to_owned())).collect();
+    }
+}
+
+struct FakeServices(Arc<Script>);
+
+struct Worker(Arc<Script>, String);
+
+impl FakeServices {
+    fn service<T: ?Sized>(&self, worker: Arc<T>, name: &str) -> Service<T> {
+        let is_local = !self.0.is_cloud.load(Ordering::Relaxed);
+        let info = ActiveService { connection_id: "local".into(), name: name.into(), model: None, is_local };
+        Service { worker, info }
+    }
+}
+
+impl Services for FakeServices {
+    fn recognizer(&self, settings: &Settings) -> AppResult<Service<dyn SpeechRecognizer>> {
+        let name = settings.recognition.service.model.clone().unwrap_or("Ears".into());
+        Ok(self.service(Arc::new(Worker(self.0.clone(), name.clone())) as Arc<dyn SpeechRecognizer>, &name))
+    }
+    fn translator(&self, settings: &Settings) -> AppResult<Service<dyn Translator>> {
+        if let Some(error) = lock(&self.0.refuse_translator).take() {
+            return Err(error);
+        }
+        let name = settings.translation.service.model.clone().unwrap_or("Tongue".into());
+        Ok(self.service(Arc::new(Worker(self.0.clone(), name.clone())) as Arc<dyn Translator>, &name))
+    }
+    fn synthesizer(&self, _: &Settings) -> AppResult<Service<dyn SpeechSynthesizer>> {
+        let worker = Arc::new(Worker(self.0.clone(), "Voice".into())) as Arc<dyn SpeechSynthesizer>;
+        Ok(self.service(worker, "Voice"))
+    }
+    fn voice_detector(&self, _: &Settings) -> AppResult<Box<dyn VoiceDetector>> {
+        Ok(Box::new(LoudnessDetector))
+    }
+    fn speaker_identifier(&self, _: &Settings) -> Option<Arc<dyn SpeakerIdentifier>> {
+        Some(Arc::new(Worker(self.0.clone(), "Memory".into())))
+    }
+}
+
+async fn pause(ms: &AtomicU32) {
+    tokio::time::sleep(Duration::from_millis(ms.load(Ordering::Relaxed) as u64)).await;
+}
+
+#[async_trait]
+impl SpeechRecognizer for Worker {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
+    }
+    async fn prepare(&self) -> AppResult<()> {
+        pause(&self.0.loading_ms).await;
+        Ok(())
+    }
+    async fn transcribe(&self, request: RecognitionRequest, _: &CancellationToken) -> AppResult<Recognition> {
+        let text = |text: String| Recognition { text, ..Default::default() };
+        if request.preview {
+            self.0.previews.fetch_add(1, Ordering::Relaxed);
+            return Ok(text("so far".into()));
+        }
+        pause(&self.0.recognition_ms).await;
+        lock(&self.0.hints).push(request);
+        let number = self.0.recognised.fetch_add(1, Ordering::Relaxed) + 1;
+        lock(&self.0.texts).pop_front().unwrap_or_else(|| Ok(format!("This is line {number}."))).map(text)
+    }
+    async fn release(&self) {
+        self.0.released.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+#[async_trait]
+impl SpeakerIdentifier for Worker {
+    /// Two people who take turns.
+    async fn voice_print(&self, _: Arc<[f32]>) -> AppResult<Option<Vec<f32>>> {
+        let speaker = self.0.prints.fetch_add(1, Ordering::Relaxed) % 2;
+        Ok(Some((0..4).map(|i| if i == speaker { 1.0 } else { 0.0 }).collect()))
+    }
+}
+
+#[async_trait]
+impl Translator for Worker {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
+    }
+    async fn translate(&self, request: &TranslationRequest, _: &CancellationToken) -> AppResult<String> {
+        lock(&self.0.translated).push(request.clone());
+        while self.0.hold_translation.load(Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        pause(&self.0.translation_ms).await;
+        tokio::time::sleep(Duration::from_millis(self.0.first_translation_ms.swap(0, Ordering::Relaxed) as u64)).await;
+        match lock(&self.0.translations).pop_front() {
+            Some(error) => Err(error),
+            None => Ok(format!("{}:{}: {}", self.1, request.target_language, request.text)),
+        }
+    }
+}
+
+#[async_trait]
+impl SpeechSynthesizer for Worker {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
+    }
+    async fn voices(&self) -> AppResult<Vec<Voice>> {
+        let voice = |id: &str, gender| Voice {
+            connection_id: "local".into(),
+            voice_id: id.into(),
+            name: id.into(),
+            provider_name: "Voice".into(),
+            languages: vec!["vi".into(), "ja".into()],
+            accent: None,
+            gender,
+            age: None,
+            description: None,
+            tags: vec![],
+            styles: vec![],
+            installed: true,
+            model_id: None,
+            license: None,
+            favorite: false,
+        };
+        if self.0.no_voices.load(Ordering::Relaxed) {
+            return Ok(vec![]);
+        }
+        Ok(vec![voice("anna", Gender::Female), voice("ben", Gender::Male), voice("cleo", Gender::Female)])
+    }
+    async fn synthesize(&self, request: &SpeechRequest, _: &CancellationToken) -> AppResult<SpeechStream> {
+        if let Some(error) = lock(&self.0.voices).pop_front() {
+            return Err(error);
+        }
+        lock(&self.0.spoken).push(request.clone());
+        let (sender, chunks) = tokio::sync::mpsc::channel(SpeechStream::CAPACITY);
+        tokio::spawn(async move {
+            for _ in 0..5 {
+                let _ = sender.send(Ok(vec![0.1; 2_400])).await;
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        });
+        Ok(SpeechStream { rate: 24_000, chunks })
+    }
+}
+
+/// Waits for something that happens in the background.
+#[track_caller]
+pub fn eventually(what: &str, mut happened: impl FnMut() -> bool) -> impl Future<Output = ()> {
+    let caller = std::panic::Location::caller();
+    async move {
+        // Long, because the computer may be busy with other work.
+        let end = Instant::now() + Duration::from_secs(40);
+        while Instant::now() < end {
+            if happened() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("{caller}: never happened: {what}");
+    }
+}

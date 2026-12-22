@@ -1,0 +1,161 @@
+use crate::ports::Events;
+use lingua_types::{
+    AppError, AppEvent, EngineState, EngineStatus, ErrorCode, Notice, NoticeLevel, OutputFeatures, PipelineActivity,
+};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// The same problem is reported again only after this time.
+const REPEAT_NOTICE: Duration = Duration::from_secs(45);
+
+/// What the windows see of the engine. Every real change is sent, nothing else.
+pub(crate) struct Board {
+    pub events: Arc<dyn Events>,
+    state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct State {
+    status: EngineStatus,
+    activity: PipelineActivity,
+    noticed: HashMap<(String, ErrorCode), Instant>,
+}
+
+/// Work that is visible while it runs.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Work {
+    Transcribing,
+    Translating,
+    GeneratingVoice,
+}
+
+impl Board {
+    pub fn new(events: Arc<dyn Events>) -> Self {
+        Self { events, state: Mutex::default() }
+    }
+
+    fn lock(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn status(&self) -> EngineStatus {
+        self.lock().status.clone()
+    }
+
+    pub fn update(&self, edit: impl FnOnce(&mut EngineStatus)) {
+        let mut state = self.lock();
+        let before = state.status.clone();
+        edit(&mut state.status);
+        if state.status != before {
+            // Sent under the lock, so that the last event always shows the last state.
+            self.events.event(AppEvent::Status { status: state.status.clone() });
+        }
+    }
+
+    pub fn activity(&self, edit: impl FnOnce(&mut PipelineActivity)) {
+        let mut state = self.lock();
+        let before = state.activity;
+        edit(&mut state.activity);
+        if state.activity != before {
+            self.events.event(AppEvent::Activity { activity: state.activity });
+        }
+    }
+
+    /// Counts a piece of work until the returned guard is dropped.
+    pub fn busy(self: &Arc<Self>, work: Work) -> Busy {
+        self.activity(|a| *counter(a, work) += 1);
+        Busy { board: self.clone(), work }
+    }
+
+    pub fn notice(&self, level: NoticeLevel, title: &str, message: impl Into<String>) {
+        let notice = Notice { message: Some(message.into()), ..Notice::new(level, title) };
+        self.events.event(AppEvent::Notice { notice });
+    }
+
+    /// Reports an error, but not once per line while the problem lasts.
+    pub fn problem(&self, title: &str, error: &AppError) {
+        if error.is_cancelled() {
+            return;
+        }
+        let key = (title.to_owned(), error.code);
+        let repeated =
+            self.lock().noticed.insert(key, Instant::now()).is_some_and(|last| last.elapsed() < REPEAT_NOTICE);
+        if !repeated {
+            self.events.event(AppEvent::Notice { notice: Notice::from_error(title, error) });
+        }
+    }
+
+    /// Shows what the next session will produce.
+    pub fn preset(&self, features: OutputFeatures) {
+        self.update(|s| s.features = features);
+    }
+
+    /// Nothing runs. `error` tells why the last session ended, if it did not end by itself.
+    pub fn rest(&self, features: OutputFeatures, error: Option<AppError>) {
+        self.activity(|a| *a = PipelineActivity::default());
+        let state = if error.is_some() { EngineState::Failed } else { EngineState::Idle };
+        self.update(|s| *s = EngineStatus { state, error, features, ..Default::default() });
+    }
+
+    /// Starts from a clean slate, for example with a new session.
+    pub fn reset(&self) {
+        self.activity(|a| *a = PipelineActivity::default());
+        self.lock().noticed.clear();
+    }
+}
+
+fn counter(activity: &mut PipelineActivity, work: Work) -> &mut u32 {
+    match work {
+        Work::Transcribing => &mut activity.transcribing,
+        Work::Translating => &mut activity.translating,
+        Work::GeneratingVoice => &mut activity.generating_voice,
+    }
+}
+
+pub(crate) struct Busy {
+    board: Arc<Board>,
+    work: Work,
+}
+
+impl Drop for Busy {
+    fn drop(&mut self) {
+        self.board.activity(|a| {
+            let count = counter(a, self.work);
+            *count = count.saturating_sub(1);
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::Recorder;
+
+    #[test]
+    fn only_changes_are_sent() {
+        let events = Arc::new(Recorder::default());
+        let board = Arc::new(Board::new(events.clone()));
+        board.update(|s| s.offline = false);
+        assert_eq!(events.count(), 0);
+        board.update(|s| s.offline = true);
+        {
+            let _one = board.busy(Work::Translating);
+            let _two = board.busy(Work::Translating);
+            assert_eq!(events.activity().translating, 2);
+        }
+        assert_eq!(events.activity().translating, 0);
+        assert_eq!(events.count(), 5);
+    }
+
+    #[test]
+    fn a_lasting_problem_is_reported_once() {
+        let events = Arc::new(Recorder::default());
+        let board = Board::new(events.clone());
+        let limited = AppError::new(ErrorCode::RateLimited, "Too many requests.");
+        (0..10).for_each(|_| board.problem("Translation failed", &limited));
+        board.problem("Translation failed", &AppError::new(ErrorCode::Timeout, "No answer."));
+        board.problem("Translation failed", &AppError::cancelled());
+        assert_eq!(events.notices().len(), 2);
+    }
+}

@@ -1,5 +1,7 @@
 //! Cleans up recognised text and cuts it into subtitle lines.
 
+use lingua_types::Word;
+
 /// Characters that are written without spaces between words.
 pub fn is_dense_script(c: char) -> bool {
     matches!(c as u32,
@@ -182,10 +184,46 @@ pub fn split_long(text: &str, start_ms: i64, end_ms: i64) -> Vec<Piece> {
         .filter(|at| weight(&text[..*at]) >= SHORT_PIECE && weight(&text[*at..]) >= SHORT_PIECE)
         .min_by_key(|at| (weight(&text[..*at]) * 2).abs_diff(total));
     let Some(at) = best else { return whole() };
-    let middle = start_ms + (end_ms - start_ms) * weight(&text[..at]) as i64 / total as i64;
+    let middle = moment_after(&text[..at], text, start_ms, end_ms);
     let mut pieces = split_long(&text[..at], start_ms, middle);
     pieces.extend(split_long(&text[at..], middle, end_ms));
     pieces
+}
+
+/// Estimates when the beginning of a text had been said, by reading effort.
+pub fn moment_after(beginning: &str, text: &str, start_ms: i64, end_ms: i64) -> i64 {
+    start_ms + (end_ms - start_ms) * weight(beginning) as i64 / weight(text).max(1) as i64
+}
+
+/// Shares the words out between the pieces of a line by counting letters. The
+/// times of the words replace the estimated times of the pieces.
+pub fn with_words(pieces: Vec<Piece>, words: Vec<Word>) -> Vec<(Piece, Vec<Word>)> {
+    let letters = |t: &str| t.chars().filter(|c| c.is_alphanumeric()).count();
+    let mut words = words.into_iter();
+    let (mut said, mut wanted) = (0, 0);
+    let mut share = |piece: &Piece| {
+        wanted += letters(&piece.text);
+        let mut own = vec![];
+        while said < wanted
+            && let Some(word) = words.next()
+        {
+            said += letters(&word.text);
+            own.push(word);
+        }
+        own
+    };
+    pieces
+        .into_iter()
+        .map(|mut piece| {
+            let own = share(&piece);
+            if let [first, .., last] = own.as_slice()
+                && first.start_ms < last.end_ms
+            {
+                (piece.start_ms, piece.end_ms) = (first.start_ms, last.end_ms);
+            }
+            (piece, own)
+        })
+        .collect()
 }
 
 /// For a line that was cut in the middle of speech: separates the unfinished
@@ -266,6 +304,18 @@ mod tests {
         assert_eq!(pieces.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join(" "), text);
         assert_eq!(split_long("Short line.", 0, 10).len(), 1);
         assert_eq!(split_long(&"x".repeat(300), 0, 10).len(), 1, "nothing to split at");
+    }
+
+    #[test]
+    fn word_times_replace_estimates() {
+        let word = |text: &str, start_ms| Word { text: text.into(), start_ms, end_ms: start_ms + 200 };
+        let piece = |text: &str| Piece { text: text.into(), start_ms: 0, end_ms: 9_000 };
+        let words = vec![word(" Where", 100), word("are you?", 400), word("I'm", 3_000), word("here.", 3_300)];
+        let lines = with_words(vec![piece("Where are you?"), piece("I'm here.")], words);
+        assert_eq!((lines[0].0.start_ms, lines[0].0.end_ms, lines[0].1.len()), (100, 600, 2));
+        assert_eq!((lines[1].0.start_ms, lines[1].0.end_ms, lines[1].1.len()), (3_000, 3_500, 2));
+        // Without words the estimate stays.
+        assert_eq!(with_words(vec![piece("Hi")], vec![])[0].0.end_ms, 9_000);
     }
 
     #[test]

@@ -1,0 +1,481 @@
+//! Speaks the translation.
+//!
+//! One task owns the player, the schedule and the volume of the original sound.
+//! Voices are generated beside it and handed over while they are still arriving.
+
+use super::{Breaker, Session, blocking};
+use crate::board::Work;
+use crate::ports::{OriginalSound, Service, VoiceOutput};
+use crate::recordings::Recording;
+use crate::speakers::{SpeakerTracker, pick_voice};
+use lingua_audio::playback::schedule::{Decision, ScheduleConfig, Scheduler};
+use lingua_audio::playback::{PlayerEvent, VoiceLine};
+use lingua_audio::volume::{MUTED_LEVEL, VolumeTarget};
+use lingua_providers::{SpeechRequest, SpeechSynthesizer};
+use lingua_types::{
+    AppError, AppResult, CaptureSource, ErrorCode, Gender, OriginalAudio, Settings, SpeakerProfile, VoiceRef,
+    VoiceStatus, find_language,
+};
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use tokio::sync::{Semaphore, mpsc};
+use tokio_util::sync::CancellationToken;
+
+/// How often the schedule is checked while something waits.
+const TICK: Duration = Duration::from_millis(40);
+/// The original sound stays low this long after a line, because the next line
+/// often follows. Without it the volume would pump.
+const STAY_LOW_MS: i64 = 500;
+/// Echo of LINGUA's voice in the room, for a microphone.
+const ECHO_MS: i64 = 300;
+const CLOUD_REQUESTS: usize = 2;
+/// Protects against a provider that never stops talking.
+const LONGEST_VOICE_S: usize = 60;
+
+pub(crate) struct Voice {
+    pub service: Service<dyn SpeechSynthesizer>,
+    /// Voices that speak the target language.
+    voices: Vec<lingua_types::Voice>,
+    language: String,
+    slots: Semaphore,
+    breaker: Breaker,
+    messages: mpsc::UnboundedSender<Message>,
+    cancel: CancellationToken,
+}
+
+enum Message {
+    /// A line was heard and will be spoken once it is translated.
+    Expect {
+        sequence: i64,
+        end_ms: i64,
+    },
+    Speak {
+        sequence: i64,
+    },
+    /// There will be no voice for this line.
+    Forget {
+        sequence: i64,
+    },
+    /// The first audio arrived. More follows in the channel.
+    Ready {
+        sequence: i64,
+        audio: Audio,
+    },
+    Failed {
+        sequence: i64,
+        error: AppError,
+    },
+    Player(PlayerEvent),
+    CaptureChanged,
+    SettingsChanged,
+    Hold(bool),
+}
+
+struct Audio {
+    rate: u32,
+    chunks: std::sync::mpsc::Receiver<Vec<f32>>,
+}
+
+impl Voice {
+    /// Loads the voice, opens the playback device and starts to wait for lines.
+    pub async fn open(session: &Arc<Session>, service: Service<dyn SpeechSynthesizer>) -> AppResult<Arc<Self>> {
+        let settings = session.settings();
+        let language = settings.translation.target_language.clone();
+        let mut voices = service.worker.voices().await?;
+        voices.retain(|v| v.installed && v.speaks(&language));
+        if voices.is_empty() {
+            let name = find_language(&language).map_or(language.as_str(), |l| l.name);
+            let message = format!("{} has no voice for {name}.", service.info.name);
+            return Err(AppError::new(ErrorCode::UnsupportedLanguage, message)
+                .with_hint("Choose another provider or download a voice in the voice library."));
+        }
+        let (messages, inbox) = mpsc::unbounded_channel();
+        let voice = Arc::new(Self {
+            slots: Semaphore::new(if service.info.is_local { 1 } else { CLOUD_REQUESTS }),
+            service,
+            voices,
+            language,
+            breaker: Breaker::default(),
+            messages: messages.clone(),
+            cancel: session.cancel.child_token(),
+        });
+        let first = voice.choose(None, &settings);
+        let sound = session.ports.sound.clone();
+        let device = settings.audio.output_device_id.clone();
+        let (player, ()) = tokio::try_join!(
+            blocking(move || {
+                sound.open_voice(device, Box::new(move |event| drop(messages.send(Message::Player(event)))))
+            }),
+            voice.service.worker.prepare(&first.voice_id),
+        )?;
+        let speaker = Speaker {
+            session: session.clone(),
+            voice: voice.clone(),
+            schedule: Scheduler::new(schedule_config(&settings)),
+            lines: HashMap::new(),
+            player,
+            original: None,
+            playing: None,
+            held: false,
+            lowered: false,
+            quiet_since_ms: 0,
+        };
+        session.tasks.spawn(speaker.run(inbox));
+        Ok(voice)
+    }
+
+    fn send(&self, message: Message) {
+        let _ = self.messages.send(message);
+    }
+
+    pub fn expect(&self, sequence: i64, end_ms: i64) {
+        self.send(Message::Expect { sequence, end_ms });
+    }
+
+    pub fn speak(&self, sequence: i64) {
+        self.send(Message::Speak { sequence });
+    }
+
+    pub fn forget(&self, sequence: i64) {
+        self.send(Message::Forget { sequence });
+    }
+
+    pub fn capture_changed(&self) {
+        self.send(Message::CaptureChanged);
+    }
+
+    pub fn settings_changed(&self) {
+        self.send(Message::SettingsChanged);
+    }
+
+    /// While held, LINGUA stays silent, for example because the user listens to a voice sample.
+    pub fn hold(&self, on: bool) {
+        self.send(Message::Hold(on));
+    }
+
+    /// Ends the stage. The voice stops at once.
+    pub fn silence(&self) {
+        self.cancel.cancel();
+    }
+
+    /// Gives every speaker without a voice one of their own. True when something changed.
+    pub fn cast(&self, speakers: &mut SpeakerTracker, settings: &Settings) -> bool {
+        let preferred = settings.dubbing.voices.get(&self.language);
+        settings.dubbing.auto_assign && speakers.cast(&self.voices, &self.language, preferred)
+    }
+
+    /// The voice of a line: that of the speaker, else the one the user prefers.
+    fn choose(&self, speaker: Option<&SpeakerProfile>, settings: &Settings) -> VoiceRef {
+        let usable = |v: &&VoiceRef| self.voices.iter().any(|known| known.reference() == **v);
+        let own = speaker.filter(|s| settings.dubbing.auto_assign || s.voice_locked).and_then(|s| s.voice.as_ref());
+        let preferred = settings.dubbing.voices.get(&self.language);
+        own.filter(usable).or(preferred.filter(usable)).cloned().unwrap_or_else(|| {
+            let all: Vec<_> = self.voices.iter().collect();
+            pick_voice(&all, Gender::Unknown, None, &HashMap::new()).unwrap_or_else(|| self.voices[0].reference())
+        })
+    }
+
+    fn request(&self, session: &Session, sequence: i64) -> Option<(SpeechRequest, String, i64)> {
+        let settings = session.settings();
+        let book = session.book();
+        let line = book.line(sequence).filter(|l| l.target_language == self.language)?;
+        let speaker = line.speaker_id.as_deref().and_then(|id| book.speakers.get(id));
+        let mut tuning = settings.dubbing.tuning.clone();
+        if !self.service.worker.capabilities().speed {
+            tuning.speed = 1.0; // the player changes the speed instead
+        }
+        let request = SpeechRequest {
+            text: line.translated_text.clone()?,
+            language: self.language.clone(),
+            voice_id: self.choose(speaker, &settings).voice_id,
+            tuning,
+        };
+        Some((request, line.id.clone(), line.end_ms))
+    }
+
+    /// Generates the voice of one line and passes the audio on as it arrives.
+    async fn generate(&self, session: &Session, sequence: i64, cancel: &CancellationToken) -> AppResult<()> {
+        let _permit = self.slots.acquire().await.map_err(|_| AppError::cancelled())?;
+        let Some((request, segment_id, line_end_ms)) = self.request(session, sequence) else {
+            self.forget(sequence);
+            return Ok(());
+        };
+        session.change(sequence, |l| l.voice_status = VoiceStatus::Generating);
+        let _busy = session.board.busy(Work::GeneratingVoice);
+        let started = Instant::now();
+        let mut stream = session
+            .patiently(&self.breaker, self.service.info.is_local, line_end_ms, || {
+                let (worker, request, cancel) = (self.service.worker.clone(), request.clone(), cancel.clone());
+                async move { worker.synthesize(&request, &cancel).await }
+            })
+            .await?;
+        let (sender, chunks) = std::sync::mpsc::channel();
+        let mut chunks = Some(chunks);
+        let mut all: Vec<f32> = vec![];
+        while let Some(chunk) = stream.chunks.recv().await {
+            match chunk {
+                Ok(chunk) if chunk.is_empty() => continue,
+                Ok(chunk) => {
+                    all.extend_from_slice(&chunk);
+                    let _ = sender.send(chunk);
+                }
+                Err(error) if all.is_empty() => return Err(error),
+                // Half a line is better than none.
+                Err(error) => {
+                    session.board.problem("A voice line is incomplete", &error);
+                    break;
+                }
+            }
+            if let Some(chunks) = chunks.take() {
+                let voice_ms = started.elapsed().as_millis() as u32;
+                session.stats().voice.record(voice_ms);
+                session.change(sequence, |l| l.latency.voice_ms = Some(voice_ms));
+                self.send(Message::Ready { sequence, audio: Audio { rate: stream.rate, chunks } });
+            }
+            if all.len() > LONGEST_VOICE_S * stream.rate as usize {
+                break;
+            }
+        }
+        if all.is_empty() {
+            return Err(AppError::new(ErrorCode::InvalidResponse, "The provider returned no audio."));
+        }
+        session.recordings.put(&segment_id, Recording { samples: all.into(), rate: stream.rate });
+        Ok(())
+    }
+}
+
+fn schedule_config(settings: &Settings) -> ScheduleConfig {
+    let d = &settings.dubbing;
+    ScheduleConfig { pause_ms: d.pause_ms, delay_ms: d.delay_ms, max_lag_ms: d.max_lag_ms, catch_up: d.catch_up }
+}
+
+#[derive(Default)]
+struct Pending {
+    cancel: CancellationToken,
+    audio: Option<Audio>,
+}
+
+/// The task behind [`Voice`].
+struct Speaker {
+    session: Arc<Session>,
+    voice: Arc<Voice>,
+    schedule: Scheduler,
+    /// Lines that were not spoken yet.
+    lines: HashMap<i64, Pending>,
+    player: Box<dyn VoiceOutput>,
+    original: Option<Box<dyn OriginalSound>>,
+    playing: Option<i64>,
+    held: bool,
+    /// The original sound is turned down for a spoken line.
+    lowered: bool,
+    quiet_since_ms: i64,
+}
+
+impl Speaker {
+    async fn run(mut self, mut inbox: mpsc::UnboundedReceiver<Message>) {
+        self.take_volume();
+        loop {
+            let waiting = self.lowered || self.playing.is_some() || self.schedule.waiting() > 0;
+            let message = tokio::select! {
+                biased;
+                _ = self.voice.cancel.cancelled() => break,
+                message = inbox.recv() => message,
+                _ = tokio::time::sleep(TICK), if waiting => None,
+            };
+            if let Some(message) = message {
+                self.handle(message);
+            }
+            self.advance();
+        }
+        self.finish().await;
+    }
+
+    async fn finish(mut self) {
+        self.player.stop();
+        let left: Vec<i64> = self.lines.keys().copied().chain(self.playing).collect();
+        left.into_iter().for_each(|sequence| self.skip(sequence));
+        self.session.speaking(0);
+        self.session.board.activity(|a| a.playing_voice = false);
+        // Closing the device and restoring the volume takes a moment.
+        let _ = tokio::task::spawn_blocking(move || drop((self.player, self.original))).await;
+    }
+
+    fn handle(&mut self, message: Message) {
+        match message {
+            Message::Expect { sequence, end_ms } => {
+                if self.schedule.expect(sequence, end_ms) {
+                    self.lines.insert(sequence, Pending::default());
+                } else {
+                    self.skip(sequence);
+                }
+            }
+            Message::Speak { sequence } => {
+                let Some(line) = self.lines.get(&sequence) else { return };
+                let (session, voice, cancel) = (self.session.clone(), self.voice.clone(), line.cancel.clone());
+                self.session.tasks.spawn(async move {
+                    let result = tokio::select! {
+                        _ = cancel.cancelled() => return,
+                        _ = voice.cancel.cancelled() => return,
+                        result = voice.generate(&session, sequence, &cancel) => result,
+                    };
+                    if let Err(error) = result {
+                        voice.send(Message::Failed { sequence, error });
+                    }
+                });
+            }
+            Message::Forget { sequence } => {
+                if self.lines.contains_key(&sequence) {
+                    self.schedule.remove(sequence);
+                    self.skip(sequence);
+                }
+            }
+            Message::Ready { sequence, audio } => {
+                if let Some(line) = self.lines.get_mut(&sequence) {
+                    line.audio = Some(audio);
+                    self.schedule.ready(sequence);
+                    self.session.change(sequence, |l| l.voice_status = VoiceStatus::Ready);
+                }
+            }
+            Message::Failed { sequence, error } => {
+                self.schedule.remove(sequence);
+                if self.lines.remove(&sequence).is_some() && !error.is_cancelled() {
+                    self.session.change(sequence, |l| {
+                        l.voice_status = VoiceStatus::Failed;
+                        l.error = Some(error.message.clone());
+                    });
+                    self.session.board.problem("A line could not be spoken", &error);
+                }
+            }
+            Message::Player(event) => self.player_event(event),
+            Message::CaptureChanged => self.take_volume(),
+            Message::SettingsChanged => {
+                let settings = self.session.settings();
+                self.schedule.set_config(schedule_config(&settings));
+                self.player.set_device(settings.audio.output_device_id.clone());
+                self.take_volume();
+            }
+            Message::Hold(on) => {
+                self.held = on;
+                self.schedule.pause(on);
+                if on {
+                    self.player.stop();
+                }
+            }
+        }
+    }
+
+    fn player_event(&mut self, event: PlayerEvent) {
+        let now_ms = self.session.clock.now_ms();
+        match event {
+            PlayerEvent::Started { id } if self.playing == Some(id as i64) => {
+                self.session.board.activity(|a| a.playing_voice = true);
+                let mut delay_ms = 0;
+                self.session.change(id as i64, |l| {
+                    delay_ms = (now_ms - l.end_ms).max(0) as u32;
+                    l.voice_status = VoiceStatus::Playing;
+                    l.latency.voice_delay_ms = Some(delay_ms);
+                });
+                self.session.stats().voice_delay.record(delay_ms);
+            }
+            PlayerEvent::Finished { id, completed } if self.playing == Some(id as i64) => {
+                self.playing = None;
+                self.quiet_since_ms = now_ms;
+                self.schedule.finished(now_ms);
+                self.session.speaking(now_ms + ECHO_MS);
+                self.session.board.activity(|a| a.playing_voice = false);
+                self.session.change(id as i64, |l| {
+                    l.voice_status = if completed { VoiceStatus::Played } else { VoiceStatus::Skipped };
+                });
+            }
+            PlayerEvent::DeviceProblem(error) => {
+                self.session.board.problem("The device for the voice has a problem", &error);
+            }
+            _ => {}
+        }
+    }
+
+    /// Starts and drops lines as the schedule demands.
+    fn advance(&mut self) {
+        let now_ms = self.session.clock.now_ms();
+        while let Some(decision) = self.schedule.next(now_ms) {
+            match decision {
+                Decision::Play { sequence, speed } => self.play(sequence, speed),
+                Decision::Drop { sequence } => {
+                    self.session.stats().dropped_voices += 1;
+                    self.skip(sequence);
+                }
+            }
+        }
+        let quiet = self.playing.is_none() && now_ms - self.quiet_since_ms > STAY_LOW_MS;
+        if self.lowered && quiet && !self.held {
+            self.lowered = false;
+            self.set_volume();
+        }
+    }
+
+    fn play(&mut self, sequence: i64, catch_up: f32) {
+        let Some(audio) = self.lines.remove(&sequence).and_then(|l| l.audio) else {
+            // Cannot happen, because only ready lines are played. The dialogue must go on anyway.
+            return self.schedule.finished(self.session.clock.now_ms());
+        };
+        let tuning = self.session.settings().dubbing.tuning.clone();
+        let speed = if self.voice.service.worker.capabilities().speed { 1.0 } else { tuning.speed };
+        self.playing = Some(sequence);
+        self.lowered = true;
+        self.set_volume();
+        self.session.speaking(i64::MAX);
+        self.player.play(VoiceLine {
+            id: sequence as u64,
+            rate: audio.rate,
+            audio: audio.chunks,
+            speed: speed * catch_up,
+            pitch: tuning.pitch,
+            gain: tuning.volume,
+        });
+    }
+
+    /// The line will not be spoken.
+    fn skip(&mut self, sequence: i64) {
+        if let Some(line) = self.lines.remove(&sequence) {
+            line.cancel.cancel();
+        }
+        self.session.change(sequence, |l| {
+            if l.voice_status != VoiceStatus::Failed {
+                l.voice_status = VoiceStatus::Skipped;
+            }
+        });
+    }
+
+    /// Takes control of the volume of what LINGUA listens to, if the user wants that.
+    fn take_volume(&mut self) {
+        self.original = None; // restores the volume first
+        let settings = self.session.settings();
+        if settings.audio.original_audio == OriginalAudio::Keep {
+            return;
+        }
+        let source = self.session.board.status().capture.map(|c| c.source);
+        let target = match source {
+            Some(CaptureSource::Application { process_id, .. }) => VolumeTarget::Application(process_id),
+            Some(CaptureSource::System | CaptureSource::Device { .. }) => VolumeTarget::AllApplications,
+            // The voice in a room has no volume control.
+            Some(CaptureSource::Microphone { .. }) | None => return,
+        };
+        if let Some(control) = self.session.capture_control() {
+            self.original = Some(self.session.ports.sound.original(target, control));
+            self.set_volume();
+        }
+    }
+
+    fn set_volume(&self) {
+        let audio = &self.session.settings().audio;
+        let level = match audio.original_audio {
+            OriginalAudio::Mute => MUTED_LEVEL,
+            OriginalAudio::Duck if self.lowered => audio.duck_level,
+            _ => 1.0,
+        };
+        if let Some(original) = &self.original {
+            original.set_level(level);
+        }
+    }
+}

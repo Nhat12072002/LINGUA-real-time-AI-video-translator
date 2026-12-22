@@ -1,0 +1,664 @@
+//! One run from START to STOP.
+//!
+//! ```text
+//! listen (thread) ─ HeardQueue ─ recognize ─ translate ─ voice
+//! ```
+//!
+//! The stages share a [`Session`]. Every change of a line goes through
+//! [`Session::change`], which reports and stores the changes in their order.
+
+mod correct;
+mod listen;
+mod monitor;
+mod recognize;
+mod reconfigure;
+mod translate;
+mod voice;
+
+use crate::board::Board;
+use crate::clock::Clock;
+use crate::context::Conversation;
+use crate::language::LanguageTracker;
+use crate::metrics::Stage;
+use crate::ports::{Ports, Service};
+use crate::queue::{Heard, HeardQueue};
+use crate::recordings::Recordings;
+use crate::speakers::SpeakerTracker;
+use lingua_audio::capture::{CaptureControl, CaptureEvent, CaptureStream};
+use lingua_providers::{SpeakerIdentifier, SpeechRecognizer};
+use lingua_types::{
+    AppError, AppEvent, AppResult, CaptureInfo, CaptureSource, EngineState, ErrorCode, GlossaryEntry, SegmentLatency,
+    Settings, SpeakerProfile, TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceStatus,
+};
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, RwLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
+pub(crate) use translate::Translation;
+pub(crate) use voice::Voice;
+
+/// A provider that cannot be reached is tried again for this long after a line
+/// ended. A later result would be of no use.
+const PATIENCE_MS: i64 = 20_000;
+const RETRY: Duration = Duration::from_millis(1_500);
+/// After an error that needs the user, for example a wrong key, the provider is
+/// left alone for this long.
+const PAUSE_AFTER_REFUSAL: Duration = Duration::from_secs(30);
+/// Older lines are forgotten. They are still in the database.
+const MAX_LINES: usize = 5_000;
+
+pub(crate) struct Session {
+    pub id: String,
+    pub ports: Ports,
+    pub board: Arc<Board>,
+    pub recordings: Arc<Recordings>,
+    pub clock: Clock,
+    pub heard: HeardQueue,
+    /// Ends every kind of work that belongs to the session.
+    pub cancel: CancellationToken,
+    /// Ends only the listening, so that the last lines can still be finished.
+    pub hush: CancellationToken,
+    pub stats: Mutex<Stats>,
+    tasks: TaskTracker,
+    record: Mutex<lingua_types::Session>,
+    settings: watch::Sender<Arc<Settings>>,
+    book: Mutex<Book>,
+    stages: RwLock<Stages>,
+    /// The error that ended the session.
+    failure: watch::Sender<Option<AppError>>,
+    capture: Mutex<Option<Arc<CaptureControl>>>,
+    ears: Mutex<Option<std::sync::mpsc::Sender<listen::Command>>>,
+    /// Session time until which a microphone would hear LINGUA itself.
+    speaking_until_ms: AtomicI64,
+}
+
+/// The services in use. Each one can be exchanged while the session runs.
+struct Stages {
+    recognition: Arc<Recognition>,
+    identifier: Option<Arc<dyn SpeakerIdentifier>>,
+    translation: Slot<Translation>,
+    voice: Slot<Voice>,
+}
+
+pub(crate) struct Recognition {
+    pub service: Service<dyn SpeechRecognizer>,
+    pub breaker: Breaker,
+}
+
+/// An optional stage.
+pub(crate) enum Slot<T> {
+    Off,
+    On(Arc<T>),
+    /// It is wanted, but it cannot work.
+    Broken(AppError),
+}
+
+impl<T> Clone for Slot<T> {
+    fn clone(&self) -> Self {
+        match self {
+            Self::Off => Self::Off,
+            Self::On(stage) => Self::On(stage.clone()),
+            Self::Broken(error) => Self::Broken(error.clone()),
+        }
+    }
+}
+
+impl<T> Slot<T> {
+    fn on(&self) -> Option<&Arc<T>> {
+        match self {
+            Self::On(stage) => Some(stage),
+            _ => None,
+        }
+    }
+}
+
+/// Lines and what was learned from them.
+#[derive(Default)]
+pub(crate) struct Book {
+    lines: BTreeMap<i64, TranscriptSegment>,
+    next: i64,
+    pub conversation: Conversation,
+    pub speakers: SpeakerTracker,
+    pub language: LanguageTracker,
+    pub glossary: Arc<[GlossaryEntry]>,
+}
+
+impl Book {
+    pub fn line(&self, sequence: i64) -> Option<&TranscriptSegment> {
+        self.lines.get(&sequence)
+    }
+
+    pub fn find(&self, id: &str) -> Option<&TranscriptSegment> {
+        self.lines.values().rev().find(|l| l.id == id)
+    }
+
+    pub fn all(&self) -> Vec<TranscriptSegment> {
+        self.lines.values().cloned().collect()
+    }
+
+    /// Name for the translator.
+    pub fn speaker_name(&self, id: Option<&str>) -> Option<String> {
+        let speaker = self.speakers.get(id?)?;
+        Some(speaker.name.clone().unwrap_or_else(|| format!("Speaker {}", speaker.number)))
+    }
+}
+
+/// Measured times and losses.
+#[derive(Default)]
+pub(crate) struct Stats {
+    pub recognition: Stage,
+    pub translation: Stage,
+    pub voice: Stage,
+    pub subtitle_delay: Stage,
+    pub voice_delay: Stage,
+    pub dropped_lines: u32,
+    pub dropped_voices: u32,
+}
+
+/// Stops asking a provider that has refused.
+#[derive(Default)]
+pub(crate) struct Breaker(Mutex<Option<(Instant, AppError)>>);
+
+impl Breaker {
+    fn check(&self) -> AppResult<()> {
+        let mut refusal = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        match &*refusal {
+            Some((at, error)) if at.elapsed() < PAUSE_AFTER_REFUSAL => Err(error.clone()),
+            _ => {
+                *refusal = None;
+                Ok(())
+            }
+        }
+    }
+
+    fn observe(&self, error: &AppError) {
+        if needs_user(error.code) {
+            *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), error.clone()));
+        }
+    }
+}
+
+/// Errors that stay until the user does something.
+fn needs_user(code: ErrorCode) -> bool {
+    matches!(
+        code,
+        ErrorCode::ProviderNotConfigured
+            | ErrorCode::MissingApiKey
+            | ErrorCode::InvalidApiKey
+            | ErrorCode::QuotaExceeded
+            | ErrorCode::UnsupportedFeature
+            | ErrorCode::ModelNotInstalled
+            | ErrorCode::ModelLoadFailed
+    )
+}
+
+pub(crate) fn unix_ms() -> i64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
+}
+
+pub(crate) fn new_id() -> String {
+    uuid::Uuid::now_v7().to_string()
+}
+
+/// Opening a device blocks, so it happens away from the async threads.
+async fn blocking<T: Send + 'static>(job: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    tokio::task::spawn_blocking(job).await.unwrap_or_else(|_| Err(AppError::internal("LINGUA ran into a problem.")))
+}
+
+/// The source to open. A device that also plays LINGUA's voice cannot be used,
+/// because LINGUA would translate itself.
+fn listening_source(settings: &Settings, default_playback: Option<String>) -> (CaptureSource, Option<String>) {
+    let wanted = &settings.audio.source;
+    if let CaptureSource::Device { device_id } = wanted
+        && settings.features.voice
+        && settings.audio.output_device_id.clone().or(default_playback).as_ref() == Some(device_id)
+    {
+        let warning = "LINGUA speaks on this device. To avoid hearing itself, it listens to all applications instead.";
+        return (CaptureSource::System, Some(warning.into()));
+    }
+    (wanted.clone(), None)
+}
+
+async fn optional<S, T, F: Future<Output = AppResult<T>>>(
+    service: Option<S>,
+    open: impl FnOnce(S) -> F,
+) -> AppResult<Option<T>> {
+    match service {
+        Some(service) => open(service).await.map(Some),
+        None => Ok(None),
+    }
+}
+
+fn wants_translation(settings: &Settings) -> bool {
+    settings.features.translated_subtitles || settings.features.voice
+}
+
+impl Session {
+    /// Loads everything, opens the devices and starts to listen.
+    pub async fn open(
+        ports: Ports,
+        board: Arc<Board>,
+        recordings: Arc<Recordings>,
+        settings: Settings,
+        glossary: Arc<[GlossaryEntry]>,
+    ) -> AppResult<Arc<Self>> {
+        let services = &ports.services;
+        let recognizer = services.recognizer(&settings)?;
+        let detector = services.voice_detector(&settings)?;
+        let translator = wants_translation(&settings).then(|| services.translator(&settings)).transpose()?;
+        let synthesizer = settings.features.voice.then(|| services.synthesizer(&settings)).transpose()?;
+        let identifier =
+            settings.recognition.identify_speakers.then(|| services.speaker_identifier(&settings)).flatten();
+        board.update(|s| {
+            s.recognition = Some(recognizer.info.clone());
+            s.translation = translator.as_ref().map(|t| t.info.clone());
+            s.speech = synthesizer.as_ref().map(|t| t.info.clone());
+        });
+
+        let name = |info: Option<&lingua_types::ActiveService>| info.map(|i| i.name.clone());
+        let id = new_id();
+        let record = lingua_types::Session {
+            id: id.clone(),
+            title: String::new(),
+            source_language: settings.recognition.source_language.clone(),
+            target_language: settings.translation.target_language.clone(),
+            capture_label: String::new(),
+            features: settings.features,
+            recognition_name: name(Some(&recognizer.info)),
+            translation_name: name(translator.as_ref().map(|t| &t.info)),
+            speech_name: name(synthesizer.as_ref().map(|t| &t.info)),
+            started_at: unix_ms(),
+            ended_at: None,
+            duration_ms: 0,
+            segment_count: 0,
+            word_count: 0,
+        };
+        let book = Book { speakers: SpeakerTracker::new(id.clone()), glossary, ..Default::default() };
+        let session = Arc::new(Self {
+            id,
+            ports,
+            board,
+            recordings,
+            clock: Clock::default(),
+            heard: HeardQueue::default(),
+            cancel: CancellationToken::new(),
+            hush: CancellationToken::new(),
+            stats: Mutex::default(),
+            tasks: TaskTracker::new(),
+            record: Mutex::new(record),
+            settings: watch::Sender::new(Arc::new(settings)),
+            book: Mutex::new(book),
+            stages: RwLock::new(Stages {
+                recognition: Arc::new(Recognition { service: recognizer.clone(), breaker: Breaker::default() }),
+                identifier: identifier.clone(),
+                translation: Slot::Off,
+                voice: Slot::Off,
+            }),
+            failure: watch::Sender::new(None),
+            capture: Mutex::new(None),
+            ears: Mutex::new(None),
+            speaking_until_ms: AtomicI64::new(0),
+        });
+        // From here on, every early return has to end what was started.
+        let guard = session.cancel.clone().drop_guard();
+
+        let (stream, (), (), translation, voice) = tokio::try_join!(
+            session.open_capture(),
+            recognizer.worker.prepare(),
+            async { if let Some(i) = identifier { i.prepare().await } else { Ok(()) } },
+            optional(translator, Translation::open),
+            optional(synthesizer, |s| Voice::open(&session, s)),
+        )?;
+        {
+            let mut stages = session.stages_mut();
+            stages.translation = translation.map_or(Slot::Off, Slot::On);
+            stages.voice = voice.map_or(Slot::Off, Slot::On);
+        }
+        guard.disarm();
+        session.run(stream, detector);
+        Ok(session)
+    }
+
+    fn run(self: &Arc<Self>, stream: CaptureStream, detector: Box<dyn lingua_providers::VoiceDetector>) {
+        // Sound from before the models were ready is not part of the session.
+        while let Ok(CaptureEvent::Audio(_)) = stream.events.try_recv() {}
+        let info = stream.info.clone();
+        let record = {
+            let mut record = self.record();
+            record.capture_label = info.label.clone();
+            record.title = info.label.clone();
+            record.started_at = unix_ms();
+            record.clone()
+        };
+        self.ports.journal.started(&record);
+        self.board.update(|s| {
+            s.state = EngineState::Listening;
+            s.session_id = Some(self.id.clone());
+            s.started_at = Some(record.started_at);
+            s.detail = None;
+            s.features = record.features;
+        });
+        self.capture_changed(info, stream.control.clone());
+        listen::spawn(self.clone(), stream, detector);
+        self.tasks.spawn(recognize::run(self.clone()));
+        self.tasks.spawn(monitor::run(self.clone()));
+        self.tasks.spawn(reconfigure::run(self.clone()));
+    }
+
+    async fn open_capture(&self) -> AppResult<CaptureStream> {
+        let sound = self.ports.sound.clone();
+        let settings = self.settings();
+        blocking(move || {
+            let (source, warning) = listening_source(&settings, sound.default_playback());
+            let mut stream = sound.capture(&source)?;
+            stream.info.warning = warning.or(stream.info.warning.take());
+            Ok(stream)
+        })
+        .await
+    }
+
+    /// A new capture was opened.
+    fn capture_changed(&self, info: CaptureInfo, control: Arc<CaptureControl>) {
+        *self.capture.lock().unwrap_or_else(|e| e.into_inner()) = Some(control);
+        self.board.update(|s| s.capture = Some(info));
+        if let Slot::On(voice) = self.voice() {
+            voice.capture_changed();
+        }
+    }
+
+    pub fn capture_control(&self) -> Option<Arc<CaptureControl>> {
+        self.capture.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn settings(&self) -> Arc<Settings> {
+        self.settings.borrow().clone()
+    }
+
+    /// Takes effect right away, or as soon as new services are ready.
+    pub fn apply(&self, settings: Settings) {
+        self.settings.send_if_modified(|current| {
+            let changed = **current != settings;
+            if changed {
+                *current = Arc::new(settings);
+            }
+            changed
+        });
+    }
+
+    pub fn book(&self) -> MutexGuard<'_, Book> {
+        self.book.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn stats(&self) -> MutexGuard<'_, Stats> {
+        self.stats.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn record(&self) -> MutexGuard<'_, lingua_types::Session> {
+        self.record.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn stages_mut(&self) -> std::sync::RwLockWriteGuard<'_, Stages> {
+        self.stages.write().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn stages(&self) -> std::sync::RwLockReadGuard<'_, Stages> {
+        self.stages.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn recognition(&self) -> Arc<Recognition> {
+        self.stages().recognition.clone()
+    }
+
+    fn identifier(&self) -> Option<Arc<dyn SpeakerIdentifier>> {
+        self.stages().identifier.clone()
+    }
+
+    pub fn translation(&self) -> Slot<Translation> {
+        self.stages().translation.clone()
+    }
+
+    pub fn voice(&self) -> Slot<Voice> {
+        self.stages().voice.clone()
+    }
+
+    /// Adds a line at the end of the dialogue and returns its position.
+    fn add(&self, fill: impl FnOnce(&mut TranscriptSegment)) -> i64 {
+        let now = unix_ms();
+        let mut book = self.book();
+        let sequence = book.next;
+        book.next += 1;
+        let mut line = TranscriptSegment {
+            id: new_id(),
+            session_id: self.id.clone(),
+            sequence,
+            revision: 0,
+            start_ms: 0,
+            end_ms: 0,
+            original_text: String::new(),
+            translated_text: None,
+            source_language: None,
+            target_language: self.settings().translation.target_language.clone(),
+            speaker_id: None,
+            transcription_status: TranscriptionStatus::Partial,
+            translation_status: TranslationStatus::Pending,
+            voice_status: VoiceStatus::Off,
+            words: vec![],
+            error: None,
+            latency: SegmentLatency::default(),
+            created_at: now,
+            updated_at: now,
+        };
+        fill(&mut line);
+        self.publish(&line);
+        book.lines.insert(sequence, line);
+        if book.lines.len() > MAX_LINES {
+            book.lines.pop_first();
+        }
+        sequence
+    }
+
+    /// Changes a line. `None` when the line does not exist any more.
+    pub fn change(&self, sequence: i64, edit: impl FnOnce(&mut TranscriptSegment)) -> Option<TranscriptSegment> {
+        let mut book = self.book();
+        self.change_in(&mut book, sequence, edit)
+    }
+
+    fn change_in(
+        &self,
+        book: &mut Book,
+        sequence: i64,
+        edit: impl FnOnce(&mut TranscriptSegment),
+    ) -> Option<TranscriptSegment> {
+        let line = book.lines.get_mut(&sequence)?;
+        let before = line.clone();
+        edit(line);
+        if *line != before {
+            line.revision += 1;
+            line.updated_at = unix_ms();
+            self.publish(line);
+        }
+        Some(line.clone())
+    }
+
+    /// Always called with the book locked, so receivers see the changes in order.
+    fn publish(&self, line: &TranscriptSegment) {
+        if line.transcription_status != TranscriptionStatus::Partial {
+            self.ports.journal.segment(line);
+        }
+        self.ports.events.event(AppEvent::Segment { segment: line.clone() });
+    }
+
+    /// Removes a line that turned out to be nothing. Finished lines stay.
+    fn remove_partial(&self, sequence: i64) {
+        let mut book = self.book();
+        if book.line(sequence).is_some_and(|l| l.transcription_status == TranscriptionStatus::Partial)
+            && let Some(line) = book.lines.remove(&sequence)
+        {
+            self.ports.events.event(AppEvent::SegmentRemoved { segment_id: line.id });
+        }
+    }
+
+    /// Reports and stores the speakers after a change.
+    pub fn publish_speakers(&self, book: &Book) -> Vec<SpeakerProfile> {
+        let speakers = book.speakers.profiles();
+        speakers.iter().for_each(|s| self.ports.journal.speaker(s));
+        self.ports.events.event(AppEvent::Speakers { speakers: speakers.clone() });
+        speakers
+    }
+
+    fn tell_ears(&self, command: listen::Command) {
+        if let Some(ears) = &*self.ears.lock().unwrap_or_else(|e| e.into_inner()) {
+            let _ = ears.send(command);
+        }
+    }
+
+    /// Ends the session with an error. The engine cleans up.
+    pub fn fail(&self, error: AppError) {
+        self.failure.send_if_modified(|failure| {
+            let first = failure.is_none();
+            if first {
+                *failure = Some(error);
+            }
+            first
+        });
+    }
+
+    /// Waits until the session cannot go on.
+    pub async fn failed(&self) -> AppError {
+        let mut failure = self.failure.subscribe();
+        match failure.wait_for(Option::is_some).await {
+            Ok(error) => error.clone().unwrap_or_else(AppError::cancelled),
+            Err(_) => AppError::cancelled(),
+        }
+    }
+
+    /// A line was given up, because the computer or the provider was too slow.
+    fn overloaded(&self, lost: &[Heard]) {
+        if lost.is_empty() {
+            return;
+        }
+        self.stats().dropped_lines += lost.len() as u32;
+        let error = AppError::new(ErrorCode::Timeout, "Some lines were skipped.")
+            .with_hint("Choose a faster speech model, or close other programs that keep the computer busy.");
+        self.board.problem("LINGUA cannot keep up", &error);
+    }
+
+    /// Runs a request. While the provider cannot be reached it is repeated for as
+    /// long as the result would still be useful.
+    async fn patiently<T, F>(
+        &self,
+        breaker: &Breaker,
+        is_local: bool,
+        line_end_ms: i64,
+        mut request: impl FnMut() -> F,
+    ) -> AppResult<T>
+    where
+        F: Future<Output = AppResult<T>>,
+    {
+        breaker.check()?;
+        loop {
+            match request().await {
+                Err(error) if error.code == ErrorCode::Offline && self.clock.now_ms() - line_end_ms < PATIENCE_MS => {
+                    self.board.update(|s| s.offline = true);
+                    tokio::select! {
+                        _ = self.cancel.cancelled() => return Err(AppError::cancelled()),
+                        _ = tokio::time::sleep(RETRY) => {}
+                    }
+                }
+                Err(error) => {
+                    breaker.observe(&error);
+                    return Err(error);
+                }
+                Ok(value) => {
+                    if !is_local {
+                        self.board.update(|s| s.offline = false);
+                    }
+                    return Ok(value);
+                }
+            }
+        }
+    }
+
+    /// A microphone hears the loudspeakers, so it is ignored while LINGUA speaks.
+    fn speaking(&self, until_ms: i64) {
+        self.speaking_until_ms.store(until_ms, Ordering::Relaxed);
+    }
+
+    fn hears_itself(&self) -> bool {
+        self.clock.now_ms() < self.speaking_until_ms.load(Ordering::Relaxed)
+    }
+
+    /// Ends the session. The voice stops at once. Lines that were already heard
+    /// get `patience` to be finished as text.
+    pub async fn close(&self, patience: Duration) -> lingua_types::Session {
+        self.hush.cancel();
+        if let Some(control) = self.capture_control() {
+            control.stop();
+        }
+        if let Some(voice) = self.voice().on() {
+            voice.silence();
+        }
+        self.tasks.close();
+        if tokio::time::timeout(patience, self.tasks.wait()).await.is_err() {
+            self.cancel.cancel();
+            // Everything reacts to the token. The limit is for a provider that does not.
+            let _ = tokio::time::timeout(Duration::from_secs(3), self.tasks.wait()).await;
+        }
+        self.cancel.cancel();
+        self.settle();
+        let record = {
+            let book = self.book();
+            let spoken = |l: &&TranscriptSegment| !l.original_text.is_empty();
+            let words = |t: &str| t.split_whitespace().count() as u32;
+            let settings = self.settings();
+            let mut record = self.record();
+            record.source_language = settings.recognition.source_language.clone();
+            record.target_language = settings.translation.target_language.clone();
+            record.features = settings.features;
+            record.ended_at = Some(unix_ms());
+            record.duration_ms = self.clock.now_ms();
+            record.segment_count = book.lines.values().filter(spoken).count() as u32;
+            record.word_count = book.lines.values().map(|l| words(&l.original_text)).sum();
+            record.clone()
+        };
+        self.ports.journal.finished(&record);
+        record
+    }
+
+    /// No line may look as if somebody still worked on it.
+    fn settle(&self) {
+        let open: Vec<i64> = self.book().lines.keys().copied().collect();
+        for sequence in open {
+            self.remove_partial(sequence);
+            self.change(sequence, |l| {
+                if matches!(l.translation_status, TranslationStatus::Pending | TranslationStatus::Translating) {
+                    l.translation_status = TranslationStatus::Failed;
+                    l.error = Some("LINGUA was stopped before this line was translated.".into());
+                }
+                if matches!(
+                    l.voice_status,
+                    VoiceStatus::Pending | VoiceStatus::Generating | VoiceStatus::Ready | VoiceStatus::Playing
+                ) {
+                    l.voice_status = VoiceStatus::Skipped;
+                }
+            });
+        }
+    }
+
+    /// Frees the memory of local models.
+    pub async fn release(&self) {
+        self.recognition().service.worker.release().await;
+        if let Some(identifier) = self.identifier() {
+            identifier.release().await;
+        }
+        if let Slot::On(translation) = self.translation() {
+            translation.service.worker.release().await;
+        }
+        if let Slot::On(voice) = self.voice() {
+            voice.service.worker.release().await;
+        }
+    }
+}

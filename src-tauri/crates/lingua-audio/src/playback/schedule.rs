@@ -53,17 +53,23 @@ pub struct Scheduler {
     /// Highest line that was started or dropped. Earlier lines never follow it.
     passed: i64,
     playing: bool,
+    paused: bool,
     /// Session time from which the next line may start.
     free_at_ms: i64,
 }
 
 impl Scheduler {
     pub fn new(config: ScheduleConfig) -> Self {
-        Self { config, waiting: BTreeMap::new(), passed: i64::MIN, playing: false, free_at_ms: i64::MIN }
+        Self { config, waiting: BTreeMap::new(), passed: i64::MIN, playing: false, paused: false, free_at_ms: i64::MIN }
     }
 
     pub fn set_config(&mut self, config: ScheduleConfig) {
         self.config = config;
+    }
+
+    /// While paused, no line starts. Lines still get too late.
+    pub fn pause(&mut self, paused: bool) {
+        self.paused = paused;
     }
 
     /// Announces a line whose voice is being generated. Later lines wait for it.
@@ -113,7 +119,7 @@ impl Scheduler {
             return Some(Decision::Drop { sequence });
         }
         let early = now_ms < self.free_at_ms || lag < self.config.delay_ms as i64;
-        if self.playing || early || entry.voice == Voice::Generating {
+        if self.playing || self.paused || early || entry.voice == Voice::Generating {
             return None;
         }
         self.waiting.remove(&sequence);
@@ -224,6 +230,18 @@ mod tests {
         add(&mut s, 1, 1_000);
         assert_eq!(s.next(4_900), None);
         assert_eq!(s.next(5_000), Some(Decision::Play { sequence: 1, speed: 1.0 }));
+    }
+
+    #[test]
+    fn nothing_starts_during_a_pause_and_late_lines_are_still_dropped() {
+        let mut s = scheduler();
+        add(&mut s, 1, 0);
+        add(&mut s, 2, 11_000);
+        s.pause(true);
+        assert_eq!(s.next(1_000), None);
+        assert_eq!(s.next(12_500), Some(Decision::Drop { sequence: 1 }));
+        s.pause(false);
+        assert_eq!(played(s.next(12_500)), 2);
     }
 
     #[test]

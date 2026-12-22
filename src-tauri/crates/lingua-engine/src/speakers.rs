@@ -4,14 +4,21 @@ use lingua_audio::dsp::pitch;
 use lingua_types::{Gender, SpeakerProfile, Voice, VoiceRef};
 use std::collections::HashMap;
 
+// The limits were measured with the CAM++ model on recordings of many people.
+// Lines of one person have a similarity of about 0.57 when they last a second and
+// of 0.70 when they are longer. Two different people stay below 0.28 in 95 of 100
+// cases and below 0.40 in 99.
+
 /// Similarity from which a line belongs to a known speaker.
-const SAME_SPEAKER: f32 = 0.55;
+const SAME_SPEAKER: f32 = 0.42;
 /// Below [`SAME_SPEAKER`] but close enough for a short, uncertain line.
-const PROBABLY_SAME: f32 = 0.40;
+const PROBABLY_SAME: f32 = 0.30;
 /// Two profiles this similar were the same person from the start.
-const MERGE: f32 = 0.78;
+const MERGE: f32 = 0.65;
 /// A new speaker needs at least this much speech to be believed.
 const NEW_SPEAKER_MS: i64 = 1_400;
+/// The same for a voice that resembles a known one.
+const NEW_SIMILAR_SPEAKER_MS: i64 = 2_500;
 const MAX_SPEAKERS: usize = 16;
 
 struct Known {
@@ -67,29 +74,16 @@ impl SpeakerTracker {
             .enumerate()
             .map(|(i, k)| (i, similarity(&k.print, &print)))
             .max_by(|a, b| a.1.total_cmp(&b.1));
+        let resembles = best.is_some_and(|(_, score)| score >= PROBABLY_SAME);
+        let enough = if resembles { NEW_SIMILAR_SPEAKER_MS } else { NEW_SPEAKER_MS };
         let index = match best {
             Some((i, score)) if score >= SAME_SPEAKER => i,
-            _ if duration_ms >= NEW_SPEAKER_MS && self.known.len() < MAX_SPEAKERS => {
-                self.known.push(Known {
-                    profile: SpeakerProfile {
-                        id: new_id(),
-                        session_id: self.session_id.clone(),
-                        number: self.known.iter().map(|k| k.profile.number).max().unwrap_or(0) + 1,
-                        name: None,
-                        voice_type: Gender::Unknown,
-                        voice: None,
-                        voice_locked: false,
-                        speech_ms: 0,
-                    },
-                    print: print.clone(),
-                    weight: 0.0,
-                    pitch_sum: 0.0,
-                    pitch_weight: 0.0,
-                });
+            _ if duration_ms >= enough && self.known.len() < MAX_SPEAKERS => {
+                self.insert(new_id(), print.clone());
                 self.known.len() - 1
             }
             // Too short to learn from, so only the name is taken.
-            Some((i, score)) if score >= PROBABLY_SAME => {
+            Some((i, _)) if resembles => {
                 return Assignment { speaker_id: Some(self.known[i].profile.id.clone()), changed: false };
             }
             _ => return Assignment { speaker_id: None, changed: false },
@@ -113,6 +107,28 @@ impl SpeakerTracker {
         let id = known.profile.id.clone();
         let changed = fresh || before != known.profile.voice_type;
         Assignment { speaker_id: Some(id), changed }
+    }
+
+    fn insert(&mut self, id: String, print: Vec<f32>) -> &mut SpeakerProfile {
+        let profile = SpeakerProfile {
+            id,
+            session_id: self.session_id.clone(),
+            number: self.known.iter().map(|k| k.profile.number).max().unwrap_or(0) + 1,
+            name: None,
+            voice_type: Gender::Unknown,
+            voice: None,
+            voice_locked: false,
+            speech_ms: 0,
+        };
+        self.known.push(Known { profile, print, weight: 0.0, pitch_sum: 0.0, pitch_weight: 0.0 });
+        &mut self.known.last_mut().expect("just added").profile
+    }
+
+    /// A speaker the user named by hand. It has no voice print, so only the user assigns lines to it.
+    pub fn add(&mut self, id: String, name: String) -> SpeakerProfile {
+        let profile = self.insert(id, vec![]);
+        profile.name = Some(name);
+        profile.clone()
     }
 
     /// Joins profiles that turned out to be one person. Returns `(old id, kept id)`.
@@ -252,6 +268,26 @@ mod tests {
         assert_eq!(t.get("s1").unwrap().voice_type, Gender::Male);
         assert_eq!(t.get("s2").unwrap().voice_type, Gender::Female);
         assert_eq!(t.get("s1").unwrap().speech_ms, 5000);
+    }
+
+    #[test]
+    fn a_voice_between_two_people_needs_a_long_line_to_become_a_third() {
+        // Similarity to the first speaker is 0.35.
+        let near: Vec<f32> = (0..8).map(|i| [0.35, 0.936].get(i).copied().unwrap_or(0.0)).collect();
+        let mut t = SpeakerTracker::new("x");
+        assign(&mut t, &print(0, 0.0), 110.0, 3000);
+        assert_eq!(assign(&mut t, &near, 110.0, 2000).speaker_id.as_deref(), Some("s1"));
+        assert_eq!(t.get("s1").unwrap().speech_ms, 3000, "an uncertain line must not blur the voice print");
+        assert_eq!(assign(&mut t, &near, 110.0, 2600).speaker_id.as_deref(), Some("s2"));
+    }
+
+    #[test]
+    fn a_speaker_added_by_hand_is_never_assigned_automatically() {
+        let mut t = SpeakerTracker::new("x");
+        assert_eq!(t.add("hand".into(), "Anna".into()).number, 1);
+        assert_eq!(assign(&mut t, &print(0, 0.0), 110.0, 3000).speaker_id.as_deref(), Some("s2"));
+        assert_eq!(t.merge_similar(), None);
+        assert_eq!(t.profiles().len(), 2);
     }
 
     #[test]

@@ -17,10 +17,13 @@ pub struct Stretcher {
 }
 
 impl Stretcher {
+    /// Speeds outside [`Stretcher::RANGE`] sound broken and are limited.
+    pub const RANGE: (f32, f32) = (0.4, 3.0);
+
     pub fn new(rate: u32, speed: f32) -> Self {
         let ms = |n: usize| n * rate as usize / 1000;
         Self {
-            speed: speed.clamp(0.5, 2.5) as f64,
+            speed: speed.clamp(Self::RANGE.0, Self::RANGE.1) as f64,
             overlap: ms(12),
             hop: ms(30),
             search: ms(8),
@@ -93,7 +96,7 @@ impl Stretcher {
 /// Stretches a complete recording.
 pub fn stretch(input: &[f32], rate: u32, speed: f32) -> Vec<f32> {
     let mut s = Stretcher::new(rate, speed);
-    let mut out = Vec::with_capacity((input.len() as f32 / speed.clamp(0.5, 2.5)) as usize + s.hop);
+    let mut out = Vec::with_capacity((input.len() as f64 / s.speed) as usize + s.hop);
     s.push(input, &mut out);
     s.finish(&mut out);
     out

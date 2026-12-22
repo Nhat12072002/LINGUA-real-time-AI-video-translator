@@ -23,6 +23,8 @@ pub struct VoiceLine {
     pub audio: Receiver<Vec<f32>>,
     /// Tempo change that keeps the pitch. 1.0 plays the audio as it is.
     pub speed: f32,
+    /// Semitones. Keeps the tempo.
+    pub pitch: f32,
     pub gain: f32,
 }
 
@@ -211,9 +213,12 @@ struct Active {
 
 impl Active {
     fn new(line: VoiceLine) -> Self {
+        // Played at a higher rate, speech gets higher and shorter. The stretcher
+        // makes up for the length.
+        let shift = 2f32.powf(line.pitch / 12.0);
         Self {
-            stretcher: Stretcher::new(line.rate, line.speed),
-            resampler: Resampler::new(line.rate, RATE),
+            stretcher: Stretcher::new(line.rate, line.speed / shift),
+            resampler: Resampler::new(shifted_rate(line.rate, shift), RATE),
             ready: VecDeque::new(),
             complete: false,
             played: 0,
@@ -252,6 +257,11 @@ impl Active {
         self.played += 1;
         Some(sample.clamp(-1.0, 1.0))
     }
+}
+
+/// Rounded to 100 Hz, which nobody can hear and which keeps the resampler small.
+fn shifted_rate(rate: u32, shift: f32) -> u32 {
+    if shift == 1.0 { rate } else { (rate as f32 * shift / 100.0).round() as u32 * 100 }
 }
 
 /// Lines in playing order. Independent of any device.
@@ -312,7 +322,7 @@ mod tests {
 
     fn line(id: u64, rate: u32, speed: f32) -> (Sender<Vec<f32>>, VoiceLine) {
         let (tx, audio) = channel();
-        (tx, VoiceLine { id, rate, audio, speed, gain: 1.0 })
+        (tx, VoiceLine { id, rate, audio, speed, pitch: 0.0, gain: 1.0 })
     }
 
     fn play(queue: &mut Queue, frames: usize) -> (Vec<f32>, Vec<PlayerEvent>) {
@@ -383,6 +393,22 @@ mod tests {
         };
         assert!((seconds(1.0) - 1.0).abs() < 0.03);
         assert!((seconds(1.35) - 1.0 / 1.35).abs() < 0.05);
+    }
+
+    #[test]
+    fn pitch_changes_the_tone_and_not_the_length() {
+        let mut q = Queue::default();
+        let (tx, mut l) = line(1, 24_000, 1.0);
+        l.pitch = 12.0;
+        tx.send(sine(220.0, 0.5, 24_000, 1.0)).unwrap();
+        drop(tx);
+        q.push(l);
+        let out = play(&mut q, 72_000).0;
+        let seconds = out.iter().rposition(|s| s.abs() > 0.01).unwrap() as f32 / RATE as f32;
+        assert!((seconds - 1.0).abs() < 0.05, "{seconds} s");
+        let middle = &out[10_000..34_000];
+        let (high, low) = (tone(middle, 440.0, RATE), tone(middle, 220.0, RATE));
+        assert!(high > 0.3 && low < 0.05, "one octave up: {high} at 440 Hz, {low} at 220 Hz");
     }
 
     #[test]
