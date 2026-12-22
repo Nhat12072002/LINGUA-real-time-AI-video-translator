@@ -278,9 +278,10 @@ impl<M: Mixer> Keeper<M> {
         let mut restored = HashSet::new();
         for (instance, identifier) in self.mixer.sessions() {
             let Some(original) = self.ledger.originals.get(&identifier) else { continue };
-            let moved = self.ours.get(&instance).is_some_and(|ours| {
-                self.mixer.volume(&instance).is_some_and(|now| (now - ours).abs() > SAME)
-            });
+            let moved = self
+                .ours
+                .get(&instance)
+                .is_some_and(|ours| self.mixer.volume(&instance).is_some_and(|now| (now - ours).abs() > SAME));
             if moved || self.released.contains(&instance) || self.mixer.set_volume(&instance, *original) {
                 restored.insert(identifier);
             }

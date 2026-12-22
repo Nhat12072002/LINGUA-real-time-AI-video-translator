@@ -12,9 +12,21 @@ use std::path::Path;
 
 /// Languages of the model, as LINGUA codes and as the model names them.
 pub const LANGUAGES: &[(&str, &str)] = &[
-    ("ar", "ar"), ("de", "de"), ("el", "el"), ("en", "en"), ("es", "es"), ("fr", "fr"), ("it", "it"),
-    ("ja", "ja"), ("ko", "ko"), ("nl", "nl"), ("pl", "pl"), ("pt", "pt"), ("vi", "vi"),
-    ("zh-Hans", "zh"), ("zh-Hant", "zh"),
+    ("ar", "ar"),
+    ("de", "de"),
+    ("el", "el"),
+    ("en", "en"),
+    ("es", "es"),
+    ("fr", "fr"),
+    ("it", "it"),
+    ("ja", "ja"),
+    ("ko", "ko"),
+    ("nl", "nl"),
+    ("pl", "pl"),
+    ("pt", "pt"),
+    ("vi", "vi"),
+    ("zh-Hans", "zh"),
+    ("zh-Hant", "zh"),
 ];
 
 const BANDS: usize = 128;

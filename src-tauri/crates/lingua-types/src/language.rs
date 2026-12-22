@@ -109,7 +109,9 @@ pub fn normalize_language(raw: &str) -> Option<&'static str> {
         "in" => return Some("id"),
         _ => {}
     }
-    if let Some(l) = LANGUAGES.iter().find(|l| l.code.eq_ignore_ascii_case(&lower) || l.name.eq_ignore_ascii_case(&lower)) {
+    if let Some(l) =
+        LANGUAGES.iter().find(|l| l.code.eq_ignore_ascii_case(&lower) || l.name.eq_ignore_ascii_case(&lower))
+    {
         return Some(l.code);
     }
     let base = lower.split('-').next().unwrap_or(&lower);
@@ -138,8 +140,15 @@ mod tests {
     #[test]
     fn normalizes_provider_spellings() {
         for (raw, want) in [
-            ("english", "en"), ("EN-us", "en"), ("<|ko|>", "ko"), ("zh", "zh-Hans"),
-            ("zh_TW", "zh-Hant"), ("pt-BR", "pt"), ("Vietnamese", "vi"), ("nb", "no"), ("fil", "tl"),
+            ("english", "en"),
+            ("EN-us", "en"),
+            ("<|ko|>", "ko"),
+            ("zh", "zh-Hans"),
+            ("zh_TW", "zh-Hant"),
+            ("pt-BR", "pt"),
+            ("Vietnamese", "vi"),
+            ("nb", "no"),
+            ("fil", "tl"),
         ] {
             assert_eq!(normalize_language(raw), Some(want), "{raw}");
         }

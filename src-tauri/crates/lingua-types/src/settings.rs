@@ -63,12 +63,8 @@ impl OutputFeatures {
 
     pub fn preset(mode: OperatingMode) -> Self {
         match mode {
-            OperatingMode::LiveSubtitles => {
-                Self { original_subtitles: true, translated_subtitles: true, voice: false }
-            }
-            OperatingMode::VoiceDubbing => {
-                Self { original_subtitles: false, translated_subtitles: false, voice: true }
-            }
+            OperatingMode::LiveSubtitles => Self { original_subtitles: true, translated_subtitles: true, voice: false },
+            OperatingMode::VoiceDubbing => Self { original_subtitles: false, translated_subtitles: false, voice: true },
             OperatingMode::SubtitlesAndVoice => {
                 Self { original_subtitles: true, translated_subtitles: true, voice: true }
             }
@@ -439,8 +435,17 @@ impl SettingsPatch {
             ($($field:ident),*) => { $( if let Some(v) = self.$field { to.$field = v; } )* };
         }
         merge!(
-            general, features, audio, recognition, translation, dubbing, subtitles, overlay,
-            shortcuts, performance, privacy
+            general,
+            features,
+            audio,
+            recognition,
+            translation,
+            dubbing,
+            subtitles,
+            overlay,
+            shortcuts,
+            performance,
+            privacy
         );
     }
 }

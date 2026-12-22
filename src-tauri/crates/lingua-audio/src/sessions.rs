@@ -1,8 +1,8 @@
 //! Windows audio sessions: which application plays, how loud, and at what volume.
 
+use crate::app_identity;
 use crate::com::{ComGuard, audio_error};
 use crate::process::ProcessTable;
-use crate::app_identity;
 use lingua_types::{AppResult, AudioApp};
 use std::collections::BTreeMap;
 use windows::Win32::Devices::FunctionDiscovery::PKEY_Device_FriendlyName;
@@ -51,8 +51,7 @@ pub(crate) fn all() -> AppResult<(Vec<SessionHandle>, Vec<IMMDevice>)> {
     let mut sessions = vec![];
     let mut devices = vec![];
     unsafe {
-        let enumerator: IMMDeviceEnumerator =
-            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(fail)?;
+        let enumerator: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).map_err(fail)?;
         let collection = enumerator.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE).map_err(fail)?;
         for index in 0..collection.GetCount().map_err(fail)? {
             // A device that disappears meanwhile is simply skipped.
@@ -125,7 +124,9 @@ pub fn list_apps() -> AppResult<Vec<AudioApp>> {
     }
     let mut apps: Vec<_> = apps.into_values().collect();
     apps.sort_by(|a, b| {
-        (b.is_active, b.peak > 0.0).cmp(&(a.is_active, a.peak > 0.0)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        (b.is_active, b.peak > 0.0)
+            .cmp(&(a.is_active, a.peak > 0.0))
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     Ok(apps)
 }

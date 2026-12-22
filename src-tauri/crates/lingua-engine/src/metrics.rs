@@ -5,7 +5,9 @@ use lingua_types::StageLatency;
 use std::collections::{HashMap, VecDeque};
 use std::time::Instant;
 use windows::Win32::Foundation::{CloseHandle, FILETIME};
-use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
+use windows::Win32::System::ProcessStatus::{
+    GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+};
 use windows::Win32::System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
 
 const WINDOW: usize = 50;

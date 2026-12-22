@@ -20,7 +20,9 @@ pub struct Heard {
 pub enum HeardKind {
     Preview,
     /// `cut` means that the speaker had not finished.
-    Final { cut: bool },
+    Final {
+        cut: bool,
+    },
     /// A line that had previews was only noise.
     Discarded,
 }
@@ -123,7 +125,8 @@ mod tests {
     #[tokio::test]
     async fn overload_drops_the_oldest_line_and_reports_it() {
         let q = HeardQueue::default();
-        let dropped: Vec<u64> = (0..MAX_WAITING as u64 + 2).flat_map(|i| q.push(item(i, FINAL))).map(|h| h.index).collect();
+        let dropped: Vec<u64> =
+            (0..MAX_WAITING as u64 + 2).flat_map(|i| q.push(item(i, FINAL))).map(|h| h.index).collect();
         assert_eq!(dropped, [0, 1]);
         assert_eq!((q.waiting(), q.waiting_ms()), (MAX_WAITING, MAX_WAITING as u32 * 1000));
         assert_eq!(q.next().await.unwrap().index, 2);
@@ -132,7 +135,10 @@ mod tests {
     #[tokio::test]
     async fn a_waiting_consumer_wakes_up() {
         let q = Arc::new(HeardQueue::default());
-        let consumer = tokio::spawn({ let q = q.clone(); async move { q.next().await } });
+        let consumer = tokio::spawn({
+            let q = q.clone();
+            async move { q.next().await }
+        });
         tokio::task::yield_now().await;
         q.push(item(5, FINAL));
         assert_eq!(consumer.await.unwrap().unwrap().index, 5);

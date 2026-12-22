@@ -52,11 +52,8 @@ fn collapse_loops(text: &str) -> String {
     const KEEP: usize = 3;
     const LOOP: usize = 6;
     let dense = text.chars().filter(|c| is_dense_script(*c)).count() * 2 > text.chars().count();
-    let units: Vec<String> = if dense {
-        text.chars().map(String::from).collect()
-    } else {
-        text.split(' ').map(String::from).collect()
-    };
+    let units: Vec<String> =
+        if dense { text.chars().map(String::from).collect() } else { text.split(' ').map(String::from).collect() };
     let mut out: Vec<&str> = vec![];
     let mut i = 0;
     'outer: while i < units.len() {
@@ -154,8 +151,10 @@ fn sentence_ends(text: &str) -> Vec<usize> {
         let word_start = text[..*at].rfind(' ').map_or(0, |s| s + 1);
         let word = &text[word_start..*at];
         let abbreviation = *c == '.'
-            && (matches!(word.to_lowercase().as_str(), "mr" | "mrs" | "ms" | "dr" | "st" | "vs" | "etc" | "no" | "jr" | "sr")
-                || (word.chars().count() == 1 && word.chars().all(char::is_uppercase))
+            && (matches!(
+                word.to_lowercase().as_str(),
+                "mr" | "mrs" | "ms" | "dr" | "st" | "vs" | "etc" | "no" | "jr" | "sr"
+            ) || (word.chars().count() == 1 && word.chars().all(char::is_uppercase))
                 || word.contains('.'));
         let closed = match next {
             None => true,

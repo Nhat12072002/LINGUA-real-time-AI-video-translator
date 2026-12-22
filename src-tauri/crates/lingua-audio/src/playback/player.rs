@@ -28,9 +28,14 @@ pub struct VoiceLine {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlayerEvent {
-    Started { id: u64 },
+    Started {
+        id: u64,
+    },
     /// `completed` is false when the line was stopped or the device failed.
-    Finished { id: u64, completed: bool },
+    Finished {
+        id: u64,
+        completed: bool,
+    },
     /// The selected device failed. The voice continues on the default device if there is one.
     DeviceProblem(AppError),
 }
@@ -49,10 +54,7 @@ pub struct Player {
 
 impl Player {
     /// `device_id` of `None` follows the Windows default device.
-    pub fn open(
-        device_id: Option<String>,
-        on_event: impl FnMut(PlayerEvent) + Send + 'static,
-    ) -> AppResult<Self> {
+    pub fn open(device_id: Option<String>, on_event: impl FnMut(PlayerEvent) + Send + 'static) -> AppResult<Self> {
         let (commands, rx) = channel();
         let (ready, opened) = sync_channel(1);
         let thread = std::thread::Builder::new()
@@ -386,7 +388,13 @@ mod tests {
     #[test]
     fn stop_reports_every_line() {
         let mut q = Queue::default();
-        let keep: Vec<_> = (1..=3).map(|id| { let (tx, l) = line(id, 24_000, 1.0); q.push(l); tx }).collect();
+        let keep: Vec<_> = (1..=3)
+            .map(|id| {
+                let (tx, l) = line(id, 24_000, 1.0);
+                q.push(l);
+                tx
+            })
+            .collect();
         play(&mut q, 480);
         let mut events = vec![];
         q.stop(&mut |e| events.push(e));

@@ -33,12 +33,17 @@ impl SegmenterConfig {
             preview_ms: 900,
         };
         match mode {
-            LatencyMode::LowLatency => Self {
-                pause_ms: 280, short_pause_ms: 130, long_ms: 3_500, max_ms: 6_000, preview_ms: 600, ..common
-            },
+            LatencyMode::LowLatency => {
+                Self { pause_ms: 280, short_pause_ms: 130, long_ms: 3_500, max_ms: 6_000, preview_ms: 600, ..common }
+            }
             LatencyMode::Balanced => common,
             LatencyMode::Accuracy => Self {
-                pause_ms: 700, short_pause_ms: 320, long_ms: 11_000, max_ms: 18_000, preview_ms: 1_400, ..common
+                pause_ms: 700,
+                short_pause_ms: 320,
+                long_ms: 11_000,
+                max_ms: 18_000,
+                preview_ms: 1_400,
+                ..common
             },
         }
     }
@@ -56,10 +61,22 @@ pub enum SegmentEnd {
 #[derive(Debug, Clone, PartialEq)]
 pub enum SegmentEvent {
     /// The unfinished line so far. Replaced by later previews and by `Finished`.
-    Preview { index: u64, start_ms: i64, samples: Vec<f32> },
-    Finished { index: u64, start_ms: i64, end_ms: i64, samples: Vec<f32>, end: SegmentEnd },
+    Preview {
+        index: u64,
+        start_ms: i64,
+        samples: Vec<f32>,
+    },
+    Finished {
+        index: u64,
+        start_ms: i64,
+        end_ms: i64,
+        samples: Vec<f32>,
+        end: SegmentEnd,
+    },
     /// A line that had previews turned out to be noise.
-    Discarded { index: u64 },
+    Discarded {
+        index: u64,
+    },
 }
 
 struct Open {
@@ -190,7 +207,7 @@ impl Segmenter {
         let surplus = (open.silent_frames - keep) as usize * FRAME_LEN;
         let tail = open.samples.split_off(open.samples.len() - surplus);
         let max_pre_roll = frames(self.config.pre_roll_ms) as usize;
-        let tail_frames: Vec<_> = tail.chunks_exact(FRAME_LEN).map(<[f32]>::to_vec).collect();
+        let tail_frames: Vec<_> = tail.as_chunks::<FRAME_LEN>().0.iter().map(|f| f.to_vec()).collect();
         self.pre_roll.extend(tail_frames.into_iter().rev().take(max_pre_roll).rev());
 
         if open.speech_frames < frames(self.config.min_speech_ms) {
@@ -268,13 +285,16 @@ mod tests {
     }
 
     fn finished(events: &[SegmentEvent]) -> Vec<(i64, i64, SegmentEnd)> {
-        events.iter().filter_map(|e| match e {
-            SegmentEvent::Finished { start_ms, end_ms, end, samples, .. } => {
-                assert_eq!(samples.len() as i64 * 1000 / SPEECH_RATE as i64, end_ms - start_ms);
-                Some((*start_ms, *end_ms, *end))
-            }
-            _ => None,
-        }).collect()
+        events
+            .iter()
+            .filter_map(|e| match e {
+                SegmentEvent::Finished { start_ms, end_ms, end, samples, .. } => {
+                    assert_eq!(samples.len() as i64 * 1000 / SPEECH_RATE as i64, end_ms - start_ms);
+                    Some((*start_ms, *end_ms, *end))
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     #[test]
@@ -284,9 +304,10 @@ mod tests {
 
     #[test]
     fn a_pause_separates_two_lines_with_correct_times() {
-        let lines = finished(&run(LatencyMode::Balanced, &[
-            (false, 1000, 0.0), (true, 2000, 0.1), (false, 1000, 0.0), (true, 1500, 0.1), (false, 1000, 0.0),
-        ]));
+        let lines = finished(&run(
+            LatencyMode::Balanced,
+            &[(false, 1000, 0.0), (true, 2000, 0.1), (false, 1000, 0.0), (true, 1500, 0.1), (false, 1000, 0.0)],
+        ));
         assert_eq!(lines.len(), 2);
         // Starts one pre-roll before the speech, ends shortly after it.
         assert!((700..=1000).contains(&lines[0].0), "{lines:?}");
@@ -297,9 +318,10 @@ mod tests {
 
     #[test]
     fn a_short_breath_does_not_split_a_short_line() {
-        let lines = finished(&run(LatencyMode::Balanced, &[
-            (true, 1200, 0.1), (false, 200, 0.0), (true, 1200, 0.1), (false, 900, 0.0),
-        ]));
+        let lines = finished(&run(
+            LatencyMode::Balanced,
+            &[(true, 1200, 0.1), (false, 200, 0.0), (true, 1200, 0.1), (false, 900, 0.0)],
+        ));
         assert_eq!(lines.len(), 1);
     }
 
