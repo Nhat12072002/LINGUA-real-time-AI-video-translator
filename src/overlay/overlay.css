@@ -1,0 +1,170 @@
+/* The page has no background of its own, so the video shines through from the first frame on. */
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  cursor: default;
+  user-select: none;
+}
+
+.overlay {
+  --accent: #8b7cff;
+
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 10px 14px;
+}
+
+.overlay:not([data-locked]) {
+  cursor: move;
+}
+
+.overlay-frame {
+  position: absolute;
+  z-index: -1;
+  inset: 1px;
+  border: 1px solid rgb(255 255 255 / 0.28);
+  border-radius: 10px;
+  background: rgb(11 13 18 / 0.3);
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms ease-out;
+}
+
+.overlay[data-active] .overlay-frame {
+  opacity: 1;
+}
+
+.overlay-tools {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid #272e3b;
+  border-radius: 9px;
+  background: rgb(18 22 32 / 0.94);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+  color: #f5f6fa;
+  cursor: default;
+  animation: overlay-appear 140ms ease-out;
+}
+
+.overlay-button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+}
+
+.overlay-button:hover {
+  background: #272e3b;
+}
+
+.overlay-button:active {
+  background: var(--accent);
+}
+
+.overlay-button:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+.overlay-button:disabled {
+  background: none;
+  opacity: 0.35;
+}
+
+.overlay-button svg {
+  width: 17px;
+  height: 17px;
+}
+
+.overlay-size {
+  min-width: 22px;
+  color: #9299a8;
+  font:
+    500 12px/1 "Be Vietnam Pro",
+    "Segoe UI",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.overlay-divider {
+  width: 1px;
+  height: 16px;
+  margin: 0 3px;
+  background: #272e3b;
+}
+
+.overlay-edge {
+  position: absolute;
+}
+
+.overlay-edge[data-edge="North"],
+.overlay-edge[data-edge="South"] {
+  right: 14px;
+  left: 14px;
+  height: 7px;
+  cursor: ns-resize;
+}
+
+.overlay-edge[data-edge="West"],
+.overlay-edge[data-edge="East"] {
+  top: 14px;
+  bottom: 14px;
+  width: 7px;
+  cursor: ew-resize;
+}
+
+.overlay-edge[data-edge^="North"] {
+  top: 0;
+}
+
+.overlay-edge[data-edge^="South"] {
+  bottom: 0;
+}
+
+.overlay-edge[data-edge$="West"] {
+  left: 0;
+}
+
+.overlay-edge[data-edge$="East"] {
+  right: 0;
+}
+
+.overlay-edge[data-edge="NorthWest"],
+.overlay-edge[data-edge="SouthEast"] {
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+}
+
+.overlay-edge[data-edge="NorthEast"],
+.overlay-edge[data-edge="SouthWest"] {
+  width: 14px;
+  height: 14px;
+  cursor: nesw-resize;
+}
+
+@keyframes overlay-appear {
+  from {
+    opacity: 0;
+  }
+}

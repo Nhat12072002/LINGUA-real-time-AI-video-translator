@@ -1,0 +1,76 @@
+import { useEffect, useReducer, useRef, useState } from "react";
+import { onAppEvent } from "@/lib/events";
+import { ipc } from "@/lib/ipc";
+import type { Settings } from "@/types";
+import { sampleLine } from "./samples";
+import { linesAt } from "./schedule";
+import { initialState, reduce } from "./state";
+
+/** Connects the overlay with the backend. Returns `null` as long as there is nothing to draw. */
+export function useOverlay() {
+  const [state, dispatch] = useReducer(reduce, initialState);
+
+  useEffect(() => {
+    // Listening starts first, so that nothing is lost between the answer and the first event.
+    const stop = onAppEvent((event) => dispatch({ type: "event", event, now: Date.now() }));
+    ipc
+      .bootstrap()
+      .then((bootstrap) => dispatch({ type: "loaded", bootstrap, now: Date.now() }))
+      .catch((error: unknown) => console.error("The overlay got no answer from LINGUA.", error));
+    return stop;
+  }, []);
+
+  const { settings, running, speakers, schedule, now } = state;
+  const moment = settings && linesAt(schedule, settings.features, settings.subtitles, speakers, now);
+  const next = moment?.next ?? null;
+
+  useEffect(() => {
+    if (next === null) return;
+    // A timer may fire a moment too early. The time that was asked for is always reached.
+    const timer = setTimeout(() => dispatch({ type: "tick", now: Math.max(Date.now(), next) }), next - Date.now());
+    return () => clearTimeout(timer);
+  }, [next]);
+
+  if (!settings || !moment) return null;
+  const sample = moment.lines.length === 0 && !running && !settings.overlay.locked ? sampleLine(settings) : null;
+  return {
+    settings,
+    lines: sample ? [sample] : moment.lines,
+    applySettings: (saved: Settings) =>
+      dispatch({ type: "event", event: { type: "settings", settings: saved }, now: Date.now() }),
+  };
+}
+
+const SMALLEST = 14;
+const LARGEST = 96;
+const STEP = 2;
+
+/** Changes the text size at once and takes the change back when it cannot be saved. */
+export function useFontSize(settings: Settings, applySettings: (saved: Settings) => void) {
+  // What the user chose and the backend has not confirmed yet.
+  const [chosen, setChosen] = useState<number | null>(null);
+  const latest = useRef(0);
+  const fontSize = chosen ?? settings.subtitles.fontSize;
+
+  async function change(direction: 1 | -1) {
+    const size = Math.min(Math.max(fontSize + direction * STEP, SMALLEST), LARGEST);
+    const request = ++latest.current;
+    setChosen(size);
+    try {
+      const saved = await ipc.updateSettings({ subtitles: { ...settings.subtitles, fontSize: size } });
+      if (request === latest.current) applySettings(saved);
+    } catch (error) {
+      console.error("The text size could not be saved.", error);
+    }
+    // While the user keeps clicking, the answer to an earlier click must not reset the size.
+    if (request === latest.current) setChosen(null);
+  }
+
+  return {
+    fontSize,
+    smaller: () => void change(-1),
+    larger: () => void change(1),
+    canShrink: fontSize > SMALLEST,
+    canGrow: fontSize < LARGEST,
+  };
+}

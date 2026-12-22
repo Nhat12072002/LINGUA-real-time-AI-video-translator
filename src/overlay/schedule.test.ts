@@ -1,0 +1,194 @@
+import { describe, expect, it } from "vitest";
+import type { OutputFeatures, SpeakerProfile, TranscriptSegment } from "@/types";
+import { endSession, linesAt, newSchedule, putSegment, readingTimeMs, removeSegment, type Schedule } from "./schedule";
+import { segment, speaking, translated } from "./testSegment";
+
+const DUAL: OutputFeatures = { originalSubtitles: true, translatedSubtitles: true, voice: false };
+const TRANSLATION: OutputFeatures = { ...DUAL, originalSubtitles: false };
+const ORIGINAL: OutputFeatures = { ...DUAL, translatedSubtitles: false };
+const VOICE: OutputFeatures = { originalSubtitles: false, translatedSubtitles: false, voice: true };
+
+/** Plays a dialogue: every segment with the time at which it arrives. */
+function play(...events: [time: number, segment: TranscriptSegment][]): Schedule {
+  return events.reduce((schedule, [time, item]) => putSegment(schedule, item, time), newSchedule("session"));
+}
+
+function look(schedule: Schedule, features: OutputFeatures, now: number, timing = {}, speakers: SpeakerProfile[] = []) {
+  return linesAt(schedule, features, { delayMs: 0, holdMs: 5000, ...timing }, speakers, now);
+}
+
+/** The visible texts, translation before original. A star marks a missing translation. */
+function shown(schedule: Schedule, features: OutputFeatures, now: number, timing = {}): string[] {
+  return look(schedule, features, now, timing).lines.map(({ translation, original, missing }) =>
+    [translation?.text, original?.text, missing && `*${missing}`].filter(Boolean).join(" / "),
+  );
+}
+
+describe("which texts are shown", () => {
+  it("shows the original while the translation is being made, and then both", () => {
+    const schedule = play([0, segment(1)]);
+    expect(shown(schedule, DUAL, 0)).toEqual(["Original 1 / *waiting"]);
+    expect(shown(putSegment(schedule, translated(1), 900), DUAL, 900)).toEqual(["Bản dịch 1 / Original 1"]);
+  });
+
+  it("shows nothing before the translation exists when only the translation is wanted", () => {
+    const schedule = play([0, speaking(1, "Orig")], [500, segment(1)]);
+    expect(shown(schedule, TRANSLATION, 600)).toEqual([]);
+    expect(shown(putSegment(schedule, translated(1), 900), TRANSLATION, 900)).toEqual(["Bản dịch 1"]);
+  });
+
+  it("does not mention a translation when only the original is wanted", () => {
+    expect(shown(play([0, segment(1)]), ORIGINAL, 0)).toEqual(["Original 1"]);
+    expect(shown(play([0, translated(1)]), ORIGINAL, 0)).toEqual(["Original 1"]);
+  });
+
+  it("falls back to the original with a sign when the translation failed", () => {
+    const schedule = play([0, segment(1, { translationStatus: "failed" })]);
+    expect(shown(schedule, TRANSLATION, 0)).toEqual(["Original 1 / *unavailable"]);
+    expect(shown(schedule, DUAL, 0)).toEqual(["Original 1 / *unavailable"]);
+  });
+
+  it("shows a line once when it is already in the target language", () => {
+    const schedule = play([0, segment(1, { translationStatus: "skipped", sourceLanguage: "vi" })]);
+    expect(shown(schedule, DUAL, 0)).toEqual(["Original 1"]);
+    expect(shown(schedule, TRANSLATION, 0)).toEqual(["Original 1"]);
+  });
+
+  it("shows nothing in voice mode", () => {
+    expect(look(play([0, translated(1)], [0, speaking(2, "x")]), VOICE, 0)).toEqual({ lines: [], next: null });
+  });
+
+  it("follows the settings while a line is visible", () => {
+    const schedule = play([0, translated(1)]);
+    expect(shown(schedule, DUAL, 100)).toEqual(["Bản dịch 1 / Original 1"]);
+    expect(shown(schedule, TRANSLATION, 100)).toEqual(["Bản dịch 1"]);
+  });
+
+  it("names the speaker", () => {
+    const speaker = { id: "a", number: 2, name: null } as SpeakerProfile;
+    const schedule = play([0, translated(1, { speakerId: "a" })]);
+    expect(look(schedule, DUAL, 0, {}, [speaker]).lines[0]?.speaker).toBe("Speaker 2");
+    expect(look(schedule, DUAL, 0, {}, [{ ...speaker, name: "Anna" }]).lines[0]?.speaker).toBe("Anna");
+    expect(look(schedule, DUAL, 0).lines[0]?.speaker).toBeNull();
+  });
+});
+
+describe("the order of the lines", () => {
+  it("updates a line that is still being spoken", () => {
+    const schedule = play([0, speaking(1, "What", 1)], [200, speaking(1, "What are", 2)]);
+    expect(look(schedule, DUAL, 200).lines).toMatchObject([{ original: { text: "What are" }, speaking: true }]);
+  });
+
+  it("ignores an older revision that arrives late", () => {
+    const schedule = play([0, translated(1, { revision: 5 })], [100, segment(1, { revision: 4 })]);
+    expect(shown(schedule, DUAL, 100)).toEqual(["Bản dịch 1 / Original 1"]);
+  });
+
+  it("follows the dialogue and not the arrival", () => {
+    expect(shown(play([0, segment(2)], [10, segment(1)]), ORIGINAL, 10)).toEqual(["Original 1", "Original 2"]);
+  });
+
+  it("drops a line that was removed", () => {
+    expect(shown(removeSegment(play([0, speaking(1, "Hm")]), "line-1"), DUAL, 10)).toEqual([]);
+  });
+
+  it("ignores lines of another session", () => {
+    const schedule = play([0, segment(1, { sessionId: "older" })]);
+    expect(schedule.entries).toEqual([]);
+  });
+});
+
+describe("how long a line stays", () => {
+  it("appears after the delay", () => {
+    const schedule = play([1000, translated(1)]);
+    expect(look(schedule, DUAL, 1000, { delayMs: 700 })).toEqual({ lines: [], next: 1700 });
+    expect(shown(schedule, DUAL, 1700, { delayMs: 700 })).toHaveLength(1);
+  });
+
+  it("leaves when nobody has spoken for a while", () => {
+    const schedule = play([1000, translated(1)]);
+    expect(look(schedule, DUAL, 1000).next).toBe(6000);
+    expect(shown(schedule, DUAL, 5999)).toHaveLength(1);
+    expect(look(schedule, DUAL, 6000)).toEqual({ lines: [], next: null });
+  });
+
+  it("counts from the moment the translation arrived", () => {
+    const schedule = play([0, segment(1)], [3000, translated(1)]);
+    expect(look(schedule, DUAL, 3000).next).toBe(8000);
+  });
+
+  it("stays as long as somebody is speaking it", () => {
+    expect(look(play([0, speaking(1, "And")]), DUAL, 60_000)).toMatchObject({ lines: [{}], next: null });
+  });
+
+  it("stays long enough to be read, whatever the settings say", () => {
+    const schedule = play([0, translated(1, { translatedText: "a".repeat(100) })]);
+    expect(look(schedule, DUAL, 0, { holdMs: 1000 }).next).toBe(6000);
+  });
+
+  it("gives its place to the next line once it was read", () => {
+    const schedule = play([0, translated(1)], [3000, segment(2)]);
+    expect(shown(schedule, TRANSLATION, 3000)).toEqual(["Bản dịch 1"]);
+    expect(shown(putSegment(schedule, translated(2), 4000), TRANSLATION, 4000)).toEqual(["Bản dịch 2"]);
+  });
+
+  it("stays above the next line until it was read", () => {
+    const schedule = play([0, translated(1)], [300, translated(2)]);
+    const { lines, next } = look(schedule, TRANSLATION, 300);
+    expect(lines.map((line) => line.id)).toEqual(["line-1", "line-2"]);
+    expect(next).toBe(1200);
+    expect(shown(schedule, TRANSLATION, 1200)).toEqual(["Bản dịch 2"]);
+  });
+
+  it("stays while the next line is spoken but has nothing to show yet", () => {
+    const schedule = play([0, translated(1)], [4000, speaking(2, "Then")]);
+    expect(shown(schedule, TRANSLATION, 20_000)).toEqual(["Bản dịch 1"]);
+    // The next line ended and its translation never came.
+    const ended = putSegment(schedule, segment(2), 21_000);
+    expect(look(ended, TRANSLATION, 21_000)).toMatchObject({ lines: [{ id: "line-1" }], next: 27_000 });
+    expect(shown(ended, TRANSLATION, 27_000)).toEqual([]);
+  });
+
+  it("keeps the original until its translation arrives, although the next line has begun", () => {
+    const schedule = play([0, segment(1)], [500, speaking(2, "And")]);
+    expect(shown(schedule, DUAL, 2500)).toEqual(["Original 1 / *waiting", "And / *waiting"]);
+    const complete = putSegment(schedule, translated(1), 2600);
+    expect(shown(complete, DUAL, 2700)).toEqual(["Bản dịch 1 / Original 1", "And / *waiting"]);
+    expect(shown(complete, DUAL, 3800)).toEqual(["And / *waiting"]);
+  });
+
+  it("does not wait for ever for a translation, but shows it when it comes", () => {
+    const schedule = play([0, segment(1)]);
+    expect(look(schedule, DUAL, 0).next).toBe(6000);
+    expect(shown(schedule, DUAL, 6000)).toEqual([]);
+    expect(shown(putSegment(schedule, translated(1), 9000), DUAL, 9000)).toEqual(["Bản dịch 1 / Original 1"]);
+  });
+
+  it("does not come back when an old line changes", () => {
+    const schedule = play([0, translated(1)], [60_000, translated(1, { revision: 9, voiceStatus: "played" })]);
+    expect(shown(schedule, DUAL, 60_000)).toEqual([]);
+  });
+
+  it("does not come back after it was forgotten", () => {
+    let schedule = newSchedule("session");
+    for (let sequence = 1; sequence <= 200; sequence += 1) {
+      schedule = putSegment(schedule, translated(sequence), sequence * 1000);
+    }
+    expect(schedule.entries.length).toBeLessThanOrEqual(50);
+    schedule = putSegment(schedule, translated(3, { revision: 9 }), 300_000);
+    expect(shown(schedule, DUAL, 300_000)).toEqual([]);
+  });
+
+  it("clears an unfinished line after the session has ended", () => {
+    const schedule = endSession(play([0, speaking(1, "And the")]), 1000);
+    expect(shown(schedule, ORIGINAL, 1000)).toEqual(["And the"]);
+    expect(shown(schedule, ORIGINAL, 6000)).toEqual([]);
+  });
+
+  it("gives more time to scripts that say more with one letter", () => {
+    const line = (text: string) => readingTimeMs({ translation: { text, language: null } } as never);
+    expect(line("字".repeat(20))).toBeGreaterThan(line("a".repeat(20)) * 2);
+    expect(line("Ừ.")).toBe(1200);
+    expect(line("a".repeat(1000))).toBe(8000);
+  });
+});
