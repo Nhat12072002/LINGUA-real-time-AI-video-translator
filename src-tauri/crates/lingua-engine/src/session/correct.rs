@@ -1,9 +1,7 @@
 //! Corrections by the user.
 
 use super::{Session, Slot, new_id, translate};
-use lingua_types::{
-    SegmentPatch, SpeakerPatch, SpeakerProfile, TranscriptSegment, TranscriptionStatus, TranslationStatus,
-};
+use lingua_types::{SegmentPatch, SpeakerPatch, SpeakerProfile, TranscriptSegment, TranslationStatus};
 use std::sync::Arc;
 
 impl Session {
@@ -12,24 +10,27 @@ impl Session {
         let mut book = self.book();
         let sequence = book.find(id)?.sequence;
         let line = self.change_in(&mut book, sequence, |l| {
-            if let Some(text) = patch.original_text.as_ref().filter(|t| **t != l.original_text) {
-                l.original_text = text.clone();
-                l.transcription_status = TranscriptionStatus::Edited;
-                l.words.clear();
-            }
-            if let Some(text) = patch.translated_text.as_ref().filter(|t| l.translated_text.as_ref() != Some(*t)) {
-                l.translated_text = Some(text.clone());
-                l.translation_status = TranslationStatus::Edited;
-                l.error = None;
+            let spoken = l.translated_text.clone();
+            patch.apply(l);
+            if l.translated_text != spoken {
                 self.recordings.forget(id);
-            }
-            if let Some(speaker) = &patch.speaker_id {
-                l.speaker_id = Some(speaker.clone());
             }
         })?;
         // Later lines should be translated with the corrected words.
         book.conversation.correct(sequence, &line.original_text, line.translated_text.as_deref());
         Some(line)
+    }
+
+    /// Takes over a translation that was made after the session had ended.
+    pub fn set_translation(&self, id: &str, translation: &str) -> Option<TranscriptSegment> {
+        let mut book = self.book();
+        let sequence = book.find(id)?.sequence;
+        self.recordings.forget(id);
+        self.change_in(&mut book, sequence, |l| {
+            l.translated_text = Some(translation.to_owned());
+            l.translation_status = TranslationStatus::Done;
+            l.error = None;
+        })
     }
 
     /// Translates a line again. `None` when this session cannot do it.
@@ -51,12 +52,7 @@ impl Session {
     pub fn edit_speaker(&self, id: &str, patch: &SpeakerPatch) -> Option<SpeakerProfile> {
         let mut book = self.book();
         let speaker = book.speakers.get_mut(id)?;
-        if let Some(name) = &patch.name {
-            speaker.name = Some(name.trim().to_owned()).filter(|n| !n.is_empty());
-        }
-        if let Some(voice) = &patch.voice {
-            (speaker.voice, speaker.voice_locked) = (Some(voice.clone()), true);
-        }
+        patch.apply(speaker);
         let speaker = speaker.clone();
         self.publish_speakers(&book);
         Some(speaker)

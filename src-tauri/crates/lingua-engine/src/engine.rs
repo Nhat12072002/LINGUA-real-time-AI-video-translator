@@ -175,6 +175,14 @@ impl Engine {
         }
     }
 
+    /// Something about a connection changed that the settings do not show: its key, its
+    /// address, or a model that was installed. The running session creates its services again.
+    pub fn renew(&self, connection_id: &str) {
+        if let Some(session) = self.session() {
+            session.renew(connection_id);
+        }
+    }
+
     pub fn set_glossary(&self, entries: Vec<GlossaryEntry>) {
         let mut state = self.state();
         state.glossary = entries.into();
@@ -218,6 +226,11 @@ impl Engine {
     /// Translates a line of the running session again. The result arrives as an event.
     pub fn retranslate(&self, segment_id: &str) -> Option<TranscriptSegment> {
         self.session()?.retranslate(segment_id)
+    }
+
+    /// Stores a new translation of a line of the last session, which does not run any more.
+    pub fn set_translation(&self, segment_id: &str, translation: &str) -> Option<TranscriptSegment> {
+        self.session()?.set_translation(segment_id, translation)
     }
 
     pub fn edit_speaker(&self, speaker_id: &str, patch: &SpeakerPatch) -> Option<SpeakerProfile> {

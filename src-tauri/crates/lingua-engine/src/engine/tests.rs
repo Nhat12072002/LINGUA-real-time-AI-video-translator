@@ -557,3 +557,38 @@ fn events_are_not_sent_for_nothing() {
     engine.apply(&settings(true));
     assert!(matches!(fakes.recorder.statuses().as_slice(), [status] if status.features.voice));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_corrected_key_works_at_once() {
+    let (engine, fakes) = engine(&[&LINE[..], &[Take::Gate], &LINE[..]].concat(), settings(false));
+    fakes.script.translations.lock().unwrap().push_back(problem(ErrorCode::InvalidApiKey));
+    engine.start().await.unwrap();
+    eventually("a refused line", || {
+        engine.segments().first().is_some_and(|l| l.translation_status == TranslationStatus::Failed)
+    })
+    .await;
+    engine.renew("another connection");
+    engine.renew("local");
+    // Without new services the provider would be left alone for half a minute.
+    let loaded = || fakes.recorder.statuses().iter().filter(|s| s.translation.is_some()).count();
+    eventually("the new services", || loaded() > 0).await;
+    tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    fakes.sound.go_on();
+    eventually("a translated line", || {
+        engine.segments().get(1).is_some_and(|l| l.translation_status == TranslationStatus::Done)
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_of_the_last_session_takes_a_later_translation() {
+    let (engine, _) = engine(&LINE, settings(false));
+    engine.start().await.unwrap();
+    eventually("a line", || done(&engine, 1)).await;
+    engine.stop().await;
+    let line = engine.segments()[0].clone();
+    assert!(engine.retranslate(&line.id).is_none());
+    let changed = engine.set_translation(&line.id, "Better").unwrap();
+    assert_eq!(changed.translated_text.as_deref(), Some("Better"));
+    assert_eq!((changed.translation_status, changed.revision), (TranslationStatus::Done, line.revision + 1));
+}

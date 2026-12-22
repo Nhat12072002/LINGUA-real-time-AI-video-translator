@@ -65,6 +65,8 @@ pub(crate) struct Session {
     tasks: TaskTracker,
     record: Mutex<lingua_types::Session>,
     settings: watch::Sender<Arc<Settings>>,
+    /// Connections that changed. Their services have to be created again.
+    stale: watch::Sender<Vec<String>>,
     book: Mutex<Book>,
     stages: RwLock<Stages>,
     /// The error that ended the session.
@@ -291,6 +293,7 @@ impl Session {
             tasks: TaskTracker::new(),
             record: Mutex::new(record),
             settings: watch::Sender::new(Arc::new(settings)),
+            stale: watch::Sender::default(),
             book: Mutex::new(book),
             stages: RwLock::new(Stages {
                 recognition: Arc::new(Recognition { service: recognizer.clone(), breaker: Breaker::default() }),
@@ -387,6 +390,10 @@ impl Session {
             }
             changed
         });
+    }
+
+    pub fn renew(&self, connection_id: &str) {
+        self.stale.send_modify(|stale| stale.push(connection_id.to_owned()));
     }
 
     pub fn book(&self) -> MutexGuard<'_, Book> {

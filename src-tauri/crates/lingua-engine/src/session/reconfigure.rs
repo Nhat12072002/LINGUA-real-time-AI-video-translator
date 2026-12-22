@@ -2,30 +2,41 @@
 
 use super::{Breaker, Recognition, Session, Slot, Translation, Voice, listen, listening_source, wants_translation};
 use lingua_audio::dsp::segmenter::SegmenterConfig;
-use lingua_types::{AppResult, Settings};
+use lingua_types::{ActiveService, AppResult, Settings};
 use std::sync::Arc;
 
 /// Handles one change after the other. Changes that arrive meanwhile are taken together.
 pub(super) async fn run(session: Arc<Session>) {
     let mut changes = session.settings.subscribe();
+    let mut renewals = session.stale.subscribe();
     let mut active = session.settings();
     loop {
         let wanted = changes.borrow_and_update().clone();
-        if wanted != active {
+        let mut stale = vec![];
+        session.stale.send_if_modified(|connections| {
+            stale = std::mem::take(connections);
+            false
+        });
+        if wanted != active || !stale.is_empty() {
             tokio::select! {
                 _ = session.hush.cancelled() => return,
-                _ = adopt(&session, &active, &wanted) => {}
+                _ = adopt(&session, &active, &wanted, &stale) => {}
             }
             active = wanted;
         }
-        tokio::select! {
+        let changed = tokio::select! {
             _ = session.hush.cancelled() => return,
-            changed = changes.changed() => if changed.is_err() { return },
+            changed = changes.changed() => changed,
+            changed = renewals.changed() => changed,
+        };
+        if changed.is_err() {
+            return;
         }
     }
 }
 
-async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings) {
+/// `stale` are connections that changed although the settings did not.
+async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, stale: &[String]) {
     let target_changed = old.translation.target_language != new.translation.target_language;
     if target_changed {
         let mut book = session.book();
@@ -37,22 +48,29 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings) {
     // These two decide about every service.
     let general = |s: &Settings| (s.privacy.local_only, s.performance.threads);
     let general = general(old) != general(new);
+    let is_stale = |service: &ActiveService| stale.contains(&service.connection_id);
 
     let recognition = |s: &Settings| (s.recognition.service.clone(), s.recognition.source_language.clone());
-    if general || recognition(old) != recognition(new) {
+    if general || recognition(old) != recognition(new) || is_stale(&session.recognition().service.info) {
         change_recognition(session, new).await;
     }
     let listening = |s: &Settings| (s.recognition.latency_mode, s.recognition.voice_threshold.to_bits());
     if listening(old) != listening(new) {
         tune(session, new);
     }
-    if old.recognition.identify_speakers != new.recognition.identify_speakers {
-        let wanted = new.recognition.identify_speakers;
+    let wanted = new.recognition.identify_speakers;
+    // The model for this may have been installed just now.
+    if wanted != old.recognition.identify_speakers || (wanted && !stale.is_empty() && session.identifier().is_none()) {
         let identifier = wanted.then(|| session.ports.services.speaker_identifier(new)).flatten();
         session.stages_mut().identifier = identifier;
     }
     let translation = |s: &Settings| (wants_translation(s), s.translation.service.clone());
-    if general || translation(old) != translation(new) {
+    let renewed = match session.translation() {
+        Slot::On(stage) => is_stale(&stage.service.info),
+        Slot::Broken(_) => !stale.is_empty(),
+        Slot::Off => false,
+    };
+    if general || renewed || translation(old) != translation(new) {
         change_translation(session, new).await;
     }
     let speech = |s: &Settings| {
@@ -60,7 +78,12 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings) {
         let chosen = s.dubbing.voices.get(language).map(|v| v.connection_id.clone());
         (s.features.voice, s.dubbing.service.clone(), chosen, language.clone())
     };
-    if general || speech(old) != speech(new) {
+    let renewed = match session.voice() {
+        Slot::On(stage) => is_stale(&stage.service.info),
+        Slot::Broken(_) => !stale.is_empty(),
+        Slot::Off => false,
+    };
+    if general || renewed || speech(old) != speech(new) {
         change_voice(session, new).await;
     } else if let Slot::On(voice) = session.voice() {
         if (&old.dubbing, &old.audio) != (&new.dubbing, &new.audio) {
