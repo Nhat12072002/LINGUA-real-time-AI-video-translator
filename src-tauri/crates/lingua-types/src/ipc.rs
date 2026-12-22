@@ -57,3 +57,21 @@ pub struct SessionDetail {
     pub segments: Vec<TranscriptSegment>,
     pub speakers: Vec<SpeakerProfile>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::LANGUAGES;
+
+    /// The tests of the interface start from the real defaults, so they cannot drift.
+    #[test]
+    fn defaults_are_written_for_the_interface_tests() {
+        let defaults = serde_json::json!({
+            "settings": Settings::default(),
+            "languages": LANGUAGES,
+            "status": EngineStatus::default(),
+        });
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../src/test/defaults.json");
+        std::fs::write(file, format!("{}\n", serde_json::to_string_pretty(&defaults).unwrap())).unwrap();
+    }
+}
