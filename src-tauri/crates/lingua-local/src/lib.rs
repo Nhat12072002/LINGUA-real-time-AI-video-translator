@@ -5,5 +5,8 @@ pub mod download;
 pub mod mel;
 pub mod onnx;
 pub mod recognition;
+pub mod speech;
 pub mod translation;
+pub mod vad;
+pub mod voice_print;
 mod worker;
