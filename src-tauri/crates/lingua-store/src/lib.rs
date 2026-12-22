@@ -6,7 +6,10 @@ mod connections;
 mod db;
 mod glossary;
 mod schema;
+mod segments;
+mod sessions;
 mod settings;
+mod statistics;
 #[cfg(test)]
 mod testing;
 mod text;
