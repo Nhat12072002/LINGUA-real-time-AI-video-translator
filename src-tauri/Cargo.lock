@@ -2586,6 +2586,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "uuid",
+ "whatlang",
  "windows",
 ]
 

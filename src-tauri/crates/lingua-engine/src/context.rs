@@ -44,6 +44,11 @@ impl Conversation {
         }
     }
 
+    /// The target language changed, so the old translations would mislead the translator.
+    pub fn forget_translations(&mut self) {
+        self.lines.values_mut().for_each(|l| l.line.translation = None);
+    }
+
     /// Up to `count` lines before `sequence`, oldest first.
     pub fn before(&self, sequence: i64, start_ms: i64, count: usize) -> Vec<ContextLine> {
         let mut chars = 0;

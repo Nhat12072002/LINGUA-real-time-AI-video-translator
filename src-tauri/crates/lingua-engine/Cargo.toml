@@ -15,8 +15,11 @@ tokio = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
 uuid = { workspace = true }
+whatlang = { workspace = true }
 windows = { workspace = true, features = [
   "Win32_Foundation",
+  "Win32_NetworkManagement_IpHelper",
+  "Win32_Networking_WinSock",
   "Win32_System_ProcessStatus",
   "Win32_System_Threading",
 ] }
