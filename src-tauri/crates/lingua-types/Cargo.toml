@@ -1,0 +1,14 @@
+[package]
+name = "lingua-types"
+description = "Domain model shared by every LINGUA crate and exported to TypeScript"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+ts-rs = { workspace = true }
+zeroize = { workspace = true }
