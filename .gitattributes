@@ -1,0 +1,15 @@
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.png binary
+*.ico binary
+*.icns binary
+*.wav binary
+*.onnx binary
+*.woff2 binary
+
+package-lock.json linguist-generated
+src-tauri/Cargo.lock linguist-generated
+src/types/bindings/** linguist-generated
