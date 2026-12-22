@@ -4,6 +4,7 @@ pub mod level;
 pub mod pitch;
 pub mod resample;
 pub mod segmenter;
+pub mod stretch;
 pub mod wav;
 
 /// Sample rate of everything that goes to a recogniser.
