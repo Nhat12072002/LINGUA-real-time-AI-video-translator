@@ -1,6 +1,6 @@
 use crate::{
-    AppError, CaptureSource, Connection, DownloadProgress, ErrorCode, OutputFeatures, Settings,
-    SpeakerProfile, TranscriptSegment, VoiceRef,
+    AppError, CaptureSource, Connection, DownloadProgress, ErrorCode, OutputFeatures, Settings, SpeakerProfile,
+    TranscriptSegment, VoiceRef,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -176,21 +176,44 @@ pub enum PreviewState {
 #[ts(export)]
 #[allow(clippy::large_enum_variant)]
 pub enum AppEvent {
-    Status { status: EngineStatus },
-    Activity { activity: PipelineActivity },
+    Status {
+        status: EngineStatus,
+    },
+    Activity {
+        activity: PipelineActivity,
+    },
     /// Insert or update by id.
-    Segment { segment: TranscriptSegment },
+    Segment {
+        segment: TranscriptSegment,
+    },
     /// A partial line turned out to be empty.
-    SegmentRemoved { segment_id: String },
+    SegmentRemoved {
+        segment_id: String,
+    },
     /// All speakers of the running session.
-    Speakers { speakers: Vec<SpeakerProfile> },
+    Speakers {
+        speakers: Vec<SpeakerProfile>,
+    },
     /// Once per second while a session runs.
-    Metrics { metrics: EngineMetrics },
-    Settings { settings: Settings },
-    Connections { connections: Vec<Connection> },
-    Download { progress: DownloadProgress },
-    VoicePreview { voice: VoiceRef, state: PreviewState },
-    Notice { notice: Notice },
+    Metrics {
+        metrics: EngineMetrics,
+    },
+    Settings {
+        settings: Settings,
+    },
+    Connections {
+        connections: Vec<Connection>,
+    },
+    Download {
+        progress: DownloadProgress,
+    },
+    VoicePreview {
+        voice: VoiceRef,
+        state: PreviewState,
+    },
+    Notice {
+        notice: Notice,
+    },
 }
 
 pub const EVENT_NAME: &str = "lingua:event";

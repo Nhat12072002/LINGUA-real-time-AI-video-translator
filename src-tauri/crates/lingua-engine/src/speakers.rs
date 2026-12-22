@@ -1,7 +1,7 @@
 //! Tells speakers apart by their voice print and gives each one a voice.
 
-use lingua_types::{Gender, SpeakerProfile, Voice, VoiceRef};
 use lingua_audio::dsp::pitch;
+use lingua_types::{Gender, SpeakerProfile, Voice, VoiceRef};
 use std::collections::HashMap;
 
 /// Similarity from which a line belongs to a known speaker.
@@ -53,7 +53,13 @@ impl SpeakerTracker {
     }
 
     /// Finds the speaker of a line. `print` is the voice print, `pitch_hz` the median pitch.
-    pub fn assign(&mut self, print: &[f32], pitch_hz: Option<f32>, duration_ms: i64, new_id: impl FnOnce() -> String) -> Assignment {
+    pub fn assign(
+        &mut self,
+        print: &[f32],
+        pitch_hz: Option<f32>,
+        duration_ms: i64,
+        new_id: impl FnOnce() -> String,
+    ) -> Assignment {
         let print = normalized(print);
         let best = self
             .known
@@ -218,9 +224,21 @@ mod tests {
 
     fn voice(id: &str, gender: Gender, language: &str) -> Voice {
         Voice {
-            connection_id: "local".into(), voice_id: id.into(), name: id.into(), provider_name: "Local".into(),
-            languages: vec![language.into()], accent: None, gender, age: None, description: None, tags: vec![],
-            styles: vec![], installed: true, model_id: None, license: None, favorite: false,
+            connection_id: "local".into(),
+            voice_id: id.into(),
+            name: id.into(),
+            provider_name: "Local".into(),
+            languages: vec![language.into()],
+            accent: None,
+            gender,
+            age: None,
+            description: None,
+            tags: vec![],
+            styles: vec![],
+            installed: true,
+            model_id: None,
+            license: None,
+            favorite: false,
         }
     }
 
@@ -264,8 +282,10 @@ mod tests {
         assign(&mut t, &print(1, 0.0), 220.0, 3000);
         assign(&mut t, &print(2, 0.0), 115.0, 3000);
         let voices = [
-            voice("f1", Gender::Female, "vi"), voice("m1", Gender::Male, "vi"),
-            voice("m2", Gender::Male, "vi"), voice("en", Gender::Male, "en"),
+            voice("f1", Gender::Female, "vi"),
+            voice("m1", Gender::Male, "vi"),
+            voice("m2", Gender::Male, "vi"),
+            voice("en", Gender::Male, "en"),
         ];
         assert!(t.cast(&voices, "vi", None));
         let ids: Vec<_> = t.profiles().into_iter().map(|p| p.voice.unwrap().voice_id).collect();

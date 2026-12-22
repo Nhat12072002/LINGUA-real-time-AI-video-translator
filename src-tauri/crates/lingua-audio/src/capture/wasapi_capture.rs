@@ -8,7 +8,9 @@ use lingua_types::{AppError, AppResult, AudioDevice, CaptureInfo, CaptureSource,
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use wasapi::{AudioCaptureClient, AudioClient, DeviceEnumerator, Direction, Handle, SampleType, StreamMode, WaveFormat};
+use wasapi::{
+    AudioCaptureClient, AudioClient, DeviceEnumerator, Direction, Handle, SampleType, StreamMode, WaveFormat,
+};
 
 /// Capture format. Windows converts whatever the device runs at.
 const RATE: usize = 48_000;
@@ -64,11 +66,7 @@ fn run(mut source: CaptureSource, mut open: Open, out: &mut CaptureOutput, contr
 }
 
 /// Waits for the source to come back. `None` means that capture was stopped meanwhile.
-fn reopen(
-    source: &mut CaptureSource,
-    out: &mut CaptureOutput,
-    control: &CaptureControl,
-) -> AppResult<Option<Open>> {
+fn reopen(source: &mut CaptureSource, out: &mut CaptureOutput, control: &CaptureControl) -> AppResult<Option<Open>> {
     let lost_at = Instant::now();
     let mut wait = Duration::from_millis(200);
     loop {
@@ -152,8 +150,7 @@ impl Open {
             CaptureSource::Device { device_id } => {
                 let device = devices::find(device_id, Direction::Render)?;
                 let name = device.get_friendlyname().unwrap_or_else(|_| "Playback device".into());
-                let client =
-                    device.get_iaudioclient().map_err(|e| wasapi_error(e, "opening the playback device"))?;
+                let client = device.get_iaudioclient().map_err(|e| wasapi_error(e, "opening the playback device"))?;
                 Self::start(client, info(name, false), None)
             }
             CaptureSource::Microphone { device_id } => {
@@ -166,7 +163,8 @@ impl Open {
                 let name = device.get_friendlyname().unwrap_or_else(|_| "Microphone".into());
                 let client = device.get_iaudioclient().map_err(|e| wasapi_error(e, "opening the microphone"))?;
                 let mut info = info(name, false);
-                info.warning = Some("A microphone also hears the translated voice from the speakers. Use headphones.".into());
+                info.warning =
+                    Some("A microphone also hears the translated voice from the speakers. Use headphones.".into());
                 Self::start(client, info, None)
             }
         }
@@ -197,9 +195,7 @@ impl Open {
             while self.capture.get_next_packet_size().map_err(lost)?.unwrap_or(0) > 0 {
                 self.capture.read_from_device_to_deque(&mut bytes).map_err(lost)?;
                 frames.clear();
-                frames.extend(
-                    bytes.make_contiguous().as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)),
-                );
+                frames.extend(bytes.make_contiguous().as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
                 bytes.clear();
                 mono.clear();
                 downmix(&frames, CHANNELS, &mut mono);
@@ -285,7 +281,9 @@ mod tests {
         let glide = packet(5.0);
         assert!(glide[0] < 0.11 && (glide[479] - 0.5).abs() < 1e-3);
         assert!(packet(5.0).iter().all(|s| (s - 0.5).abs() < 1e-6));
-        (0..4).for_each(|_| { packet(500.0); });
+        (0..4).for_each(|_| {
+            packet(500.0);
+        });
         assert!(packet(500.0).iter().all(|s| *s == 1.0));
     }
 }

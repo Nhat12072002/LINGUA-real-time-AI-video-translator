@@ -37,9 +37,14 @@ struct Entry {
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Decision {
-    Play { sequence: i64, speed: f32 },
+    Play {
+        sequence: i64,
+        speed: f32,
+    },
     /// Too late to be useful.
-    Drop { sequence: i64 },
+    Drop {
+        sequence: i64,
+    },
 }
 
 pub struct Scheduler {

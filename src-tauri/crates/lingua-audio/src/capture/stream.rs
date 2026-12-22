@@ -88,9 +88,7 @@ impl CaptureStream {
     /// Runs `body` on a new thread and waits until it reported [`Ready`], so a
     /// device problem is an error of START and not a surprise later.
     /// The body must return soon after `control.is_stopped()`.
-    pub fn spawn(
-        body: impl FnOnce(CaptureOutput, Arc<CaptureControl>, Ready) + Send + 'static,
-    ) -> AppResult<Self> {
+    pub fn spawn(body: impl FnOnce(CaptureOutput, Arc<CaptureControl>, Ready) + Send + 'static) -> AppResult<Self> {
         let (tx, events) = sync_channel(QUEUE_BLOCKS);
         let (ready_tx, ready) = sync_channel(1);
         let control = Arc::new(CaptureControl::default());

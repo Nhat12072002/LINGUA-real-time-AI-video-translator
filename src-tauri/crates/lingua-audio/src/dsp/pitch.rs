@@ -15,11 +15,8 @@ const VOICED: f32 = 0.72;
 pub fn median_pitch(samples: &[f32]) -> Option<f32> {
     let min_lag = (SPEECH_RATE as f32 / HIGHEST_HZ) as usize;
     let max_lag = (SPEECH_RATE as f32 / LOWEST_HZ) as usize;
-    let mut found: Vec<f32> = samples
-        .windows(FRAME + max_lag)
-        .step_by(HOP)
-        .filter_map(|w| frame_pitch(w, min_lag, max_lag))
-        .collect();
+    let mut found: Vec<f32> =
+        samples.windows(FRAME + max_lag).step_by(HOP).filter_map(|w| frame_pitch(w, min_lag, max_lag)).collect();
     if found.len() < 5 {
         return None;
     }

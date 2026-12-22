@@ -1,11 +1,11 @@
 //! Small helpers around COM and Windows audio errors.
 
 use lingua_types::{AppError, ErrorCode};
+use windows::Win32::Foundation::E_ACCESSDENIED;
 use windows::Win32::Media::Audio::{
     AUDCLNT_E_DEVICE_IN_USE, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_E_ENDPOINT_CREATE_FAILED,
     AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED, AUDCLNT_E_RESOURCES_INVALIDATED, AUDCLNT_E_SERVICE_NOT_RUNNING,
 };
-use windows::Win32::Foundation::E_ACCESSDENIED;
 use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx, CoUninitialize};
 use windows::core::HRESULT;
 
@@ -50,8 +50,10 @@ pub fn audio_error(code: HRESULT, doing: &str) -> AppError {
                 .with_hint("Switch off exclusive mode in that application, or choose another device.")
                 .retryable(true)
         }
-        E_ACCESSDENIED => AppError::new(ErrorCode::CaptureBlocked, "Windows does not allow access to this audio source.")
-            .with_hint("Check the privacy settings of Windows for sound input."),
+        E_ACCESSDENIED => {
+            AppError::new(ErrorCode::CaptureBlocked, "Windows does not allow access to this audio source.")
+                .with_hint("Check the privacy settings of Windows for sound input.")
+        }
         AUDCLNT_E_SERVICE_NOT_RUNNING => {
             AppError::new(ErrorCode::NoAudioDevice, "The Windows audio service is not running.").retryable(true)
         }

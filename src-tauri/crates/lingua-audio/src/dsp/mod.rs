@@ -17,7 +17,7 @@ pub fn downmix(interleaved: &[f32], channels: usize, out: &mut Vec<f32>) {
     match channels {
         0 => {}
         1 => out.extend_from_slice(interleaved),
-        2 => out.extend(interleaved.chunks_exact(2).map(|f| (f[0] + f[1]) * 0.5)),
+        2 => out.extend(interleaved.as_chunks::<2>().0.iter().map(|f| (f[0] + f[1]) * 0.5)),
         n => out.extend(interleaved.chunks_exact(n).map(|f| f.iter().sum::<f32>() / n as f32)),
     }
 }
@@ -38,9 +38,7 @@ pub(crate) mod testing {
     use std::f32::consts::TAU;
 
     pub fn sine(freq: f32, amplitude: f32, rate: u32, seconds: f32) -> Vec<f32> {
-        (0..(rate as f32 * seconds) as usize)
-            .map(|i| amplitude * (TAU * freq * i as f32 / rate as f32).sin())
-            .collect()
+        (0..(rate as f32 * seconds) as usize).map(|i| amplitude * (TAU * freq * i as f32 / rate as f32).sin()).collect()
     }
 
     /// Amplitude of one frequency.

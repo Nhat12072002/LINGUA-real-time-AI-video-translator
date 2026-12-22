@@ -100,8 +100,11 @@ impl Http {
     ) -> AppResult<T> {
         let body = self.bytes(response, cancel).await?;
         serde_json::from_slice(&body).map_err(|e| {
-            AppError::new(ErrorCode::InvalidResponse, format!("{} sent an answer that LINGUA does not understand.", self.provider))
-                .with_hint(format!("Check the endpoint and the model. ({e})"))
+            AppError::new(
+                ErrorCode::InvalidResponse,
+                format!("{} sent an answer that LINGUA does not understand.", self.provider),
+            )
+            .with_hint(format!("Check the endpoint and the model. ({e})"))
         })
     }
 
@@ -142,7 +145,8 @@ impl Http {
             return AppError::new(ErrorCode::Offline, format!("{} cannot be reached.", self.provider))
                 .with_hint("Check the internet connection, or the address of your server.");
         }
-        AppError::new(ErrorCode::ProviderFailed, format!("The connection to {} broke off.", self.provider)).retryable(true)
+        AppError::new(ErrorCode::ProviderFailed, format!("The connection to {} broke off.", self.provider))
+            .retryable(true)
     }
 
     async fn status_error(&self, response: Response) -> AppError {
@@ -155,9 +159,8 @@ impl Http {
     fn explain(&self, status: StatusCode, detail: &str) -> AppError {
         let name = &self.provider;
         let lower = detail.to_lowercase();
-        let no_credit = ["insufficient_quota", "quota_exceeded", "billing", "payment", "credit"]
-            .iter()
-            .any(|w| lower.contains(w));
+        let no_credit =
+            ["insufficient_quota", "quota_exceeded", "billing", "payment", "credit"].iter().any(|w| lower.contains(w));
         let error = match status.as_u16() {
             // Google answers an invalid key with 400.
             400 if lower.contains("api key") => {
@@ -175,7 +178,9 @@ impl Http {
             408 | 504 => self.timeout_error(),
             404 => AppError::new(ErrorCode::ProviderFailed, format!("{name} does not know this address or model."))
                 .with_hint("Check the endpoint and the model name."),
-            500.. => AppError::new(ErrorCode::ProviderFailed, format!("{name} has a temporary problem.")).retryable(true),
+            500.. => {
+                AppError::new(ErrorCode::ProviderFailed, format!("{name} has a temporary problem.")).retryable(true)
+            }
             _ => AppError::new(ErrorCode::ProviderFailed, format!("{name} refused the request.")),
         };
         match (error.hint.is_some(), detail.is_empty()) {
@@ -196,7 +201,8 @@ fn error_detail(body: &[u8]) -> String {
         Ok(json) => {
             let pick = |path: &str| json.pointer(path).and_then(Value::as_str);
             let code = pick("/error/code").or_else(|| pick("/error/type")).or_else(|| pick("/detail/status"));
-            let message = ["/error/message", "/message", "/detail/message", "/detail", "/error"].iter().find_map(|p| pick(p));
+            let message =
+                ["/error/message", "/message", "/detail/message", "/detail", "/error"].iter().find_map(|p| pick(p));
             match (code, message) {
                 (Some(c), Some(m)) => format!("{m} ({c})"),
                 (Some(t), None) | (None, Some(t)) => t.to_owned(),
@@ -217,7 +223,11 @@ fn hide_keys(text: &str) -> String {
         .map(|word| {
             let bare = word.trim_matches(|c: char| !c.is_alphanumeric());
             let key_like = bare.len() >= 20 && bare.chars().any(|c| c.is_ascii_digit()) && !bare.contains("://");
-            if key_like || word.contains("sk-") || word.contains("AIza") || word.contains("***") { "[hidden]" } else { word }
+            if key_like || word.contains("sk-") || word.contains("AIza") || word.contains("***") {
+                "[hidden]"
+            } else {
+                word
+            }
         })
         .collect::<Vec<_>>()
         .join(" ")
@@ -240,7 +250,12 @@ mod tests {
     #[tokio::test]
     async fn retries_a_temporary_problem_and_succeeds() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).and(path("/x")).respond_with(ResponseTemplate::new(503)).up_to_n_times(1).mount(&server).await;
+        Mock::given(method("GET"))
+            .and(path("/x"))
+            .respond_with(ResponseTemplate::new(503))
+            .up_to_n_times(1)
+            .mount(&server)
+            .await;
         Mock::given(method("GET")).and(path("/x")).respond_with(ResponseTemplate::new(200)).mount(&server).await;
         assert!(get(&http(2), &server, &CancellationToken::new()).await.is_ok());
         assert_eq!(server.received_requests().await.unwrap().len(), 2);
@@ -260,11 +275,17 @@ mod tests {
     #[tokio::test]
     async fn an_empty_account_is_told_apart_from_a_rate_limit() {
         for (body, code) in [
-            (r#"{"error":{"message":"You exceeded your current quota","code":"insufficient_quota"}}"#, ErrorCode::QuotaExceeded),
+            (
+                r#"{"error":{"message":"You exceeded your current quota","code":"insufficient_quota"}}"#,
+                ErrorCode::QuotaExceeded,
+            ),
             (r#"{"error":{"message":"Too many requests","type":"requests"}}"#, ErrorCode::RateLimited),
         ] {
             let server = MockServer::start().await;
-            Mock::given(method("GET")).respond_with(ResponseTemplate::new(429).set_body_string(body)).mount(&server).await;
+            Mock::given(method("GET"))
+                .respond_with(ResponseTemplate::new(429).set_body_string(body))
+                .mount(&server)
+                .await;
             assert_eq!(get(&http(0), &server, &CancellationToken::new()).await.unwrap_err().code, code);
         }
     }
@@ -272,7 +293,10 @@ mod tests {
     #[tokio::test]
     async fn a_long_retry_wait_fails_at_once() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).respond_with(ResponseTemplate::new(429).insert_header("retry-after", "60")).mount(&server).await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(429).insert_header("retry-after", "60"))
+            .mount(&server)
+            .await;
         let started = std::time::Instant::now();
         assert_eq!(get(&http(3), &server, &CancellationToken::new()).await.unwrap_err().code, ErrorCode::RateLimited);
         assert!(started.elapsed() < Duration::from_secs(1));
@@ -281,7 +305,10 @@ mod tests {
     #[tokio::test]
     async fn slow_and_unreachable_servers_and_cancellation_are_distinct() {
         let server = MockServer::start().await;
-        Mock::given(method("GET")).respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(5))).mount(&server).await;
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(5)))
+            .mount(&server)
+            .await;
         assert_eq!(get(&http(0), &server, &CancellationToken::new()).await.unwrap_err().code, ErrorCode::Timeout);
 
         // Windows needs about two seconds to report a closed port.
@@ -297,7 +324,10 @@ mod tests {
     #[test]
     fn reads_the_error_formats_of_all_providers() {
         for (body, want) in [
-            (r#"{"error":{"message":"No such model","type":"invalid_request_error"}}"#, "No such model (invalid_request_error)"),
+            (
+                r#"{"error":{"message":"No such model","type":"invalid_request_error"}}"#,
+                "No such model (invalid_request_error)",
+            ),
             (r#"{"message":"Quota exceeded"}"#, "Quota exceeded"),
             (r#"{"detail":{"status":"voice_not_found","message":"No voice"}}"#, "No voice (voice_not_found)"),
             (r#"{"error":"model not found"}"#, "model not found"),

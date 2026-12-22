@@ -77,35 +77,59 @@ fn drain(stream: &CaptureStream) {
 fn verify(pid: u32) {
     let capture = WasapiCapture;
     for d in capture.list_devices().unwrap() {
-        println!("device  {:?} {:?} default={} {} Hz {} ch  {}", d.kind, d.form_factor, d.is_default, d.sample_rate, d.channels, d.name);
+        println!(
+            "device  {:?} {:?} default={} {} Hz {} ch  {}",
+            d.kind, d.form_factor, d.is_default, d.sample_rate, d.channels, d.name
+        );
     }
     let started = Instant::now();
     for a in lingua_audio::sessions::list_apps().unwrap() {
-        println!("app     {:<6} active={} peak={:.4} volume={:.2} icon={} {}", a.process_id, a.is_active, a.peak, a.volume, a.icon.is_some(), a.executable);
+        println!(
+            "app     {:<6} active={} peak={:.4} volume={:.2} icon={} {}",
+            a.process_id,
+            a.is_active,
+            a.peak,
+            a.volume,
+            a.icon.is_some(),
+            a.executable
+        );
     }
     print!("listing applications took {} ms", started.elapsed().as_millis());
     let started = Instant::now();
     lingua_audio::sessions::list_apps().unwrap();
     println!(", the second time {} ms", started.elapsed().as_millis());
 
-    let app = CaptureSource::Application { process_id: pid, executable: "audio_check.exe".into(), name: "Test tone".into() };
+    let app =
+        CaptureSource::Application { process_id: pid, executable: "audio_check.exe".into(), name: "Test tone".into() };
     let block = SPEECH_RATE as usize / 5;
     let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len() as f32;
 
     println!("\n1. LINGUA must not hear its own voice (1700 Hz)");
     let device_id = capture.list_devices().unwrap().into_iter().find(|d| d.is_default).unwrap().id;
     let (events_tx, events) = channel();
-    let player = Player::open(None, move |e| { let _ = events_tx.send((Instant::now(), e)); }).unwrap();
-    for (label, source) in [("all applications", CaptureSource::System), ("this device     ", CaptureSource::Device { device_id })] {
+    let player = Player::open(None, move |e| {
+        let _ = events_tx.send((Instant::now(), e));
+    })
+    .unwrap();
+    for (label, source) in
+        [("all applications", CaptureSource::System), ("this device     ", CaptureSource::Device { device_id })]
+    {
         let stream = capture.start(&source).unwrap();
         speak(&player, 1, 1700.0, 0.01, 1.2);
         std::thread::sleep(Duration::from_millis(200));
         drain(&stream);
         let heard = record(&stream, 0.8);
-        println!("  {label}  own voice {:6.1} dB   {}", mean(&levels(&heard, 1700.0, block)), stream.info.warning.clone().unwrap_or_default());
+        println!(
+            "  {label}  own voice {:6.1} dB   {}",
+            mean(&levels(&heard, 1700.0, block)),
+            stream.info.warning.clone().unwrap_or_default()
+        );
         std::thread::sleep(Duration::from_millis(500));
     }
-    println!("  player events: {:?}", events.try_iter().map(|e| e.1).filter(|e| !matches!(e, PlayerEvent::DeviceProblem(_))).collect::<Vec<_>>());
+    println!(
+        "  player events: {:?}",
+        events.try_iter().map(|e| e.1).filter(|e| !matches!(e, PlayerEvent::DeviceProblem(_))).collect::<Vec<_>>()
+    );
 
     println!("\n2. The recogniser must not notice volume changes of the source (1000 Hz, one value per 20 ms)");
     let started = Instant::now();
@@ -119,12 +143,21 @@ fn verify(pid: u32) {
     for (label, level) in [("duck to 20%", 0.2), ("back up", 1.0), ("mute", MUTED_LEVEL), ("back up", 1.0)] {
         volume.set_level(level);
         let steps = levels(&record(&stream, 0.7), 1000.0, 320);
-        let real = lingua_audio::sessions::list_apps().unwrap().into_iter().find(|a| a.process_id == pid).map(|a| a.volume);
+        let real =
+            lingua_audio::sessions::list_apps().unwrap().into_iter().find(|a| a.process_id == pid).map(|a| a.volume);
         let (low, high) = steps.iter().fold((f32::MAX, f32::MIN), |(l, h), s| (l.min(*s), h.max(*s)));
-        println!("  {label:<12} application volume {:.4}  heard {low:.1} to {high:.1} dB, settled at {:.1}", real.unwrap_or(-1.0), mean(&steps[steps.len() - 8..]));
+        println!(
+            "  {label:<12} application volume {:.4}  heard {low:.1} to {high:.1} dB, settled at {:.1}",
+            real.unwrap_or(-1.0),
+            mean(&steps[steps.len() - 8..])
+        );
         let trace: Vec<String> = steps[..steps.len().min(24)].iter().map(|s| format!("{:.0}", s - base)).collect();
         println!("    change over time: {}", trace.join(" "));
     }
     drop(volume);
-    println!("  after stop: volume {:?}, journal left behind: {}", lingua_audio::sessions::list_apps().unwrap().into_iter().find(|a| a.process_id == pid).map(|a| a.volume), journal.exists());
+    println!(
+        "  after stop: volume {:?}, journal left behind: {}",
+        lingua_audio::sessions::list_apps().unwrap().into_iter().find(|a| a.process_id == pid).map(|a| a.volume),
+        journal.exists()
+    );
 }

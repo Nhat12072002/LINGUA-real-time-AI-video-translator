@@ -117,7 +117,8 @@ fn contains_term(text: &str, term: &str) -> bool {
     let dense_start = term.chars().next().is_some_and(crate::text::is_dense_script);
     let dense_end = term.chars().next_back().is_some_and(crate::text::is_dense_script);
     text.match_indices(term).any(|(at, _)| {
-        (dense_start || open(text[..at].chars().next_back())) && (dense_end || open(text[at + term.len()..].chars().next()))
+        (dense_start || open(text[..at].chars().next_back()))
+            && (dense_end || open(text[at + term.len()..].chars().next()))
     })
 }
 
@@ -128,9 +129,17 @@ mod tests {
 
     fn entry(source: &str, from: Option<&str>, to: Option<&str>) -> GlossaryEntry {
         GlossaryEntry {
-            id: source.into(), source_term: source.into(), target_term: "x".into(),
-            source_language: from.map(Into::into), target_language: to.map(Into::into), kind: GlossaryKind::Term,
-            case_sensitive: false, note: None, enabled: true, created_at: 0, updated_at: 0,
+            id: source.into(),
+            source_term: source.into(),
+            target_term: "x".into(),
+            source_language: from.map(Into::into),
+            target_language: to.map(Into::into),
+            kind: GlossaryKind::Term,
+            case_sensitive: false,
+            note: None,
+            enabled: true,
+            created_at: 0,
+            updated_at: 0,
         }
     }
 
@@ -167,8 +176,11 @@ mod tests {
     #[test]
     fn glossary_matches_whole_words_in_the_right_languages() {
         let entries = [
-            entry("York", None, None), entry("New York", Some("en"), Some("vi")), entry("art", None, None),
-            entry("李雷", None, None), entry("Seoul", Some("ko"), None),
+            entry("York", None, None),
+            entry("New York", Some("en"), Some("vi")),
+            entry("art", None, None),
+            entry("李雷", None, None),
+            entry("Seoul", Some("ko"), None),
         ];
         let terms = |text: &str, from| {
             matching_glossary(&entries, text, from, "vi").into_iter().map(|e| e.source_term).collect::<Vec<_>>()

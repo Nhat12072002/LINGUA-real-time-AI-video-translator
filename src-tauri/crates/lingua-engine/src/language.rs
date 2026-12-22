@@ -81,7 +81,9 @@ mod tests {
         let switch = |g: LanguageGuess, ms, times| {
             let mut t = LanguageTracker::default();
             t.observe(Some(&guess("en", None)), 3_000);
-            (0..times).for_each(|_| { t.observe(Some(&g), ms); });
+            (0..times).for_each(|_| {
+                t.observe(Some(&g), ms);
+            });
             t.current().map(str::to_owned)
         };
         assert_eq!(switch(guess("ko", None), 2_000, 2).as_deref(), Some("ko"));

@@ -1,0 +1,116 @@
+/** Typed access to the backend. The commands are listed in ARCHITECTURE.md. */
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  AppError,
+  AudioApp,
+  AudioDevice,
+  Bootstrap,
+  Connection,
+  ConnectionInput,
+  ConnectionTest,
+  EngineStatus,
+  ExportOptions,
+  GlossaryEntry,
+  GlossaryInput,
+  LocalModel,
+  ModelOption,
+  SegmentPatch,
+  ServiceKind,
+  Session,
+  SessionDetail,
+  SessionPage,
+  SessionQuery,
+  Settings,
+  SettingsPatch,
+  SetupStatus,
+  SpeakerPatch,
+  SpeakerProfile,
+  TranscriptSegment,
+  UsageStatistics,
+  Voice,
+  VoiceRef,
+} from "@/types";
+
+function isAppError(value: unknown): value is AppError {
+  return typeof value === "object" && value !== null && "code" in value && "message" in value;
+}
+
+/** Commands reject with an `AppError`. Anything else is a defect and keeps its text. */
+export function toAppError(value: unknown): AppError {
+  if (isAppError(value)) return value;
+  const message = value instanceof Error ? value.message : String(value);
+  return { code: "internal", message: `Something went wrong. ${message}`, hint: null, retryable: false };
+}
+
+async function call<T = void>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (error) {
+    throw toAppError(error);
+  }
+}
+
+export type Folder = "data" | "models" | "logs";
+
+export const ipc = {
+  bootstrap: () => call<Bootstrap>("bootstrap"),
+
+  updateSettings: (patch: SettingsPatch) => call<Settings>("update_settings", { patch }),
+  resetSettings: () => call<Settings>("reset_settings"),
+  setupStatus: () => call<SetupStatus>("setup_status"),
+
+  listAudioDevices: () => call<AudioDevice[]>("list_audio_devices"),
+  listAudioApps: () => call<AudioApp[]>("list_audio_apps"),
+
+  startSession: () => call<EngineStatus>("start_session"),
+  stopSession: () => call<EngineStatus>("stop_session"),
+
+  saveConnection: (input: ConnectionInput) => call<Connection>("save_connection", { input }),
+  deleteConnection: (id: string) => call("delete_connection", { id }),
+  /** Works before the connection is saved. With an id and no key, the stored key is used. */
+  testConnection: (input: ConnectionInput) => call<ConnectionTest>("test_connection", { input }),
+  listServiceModels: (connectionId: string, service: ServiceKind) =>
+    call<ModelOption[]>("list_service_models", { connectionId, service }),
+
+  listLocalModels: () => call<LocalModel[]>("list_local_models"),
+  /** Returns at once. Progress arrives as `download` events. */
+  downloadModels: (ids: string[]) => call("download_models", { ids }),
+  cancelDownload: (id: string) => call("cancel_download", { id }),
+  deleteModel: (id: string) => call<LocalModel[]>("delete_model", { id }),
+
+  /** `refresh` asks the providers again. Otherwise the last known list is used. */
+  listVoices: (refresh = false) => call<Voice[]>("list_voices", { refresh }),
+  setFavoriteVoice: (voice: VoiceRef, favorite: boolean) => call("set_favorite_voice", { voice, favorite }),
+  /** Progress arrives as `voice_preview` events. */
+  previewVoice: (voice: VoiceRef, language: string, text: string | null = null) =>
+    call("preview_voice", { voice, language, text }),
+  stopPreview: () => call("stop_preview"),
+
+  listSessions: (query: SessionQuery = {}) => call<SessionPage>("list_sessions", { query }),
+  getSession: (id: string) => call<SessionDetail>("get_session", { id }),
+  renameSession: (id: string, title: string) => call<Session>("rename_session", { id, title }),
+  deleteSession: (id: string) => call("delete_session", { id }),
+  deleteAllSessions: () => call("delete_all_sessions"),
+
+  updateSegment: (id: string, patch: SegmentPatch) => call<TranscriptSegment>("update_segment", { id, patch }),
+  retranslateSegment: (id: string) => call<TranscriptSegment>("retranslate_segment", { id }),
+  /** Plays the line again. `regenerate` creates new audio even if the last one is still known. */
+  speakSegment: (id: string, regenerate: boolean) => call("speak_segment", { id, regenerate }),
+  updateSpeaker: (id: string, patch: SpeakerPatch) => call<SpeakerProfile>("update_speaker", { id, patch }),
+  addSpeaker: (sessionId: string, name: string) => call<SpeakerProfile>("add_speaker", { sessionId, name }),
+
+  renderExport: (sessionId: string, options: ExportOptions) => call<string>("render_export", { sessionId, options }),
+  /** Asks for a file name. Returns the path, or `null` when the user cancelled. */
+  exportSession: (sessionId: string, options: ExportOptions) =>
+    call<string | null>("export_session", { sessionId, options }),
+  statistics: () => call<UsageStatistics>("statistics"),
+
+  listGlossary: () => call<GlossaryEntry[]>("list_glossary"),
+  saveGlossaryEntry: (input: GlossaryInput) => call<GlossaryEntry>("save_glossary_entry", { input }),
+  deleteGlossaryEntry: (id: string) => call("delete_glossary_entry", { id }),
+
+  resetOverlayPosition: () => call("reset_overlay_position"),
+  setOverlayLocked: (locked: boolean) => call("set_overlay_locked", { locked }),
+  hideOverlay: () => call("hide_overlay"),
+  openFolder: (folder: Folder) => call("open_folder", { folder }),
+};

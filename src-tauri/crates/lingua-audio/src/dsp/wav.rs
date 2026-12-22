@@ -24,12 +24,14 @@ pub fn encode(samples: &[f32], rate: u32) -> Vec<u8> {
 
 /// Little-endian 16-bit PCM, the raw format most speech services stream.
 pub fn pcm16_to_f32(bytes: &[u8], out: &mut Vec<f32>) {
-    out.extend(bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / 32_768.0));
+    out.extend(bytes.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b) as f32 / 32_768.0));
 }
 
 /// Reads a PCM or float WAV and returns mono samples with their rate.
 pub fn decode(bytes: &[u8]) -> AppResult<(Vec<f32>, u32)> {
-    let bad = |what: &str| AppError::new(ErrorCode::InvalidResponse, format!("The audio data is not a usable WAV file ({what})."));
+    let bad = |what: &str| {
+        AppError::new(ErrorCode::InvalidResponse, format!("The audio data is not a usable WAV file ({what})."))
+    };
     if bytes.len() < 12 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
         return Err(bad("no RIFF header"));
     }
@@ -54,13 +56,15 @@ pub fn decode(bytes: &[u8]) -> AppResult<(Vec<f32>, u32)> {
                 return Err(bad("empty format"));
             }
             let samples: Vec<f32> = match (tag, bits) {
-                (1, 16) => body.chunks_exact(2).map(|b| u16_at(b, 0) as i16 as f32 / 32_768.0).collect(),
+                (1, 16) => body.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b) as f32 / 32_768.0).collect(),
                 (1, 24) => body
-                    .chunks_exact(3)
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
                     .map(|b| (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8) as f32 / 8_388_608.0)
                     .collect(),
-                (1, 32) => body.chunks_exact(4).map(|b| u32_at(b, 0) as i32 as f32 / 2_147_483_648.0).collect(),
-                (3, 32) => body.chunks_exact(4).map(|b| f32::from_bits(u32_at(b, 0))).collect(),
+                (1, 32) => body.as_chunks().0.iter().map(|b| i32::from_le_bytes(*b) as f32 / 2_147_483_648.0).collect(),
+                (3, 32) => body.as_chunks().0.iter().map(|b| f32::from_le_bytes(*b)).collect(),
                 _ => return Err(bad("unsupported sample format")),
             };
             let mut mono = Vec::with_capacity(samples.len() / channels);

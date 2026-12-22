@@ -6,8 +6,7 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::sync::Mutex;
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits, GetObjectW,
-    ReleaseDC,
+    BI_RGB, BITMAP, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits, GetObjectW, ReleaseDC,
 };
 use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW};
 use windows::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
@@ -128,8 +127,8 @@ unsafe fn icon_pixels(icon: HICON) -> Option<(Vec<u8>, u32, u32)> {
             if rows == 0 {
                 return None;
             }
-            let opaque = pixels.chunks_exact(4).all(|p| p[3] == 0);
-            for p in pixels.chunks_exact_mut(4) {
+            let opaque = pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 0);
+            for p in pixels.as_chunks_mut::<4>().0 {
                 p.swap(0, 2); // BGRA to RGBA
                 if opaque {
                     p[3] = 255; // old icons carry no transparency

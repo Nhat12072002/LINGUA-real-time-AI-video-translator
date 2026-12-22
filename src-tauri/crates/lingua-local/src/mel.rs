@@ -45,9 +45,8 @@ impl LogMel {
         if frames < 2 {
             return None;
         }
-        let emphasised: Vec<f32> = std::iter::once(samples[0])
-            .chain(samples.windows(2).map(|w| w[1] - PRE_EMPHASIS * w[0]))
-            .collect();
+        let emphasised: Vec<f32> =
+            std::iter::once(samples[0]).chain(samples.windows(2).map(|w| w[1] - PRE_EMPHASIS * w[0])).collect();
         let mut values = vec![0f32; bands * frames];
         let mut spectrum = vec![Complex32::default(); FFT];
         let mut scratch = vec![Complex32::default(); self.fft.get_inplace_scratch_len()];
