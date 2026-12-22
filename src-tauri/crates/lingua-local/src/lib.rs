@@ -6,3 +6,4 @@ pub mod recognition {
     pub mod cohere;
 }
 pub mod vad;
+pub mod voice_print;
