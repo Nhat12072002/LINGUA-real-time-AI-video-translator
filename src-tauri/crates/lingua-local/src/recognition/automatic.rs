@@ -25,6 +25,11 @@ impl AutomaticRecognizer {
         *self.preferred.lock().unwrap_or_else(|e| e.into_inner()) = language.map(Into::into);
     }
 
+    /// The model that would take the next line in the preferred language.
+    pub fn model(&self) -> AppResult<RecognitionModel> {
+        self.preferred().map(|m| m.model())
+    }
+
     fn preferred(&self) -> AppResult<&Arc<LocalRecognizer>> {
         let language = self.preferred.lock().unwrap_or_else(|e| e.into_inner()).clone();
         self.choose(language.as_deref())
