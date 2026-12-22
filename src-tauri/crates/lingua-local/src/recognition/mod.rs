@@ -10,6 +10,9 @@ mod local;
 mod split;
 mod words;
 
+#[cfg(test)]
+mod real_models;
+
 pub use automatic::AutomaticRecognizer;
 pub use local::LocalRecognizer;
 
