@@ -24,8 +24,12 @@ png = "0.18"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "json", "multipart", "stream", "query", "charset", "system-proxy"] }
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "fs", "process", "io-util", "net"] }
 tokio-util = "0.7"
+rustfft = "6"
 wiremock = "0.6"
 zeroize = "1"
+# Runs the translation model with the onnxruntime.dll that sherpa-onnx brings along.
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "api-28"] }
+tokenizers = { version = "1.0.0", default-features = false, features = ["bpe", "convert", "regex"] }
 wasapi = "0.28.0"
 # Same version as the wasapi crate uses, because COM types cross between them.
 windows = "0.62.2"
