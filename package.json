@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "oxlint --deny-warnings src",
     "test": "node scripts/vitest.mjs run",
-    "types": "cargo test --manifest-path src-tauri/Cargo.toml -p lingua-types --quiet && node scripts/index-types.mjs",
+    "types": "cd src-tauri && cargo test -p lingua-types --quiet && cd .. && node scripts/index-types.mjs",
     "app": "tauri dev",
     "release": "tauri build",
     "tauri": "tauri"
