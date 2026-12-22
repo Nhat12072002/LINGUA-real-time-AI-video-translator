@@ -113,9 +113,9 @@ it("forgets cancelled downloads and stopped voice samples", async () => {
   await emit({ type: "download", progress: { ...progress, state: "cancelled" } });
   expect(getBackend().downloads).toEqual({});
   const voice = { connectionId: "local", voiceId: "v" };
-  await emit({ type: "voice_preview", voice, state: "playing" });
-  expect(getBackend().preview).toEqual({ voice, state: "playing" });
-  await emit({ type: "voice_preview", voice, state: "stopped" });
+  await emit({ type: "voice_preview", voice, segmentId: null, state: "playing" });
+  expect(getBackend().preview).toEqual({ voice, segmentId: null, state: "playing" });
+  await emit({ type: "voice_preview", voice, segmentId: null, state: "stopped" });
   expect(getBackend().preview).toBeNull();
 });
 

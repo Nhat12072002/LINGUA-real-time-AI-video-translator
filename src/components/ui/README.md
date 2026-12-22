@@ -32,6 +32,7 @@ Every control takes `value` and `onChange(value)`, never an event. Inside `Field
 | `Skeleton` | Place of content that is loading. Import it from `progress` |
 | `Spinner` | Short waiting without a known size |
 | `EmptyState` | Instead of an empty list: why it is empty, and what to do |
+| `ExternalLink` | A page of a provider or a model, opened in the browser |
 | `ErrorNotice` | An `AppError` in its place, with "Try again" or the way to the solution |
 | `Kbd` | `<Kbd keys="Ctrl+Shift+S"/>` |
 | `ColorField` | Colour as `#RRGGBB`, with `presets` |
