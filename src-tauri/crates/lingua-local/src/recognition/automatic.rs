@@ -1,0 +1,170 @@
+//! Chooses a model for every line.
+
+use super::{LocalRecognizer, RecognitionModel, known};
+use async_trait::async_trait;
+use lingua_providers::{Recognition, RecognitionRequest, SpeechRecognizer};
+use lingua_types::{AppError, AppResult, Capabilities, ErrorCode};
+use std::sync::{Arc, Mutex};
+use tokio_util::sync::CancellationToken;
+
+/// "Automatic": passes every line to the best installed model for its language.
+pub struct AutomaticRecognizer {
+    models: Vec<Arc<LocalRecognizer>>,
+    preferred: Mutex<Option<String>>,
+}
+
+impl AutomaticRecognizer {
+    /// `models` are the installed ones, best first. [`RecognitionModel::ALL`] has a good order.
+    pub fn new(models: Vec<Arc<LocalRecognizer>>) -> Self {
+        Self { models, preferred: Mutex::new(None) }
+    }
+
+    /// The language the next session will ask for, `None` when it is detected. Call this before
+    /// `prepare`, which then loads the right model. `capabilities` follows it as well.
+    pub fn prefer(&self, language: Option<&str>) {
+        *self.preferred.lock().unwrap_or_else(|e| e.into_inner()) = language.map(Into::into);
+    }
+
+    fn preferred(&self) -> AppResult<&Arc<LocalRecognizer>> {
+        let language = self.preferred.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        self.choose(language.as_deref())
+    }
+
+    fn choose(&self, language: Option<&str>) -> AppResult<&Arc<LocalRecognizer>> {
+        let Some(code) = language else {
+            // Without a model that tells all its languages apart, any model is better than none.
+            let detects = self.models.iter().find(|m| m.model().capabilities().language_detection);
+            return detects.or(self.models.first()).ok_or_else(|| {
+                not_installed("No speech recognition model is installed.", Some(RecognitionModel::ALL[0]))
+            });
+        };
+        let name = known(code)?.name;
+        self.models.iter().find(|m| m.model().supports(code)).ok_or_else(|| {
+            not_installed(
+                format!("No installed speech recognition model understands {name}."),
+                RecognitionModel::best_for(code),
+            )
+        })
+    }
+}
+
+fn not_installed(message: impl Into<String>, download: Option<RecognitionModel>) -> AppError {
+    let error = AppError::new(ErrorCode::ModelNotInstalled, message);
+    match download {
+        Some(model) => error.with_hint(format!("Download {} in Settings, under Models.", model.name())),
+        None => error.with_hint("Use a cloud service for this language."),
+    }
+}
+
+#[async_trait]
+impl SpeechRecognizer for AutomaticRecognizer {
+    fn capabilities(&self) -> Capabilities {
+        let detects = self.models.iter().any(|m| m.capabilities().language_detection);
+        let chosen = self.preferred().map(|m| m.capabilities()).unwrap_or_default();
+        Capabilities { language_detection: detects, ..chosen }
+    }
+
+    /// Loads the model for the preferred language and frees the others, which can take a gigabyte each.
+    async fn prepare(&self) -> AppResult<()> {
+        let chosen = self.preferred()?;
+        for other in self.models.iter().filter(|m| !Arc::ptr_eq(m, chosen)) {
+            other.release().await;
+        }
+        chosen.prepare().await
+    }
+
+    async fn transcribe(&self, request: RecognitionRequest, cancel: &CancellationToken) -> AppResult<Recognition> {
+        self.choose(request.language.as_deref())?.transcribe(request, cancel).await
+    }
+
+    async fn release(&self) {
+        for model in &self.models {
+            model.release().await;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::local::tests::{Fake, Log, request};
+    use super::*;
+    use RecognitionModel::*;
+
+    fn automatic(models: &[RecognitionModel]) -> (AutomaticRecognizer, Log) {
+        let log = Log::default();
+        let models = models.iter().map(|&model| {
+            let log = log.clone();
+            Arc::new(LocalRecognizer::with_loader(model, move || {
+                log.lock().unwrap().push(format!("load {}", model.id()));
+                Ok(Box::new(Fake { name: model.id(), log: log.clone() }))
+            }))
+        });
+        (AutomaticRecognizer::new(models.collect()), log)
+    }
+
+    fn chosen(models: &[RecognitionModel], language: Option<&str>) -> RecognitionModel {
+        automatic(models).0.choose(language).unwrap().model()
+    }
+
+    #[test]
+    fn the_first_model_that_knows_the_language_is_chosen() {
+        let all = &RecognitionModel::ALL;
+        assert_eq!(chosen(all, Some("vi")), Cohere);
+        assert_eq!(chosen(all, Some("ru")), Parakeet);
+        assert_eq!(chosen(all, Some("th")), QwenAsr);
+        assert_eq!(chosen(all, Some("ta")), WhisperSmall);
+        assert_eq!(chosen(&[WhisperSmall, Cohere], Some("vi")), WhisperSmall);
+    }
+
+    #[test]
+    fn without_a_language_a_model_is_chosen_that_can_tell() {
+        assert_eq!(chosen(&RecognitionModel::ALL, None), Cohere);
+        assert_eq!(chosen(&[Parakeet, QwenAsr], None), QwenAsr);
+        assert_eq!(chosen(&[Parakeet], None), Parakeet);
+    }
+
+    #[test]
+    fn a_missing_model_is_named_in_the_error() {
+        let error = automatic(&[Cohere]).0.choose(Some("th")).err().unwrap();
+        assert_eq!(error.code, ErrorCode::ModelNotInstalled);
+        assert_eq!(error.message, "No installed speech recognition model understands Thai.");
+        assert!(error.hint.unwrap().contains("Qwen3-ASR 0.6B"));
+
+        let error = automatic(&[]).0.choose(None).err().unwrap();
+        assert_eq!(error.code, ErrorCode::ModelNotInstalled);
+        assert!(error.hint.unwrap().contains("Cohere"));
+
+        let error = automatic(&RecognitionModel::ALL).0.choose(Some("tlh")).err().unwrap();
+        assert_eq!(error.code, ErrorCode::UnsupportedLanguage);
+    }
+
+    #[tokio::test]
+    async fn only_the_model_for_the_preferred_language_is_loaded() {
+        let (automatic, log) = automatic(&RecognitionModel::ALL);
+        automatic.prefer(Some("th"));
+        automatic.prepare().await.unwrap();
+        let line = automatic.transcribe(request(2, Some("th")), &CancellationToken::new()).await.unwrap();
+        assert_eq!(line.text, "th.");
+        assert_eq!(*log.lock().unwrap(), ["load qwen3-asr-0.6b", "qwen3-asr-0.6b auto 1", "qwen3-asr-0.6b th 2"]);
+
+        // The next session needs another model, so the first one gives its memory back.
+        log.lock().unwrap().clear();
+        automatic.prefer(None);
+        automatic.prepare().await.unwrap();
+        automatic.prefer(Some("th"));
+        automatic.prepare().await.unwrap();
+        let loads: Vec<_> = log.lock().unwrap().iter().filter(|l| l.starts_with("load")).cloned().collect();
+        assert_eq!(loads, ["load cohere-transcribe-2-nano", "load qwen3-asr-0.6b"]);
+    }
+
+    #[test]
+    fn capabilities_follow_the_preferred_language() {
+        let (automatic, _) = automatic(&RecognitionModel::ALL);
+        automatic.prefer(Some("ru"));
+        let abilities = automatic.capabilities();
+        assert!(abilities.word_timestamps && abilities.language_detection);
+        automatic.prefer(Some("vi"));
+        assert!(!automatic.capabilities().word_timestamps);
+        assert_eq!(super::tests::automatic(&[]).0.capabilities(), Capabilities::default());
+    }
+}
