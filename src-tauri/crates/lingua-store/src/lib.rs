@@ -3,6 +3,7 @@
 //! All functions block. Async code calls them through `spawn_blocking`.
 
 mod connections;
+pub mod credentials;
 mod db;
 mod glossary;
 mod schema;
@@ -14,4 +15,5 @@ mod statistics;
 mod testing;
 mod text;
 
+pub use credentials::{KeyStore, MemoryKeyStore, WindowsKeyStore};
 pub use db::{Opened, Store};
