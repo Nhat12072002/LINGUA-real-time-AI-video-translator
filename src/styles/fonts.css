@@ -1,0 +1,10 @@
+/* Inter is the interface. Be Vietnam Pro is the subtitle font, needed here for previews.
+   The browser loads a file only when text on the page uses its characters and weight. */
+@import "@fontsource-variable/inter/index.css";
+@import "@fontsource/be-vietnam-pro/300.css";
+@import "@fontsource/be-vietnam-pro/400.css";
+@import "@fontsource/be-vietnam-pro/500.css";
+@import "@fontsource/be-vietnam-pro/600.css";
+@import "@fontsource/be-vietnam-pro/700.css";
+@import "@fontsource/be-vietnam-pro/800.css";
+@import "@fontsource/be-vietnam-pro/900.css";
