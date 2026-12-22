@@ -1,0 +1,291 @@
+//! Cleans up recognised text and cuts it into subtitle lines.
+
+/// Characters that are written without spaces between words.
+pub fn is_dense_script(c: char) -> bool {
+    matches!(c as u32,
+        0x0E00..=0x0EFF      // Thai, Lao
+        | 0x1000..=0x109F    // Burmese
+        | 0x1780..=0x17FF    // Khmer
+        | 0x3040..=0x30FF    // Kana
+        | 0x3400..=0x9FFF    // Han
+        | 0xF900..=0xFAFF
+        | 0xFF66..=0xFF9D)
+}
+
+/// Reading effort: a dense character counts like two Latin letters.
+fn weight(text: &str) -> usize {
+    text.chars().map(|c| if is_dense_script(c) { 2 } else { 1 }).sum()
+}
+
+fn ends_sentence(c: char) -> bool {
+    matches!(c, '.' | '!' | '?' | '…' | '。' | '！' | '？' | '｡' | '।' | '؟' | '۔')
+}
+
+/// Removes everything that was not said: sound descriptions, music notes, and
+/// loops that recognisers produce on noise. An empty result means "nobody spoke".
+pub fn clean(raw: &str) -> String {
+    let mut text = String::with_capacity(raw.len());
+    let mut depth = 0usize;
+    for c in raw.chars() {
+        match c {
+            '[' | '【' | '(' | '（' | '<' => depth += 1,
+            ']' | '】' | ')' | '）' | '>' if depth > 0 => depth -= 1,
+            '♪' | '♫' | '🎵' | '🎶' => {}
+            _ if depth == 0 => text.push(c),
+            _ => {}
+        }
+    }
+    // An unclosed bracket is a typing error of the recogniser, not a description.
+    if depth > 0 {
+        text = raw.chars().filter(|c| !matches!(c, '[' | '(' | '（' | '【' | '<' | '♪' | '♫')).collect();
+    }
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let text = text.trim_start_matches(['-', '–', '—', ' ', ',', '、']);
+    if !text.chars().any(char::is_alphanumeric) {
+        return String::new();
+    }
+    collapse_loops(text)
+}
+
+/// "no no no no no no no" becomes "no no no". Works on words and on dense scripts.
+fn collapse_loops(text: &str) -> String {
+    const KEEP: usize = 3;
+    const LOOP: usize = 6;
+    let dense = text.chars().filter(|c| is_dense_script(*c)).count() * 2 > text.chars().count();
+    let units: Vec<String> = if dense {
+        text.chars().map(String::from).collect()
+    } else {
+        text.split(' ').map(String::from).collect()
+    };
+    let mut out: Vec<&str> = vec![];
+    let mut i = 0;
+    'outer: while i < units.len() {
+        for size in 1..=8.min((units.len() - i) / 2) {
+            let pattern = &units[i..i + size];
+            let count = units[i..].chunks_exact(size).take_while(|c| *c == pattern).count();
+            if count >= LOOP {
+                units[i..i + size * KEEP].iter().for_each(|u| out.push(u));
+                i += size * count;
+                continue 'outer;
+            }
+        }
+        out.push(&units[i]);
+        i += 1;
+    }
+    out.join(if dense { "" } else { " " })
+}
+
+/// Lines that recognisers invent over music and silence. They were part of the
+/// subtitles the models were trained on.
+const PHANTOMS: &[&str] = &[
+    "thank you for watching",
+    "thanks for watching",
+    "thank you so much for watching",
+    "please subscribe",
+    "please subscribe to my channel",
+    "like and subscribe",
+    "subtitles by the amara org community",
+    "ご視聴ありがとうございました",
+    "ご視聴ありがとうございます",
+    "チャンネル登録お願いします",
+    "시청해주셔서 감사합니다",
+    "시청해 주셔서 감사합니다",
+    "구독과 좋아요 부탁드립니다",
+    "谢谢观看",
+    "感谢观看",
+    "請不吝點贊 訂閱 轉發 打賞支持明鏡與點點欄目",
+    "请不吝点赞 订阅 转发 打赏支持明镜与点点栏目",
+    "字幕by索兰娅",
+    "cảm ơn các bạn đã theo dõi",
+    "cảm ơn các bạn đã theo dõi và hẹn gặp lại",
+    "hãy subscribe cho kênh ghiền mì gõ để không bỏ lỡ những video hấp dẫn",
+    "hãy đăng ký kênh để ủng hộ kênh của mình nhé",
+];
+
+fn comparable(text: &str) -> String {
+    let kept: String = text.chars().map(|c| if c.is_alphanumeric() || is_dense_script(c) { c } else { ' ' }).collect();
+    kept.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+
+/// True for text that cannot be what was said in `duration_ms`.
+///
+/// `speech_level` is the loudness of the line before any gain. A phantom phrase
+/// is accepted when it was clearly spoken, because people do say these words.
+pub fn is_implausible(text: &str, duration_ms: i64, speech_level: f32) -> bool {
+    let plain = comparable(text);
+    if PHANTOMS.contains(&plain.as_str()) && (speech_level < 0.004 || duration_ms < 900) {
+        return true;
+    }
+    // Nobody says 40 letters per second.
+    let per_second = weight(text) as f32 * 1000.0 / duration_ms.max(300) as f32;
+    weight(text) > 60 && per_second > 45.0
+}
+
+/// True when two lines say the same, apart from case and punctuation.
+pub fn same_words(a: &str, b: &str) -> bool {
+    comparable(a) == comparable(b)
+}
+
+/// A piece of a line with its share of the time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Piece {
+    pub text: String,
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+/// More than this does not fit two comfortable subtitle rows.
+const LONG_LINE: usize = 110;
+/// Shorter pieces would only flash up.
+const SHORT_PIECE: usize = 18;
+
+/// Byte offsets right after every sentence end inside `text`.
+fn sentence_ends(text: &str) -> Vec<usize> {
+    let chars: Vec<(usize, char)> = text.char_indices().collect();
+    let mut ends = vec![];
+    for (i, (at, c)) in chars.iter().enumerate() {
+        if !ends_sentence(*c) {
+            continue;
+        }
+        let next = chars.get(i + 1).map(|n| n.1);
+        let after = chars.get(i + 2).map(|n| n.1);
+        let full_width = !c.is_ascii() && *c != '…';
+        // "3.5", "e.g. this" and "Mr. Smith" are not sentence ends.
+        let word_start = text[..*at].rfind(' ').map_or(0, |s| s + 1);
+        let word = &text[word_start..*at];
+        let abbreviation = *c == '.'
+            && (matches!(word.to_lowercase().as_str(), "mr" | "mrs" | "ms" | "dr" | "st" | "vs" | "etc" | "no" | "jr" | "sr")
+                || (word.chars().count() == 1 && word.chars().all(char::is_uppercase))
+                || word.contains('.'));
+        let closed = match next {
+            None => true,
+            Some(' ') => !abbreviation && after.is_none_or(|a| !a.is_lowercase()),
+            Some('"' | '”' | '\'' | '’' | '」' | '』') => false,
+            Some(n) => full_width && !ends_sentence(n),
+        };
+        if closed {
+            ends.push(at + c.len_utf8());
+        }
+    }
+    ends
+}
+
+/// Splits a long line at sentence ends, close to its middle, until every piece
+/// is comfortable to read. The time is shared out by reading effort.
+pub fn split_long(text: &str, start_ms: i64, end_ms: i64) -> Vec<Piece> {
+    let total = weight(text);
+    let whole = || vec![Piece { text: text.trim().to_owned(), start_ms, end_ms }];
+    if total <= LONG_LINE {
+        return whole();
+    }
+    let best = sentence_ends(text)
+        .into_iter()
+        .filter(|at| weight(&text[..*at]) >= SHORT_PIECE && weight(&text[*at..]) >= SHORT_PIECE)
+        .min_by_key(|at| (weight(&text[..*at]) * 2).abs_diff(total));
+    let Some(at) = best else { return whole() };
+    let middle = start_ms + (end_ms - start_ms) * weight(&text[..at]) as i64 / total as i64;
+    let mut pieces = split_long(&text[..at], start_ms, middle);
+    pieces.extend(split_long(&text[at..], middle, end_ms));
+    pieces
+}
+
+/// For a line that was cut in the middle of speech: separates the unfinished
+/// last sentence, so that it can be completed by the next line.
+/// Returns nothing to carry when that would hold back too much text.
+pub fn split_unfinished(text: &str) -> (&str, &str) {
+    let text = text.trim();
+    match sentence_ends(text).into_iter().rfind(|at| *at < text.len()) {
+        Some(at) if weight(&text[at..]) * 5 <= weight(text) * 2 => (text[..at].trim_end(), text[at..].trim_start()),
+        _ => (text, ""),
+    }
+}
+
+/// Joins a carried beginning with its continuation.
+pub fn join(carried: &str, text: &str) -> String {
+    if carried.is_empty() {
+        return text.to_owned();
+    }
+    let dense = carried.chars().next_back().is_some_and(is_dense_script);
+    let carried = carried.trim_end_matches(['.', '…', ' ', '-']);
+    format!("{carried}{}{text}", if dense { "" } else { " " })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn removes_what_was_not_said() {
+        for (raw, want) in [
+            ("[Music]", ""),
+            ("(applause) Welcome back.", "Welcome back."),
+            ("♪ la la ♪", "la la"),
+            (" - Where are you? ", "Where are you?"),
+            ("...", ""),
+            ("【音楽】こんにちは", "こんにちは"),
+            ("What (is this", "What is this"),
+            ("<|en|> Hello", "Hello"),
+        ] {
+            assert_eq!(clean(raw), want, "{raw}");
+        }
+    }
+
+    #[test]
+    fn breaks_recogniser_loops_but_keeps_normal_repetition() {
+        assert_eq!(clean("no no no no no no no no stop"), "no no no stop");
+        assert_eq!(clean("No, no, no!"), "No, no, no!");
+        assert_eq!(clean(&"I don't know. ".repeat(12)), "I don't know. I don't know. I don't know.");
+        assert_eq!(clean("はははははははははは"), "ははは");
+    }
+
+    #[test]
+    fn phantom_phrases_need_a_real_voice() {
+        assert!(is_implausible("Thank you for watching!", 3000, 0.001));
+        assert!(!is_implausible("Thank you for watching!", 2000, 0.05));
+        assert!(!is_implausible("What are you doing here?", 1500, 0.001));
+        assert!(is_implausible(&"word ".repeat(40), 1000, 0.05));
+    }
+
+    #[test]
+    fn sentences_are_not_cut_inside_abbreviations_or_numbers() {
+        let count = |t: &str| sentence_ends(t).len();
+        assert_eq!(count("Mr. Smith paid 3.5 million. Really?"), 2);
+        assert_eq!(count("J. K. Rowling wrote it."), 1);
+        assert_eq!(count("何してるの？早く来て。"), 2);
+        assert_eq!(count("Wait... what?"), 1);
+        assert_eq!(count("no end"), 0);
+    }
+
+    #[test]
+    fn long_lines_split_at_sentences_and_share_the_time() {
+        let text = "I have been looking for you everywhere since this morning. Your mother called me three times \
+                    and I did not know what to tell her. Where have you been?";
+        let pieces = split_long(text, 1000, 9000);
+        assert!(pieces.len() >= 2);
+        assert_eq!((pieces[0].start_ms, pieces.last().unwrap().end_ms), (1000, 9000));
+        assert!(pieces.windows(2).all(|p| p[0].end_ms == p[1].start_ms && p[0].start_ms < p[0].end_ms));
+        assert_eq!(pieces.iter().map(|p| p.text.as_str()).collect::<Vec<_>>().join(" "), text);
+        assert_eq!(split_long("Short line.", 0, 10).len(), 1);
+        assert_eq!(split_long(&"x".repeat(300), 0, 10).len(), 1, "nothing to split at");
+    }
+
+    #[test]
+    fn an_unfinished_sentence_is_carried_over_only_when_short() {
+        assert_eq!(
+            split_unfinished("I told you not to come here again. But you"),
+            ("I told you not to come here again.", "But you")
+        );
+        let long = "Stop. I was going to tell you that we have to leave before";
+        assert_eq!(split_unfinished(long), (long, ""));
+        assert_eq!(split_unfinished("Complete. Sentence."), ("Complete. Sentence.", ""));
+        assert_eq!(join("But you", "never listen."), "But you never listen.");
+        assert_eq!(join("私は", "行きます。"), "私は行きます。");
+        assert_eq!(join("", "Hi"), "Hi");
+    }
+
+    #[test]
+    fn comparison_ignores_case_and_punctuation() {
+        assert!(same_words("Hello, there!", "hello there"));
+        assert!(!same_words("Hello", "Help"));
+    }
+}
