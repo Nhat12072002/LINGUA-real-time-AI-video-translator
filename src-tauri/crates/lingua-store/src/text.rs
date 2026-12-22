@@ -1,7 +1,11 @@
-//! What the search and the word count know about writing systems.
+//! What the search, the word count and the subtitle layout know about writing systems.
 
 use windows::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, GetLastError};
-use windows::Win32::Globalization::{NORM_FORM, NormalizationC, NormalizationKD, NormalizeString};
+use windows::Win32::Globalization::{
+    NORM_FORM, NormalizationC, NormalizationKD, NormalizeString, U_ZERO_ERROR, UBRK_LINE, UBRK_WORD,
+    UBreakIteratorType, ubrk_close, ubrk_next, ubrk_open,
+};
+use windows::core::s;
 
 /// Characters that are written without spaces between words.
 pub fn is_unspaced(c: char) -> bool {
@@ -35,10 +39,92 @@ fn is_accent(c: char) -> bool {
     matches!(c, '\u{0300}'..='\u{036F}')
 }
 
+/// Characters that take the room of two Latin letters.
+fn is_wide(c: char) -> bool {
+    matches!(c as u32,
+        0x1100..=0x115F      // Hangul
+        | 0x2E80..=0x303E    // Chinese and Japanese punctuation
+        | 0x3041..=0x4DBF
+        | 0x4E00..=0xA4CF
+        | 0xA960..=0xA97F
+        | 0xAC00..=0xD7A3
+        | 0xF900..=0xFAFF
+        | 0xFE30..=0xFE6F
+        | 0xFF01..=0xFF60    // Full-width forms
+        | 0xFFE0..=0xFFE6
+        | 0x1F300..=0x1FAFF  // Emoji
+        | 0x20000..=0x3FFFF)
+}
+
+/// Width on screen, measured in Latin letters.
+pub fn width(text: &str) -> usize {
+    text.chars().filter(|c| !is_mark(*c)).map(|c| if is_wide(c) { 2 } else { 1 }).sum()
+}
+
 /// Puts a text on one line, without control characters.
 pub fn single_line(text: &str) -> String {
     let words = text.split_whitespace().map(|w| w.replace(char::is_control, ""));
     words.filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+/// Byte offsets where a new row may begin without splitting a word.
+pub fn row_breaks(text: &str) -> Vec<usize> {
+    let mut breaks: Vec<usize> = text
+        .match_indices(' ')
+        .map(|(at, _)| at + 1)
+        // French has a space before these signs.
+        .filter(|at| !text[*at..].starts_with(['!', '?', ':', ';', '»', '%']))
+        .collect();
+    if text.chars().any(is_unspaced) {
+        breaks.extend(dictionary_breaks(text));
+    }
+    breaks.retain(|at| *at < text.len());
+    breaks.sort_unstable();
+    breaks.dedup();
+    breaks
+}
+
+/// Word limits in Chinese, Japanese, Thai and the other scripts without spaces, from the
+/// dictionaries of Windows. The line rules keep punctuation away from the start of a row.
+fn dictionary_breaks(text: &str) -> Vec<usize> {
+    let units: Vec<u16> = text.encode_utf16().collect();
+    let words = boundaries(UBRK_WORD, &units);
+    let rows = boundaries(UBRK_LINE, &units);
+    let mut unit = 0;
+    let mut before = ' ';
+    let mut breaks = vec![];
+    for (at, c) in text.char_indices() {
+        let dense = is_unspaced(before) || is_unspaced(c);
+        if dense && words.binary_search(&unit).is_ok() && rows.binary_search(&unit).is_ok() {
+            breaks.push(at);
+        }
+        unit += c.len_utf16() as i32;
+        before = c;
+    }
+    breaks
+}
+
+/// Limits between words or rows in ascending order, counted in UTF-16 units.
+fn boundaries(kind: UBreakIteratorType, units: &[u16]) -> Vec<i32> {
+    let mut status = U_ZERO_ERROR;
+    let mut found = vec![];
+    unsafe {
+        let iterator = ubrk_open(kind, s!(""), units.as_ptr(), units.len() as i32, &mut status);
+        // Positive numbers are errors, negative ones are remarks.
+        if status.0 > 0 || iterator.is_null() {
+            tracing::warn!("Windows could not find word limits: ICU error {}", status.0);
+            return found;
+        }
+        loop {
+            let at = ubrk_next(iterator);
+            if at < 0 {
+                break;
+            }
+            found.push(at);
+        }
+        ubrk_close(iterator);
+    }
+    found
 }
 
 /// Words are separated by spaces. In scripts without spaces every character counts.
@@ -155,6 +241,35 @@ mod tests {
         ] {
             assert_eq!(count_words(text), want, "{text}");
         }
+    }
+
+    #[test]
+    fn wide_characters_count_double_and_marks_nothing() {
+        for (text, want) in [("Xin chào", 8), ("你好，", 6), ("한국", 4), ("ที่นี่", 2), ("e\u{0301}", 1), ("👍", 2)]
+        {
+            assert_eq!(width(text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn rows_begin_at_words_in_every_script() {
+        let pieces = |text: &str| {
+            let mut pieces = vec![];
+            let mut start = 0;
+            for at in row_breaks(text).into_iter().chain([text.len()]) {
+                pieces.push(text[start..at].to_owned());
+                start = at;
+            }
+            pieces
+        };
+        assert_eq!(pieces("Ça va bien ? well-known"), ["Ça ", "va ", "bien ? ", "well-known"]);
+        assert_eq!(pieces("ฉันไม่รู้"), ["ฉัน", "ไม่รู้"]);
+        assert_eq!(pieces("我们明天去北京。"), ["我们", "明天", "去", "北京。"]);
+        assert_eq!(pieces("한국어는 공백이 있다"), ["한국어는 ", "공백이 ", "있다"]);
+        assert_eq!(pieces("word"), ["word"]);
+        assert_eq!(pieces(""), [""]);
+        let japanese = pieces("「コンピューター」を使います。");
+        assert!(japanese.contains(&"「コンピューター」".to_owned()), "{japanese:?}");
     }
 
     #[test]

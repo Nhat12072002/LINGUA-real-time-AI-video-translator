@@ -5,6 +5,7 @@
 mod connections;
 pub mod credentials;
 mod db;
+pub mod export;
 mod glossary;
 mod schema;
 mod segments;
