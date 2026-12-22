@@ -187,6 +187,36 @@ it("keeps a confirmation open and shows why the action failed", async () => {
   await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
 });
 
+it("returns the focus to the button that opened a dialog without a trigger", async () => {
+  function Page() {
+    const [open, setOpen] = useState<"form" | "question" | null>(null);
+    const onOpenChange = () => setOpen(null);
+    return (
+      <>
+        <Button onClick={() => setOpen("form")}>Add</Button>
+        <Button onClick={() => setOpen("question")}>Delete</Button>
+        <Dialog open={open === "form"} onOpenChange={onOpenChange} title="Add a term">
+          Text
+        </Dialog>
+        <ConfirmDialog
+          open={open === "question"}
+          onOpenChange={onOpenChange}
+          title="Delete it?"
+          description="This cannot be undone."
+          confirmLabel="Delete term"
+          onConfirm={() => {}}
+        />
+      </>
+    );
+  }
+  show(<Page />);
+  for (const name of ["Add", "Delete"]) {
+    await userEvent.click(screen.getByRole("button", { name }));
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.getByRole("button", { name })).toHaveFocus());
+  }
+});
+
 it("opens a menu with the keyboard and shows what is checked", async () => {
   const onSelect = vi.fn();
   show(

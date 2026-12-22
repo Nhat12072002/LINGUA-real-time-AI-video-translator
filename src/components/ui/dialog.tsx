@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { AlertDialog, Dialog as Radix } from "radix-ui";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { toAppError } from "@/lib/ipc";
 import type { AppError } from "@/types";
@@ -35,6 +35,21 @@ function focusContent(event: Event) {
   (first ?? currentTarget).focus();
 }
 
+/** Radix returns the focus only to its own trigger. A dialog that is opened with `open` has none. */
+function useReturnFocus() {
+  const opener = useRef<Element | null>(null);
+  return {
+    remember: () => {
+      opener.current = document.activeElement;
+    },
+    onCloseAutoFocus: (event: Event) => {
+      if (!(opener.current instanceof HTMLElement) || !opener.current.isConnected) return;
+      event.preventDefault();
+      opener.current.focus();
+    },
+  };
+}
+
 export interface DialogProps {
   /** A button that opens the dialog. Leave it out and use `open` to open it from somewhere else. */
   trigger?: ReactNode;
@@ -58,6 +73,7 @@ export function Dialog({
   footer,
   size = "md",
 }: DialogProps) {
+  const { remember, onCloseAutoFocus } = useReturnFocus();
   return (
     <Radix.Root open={open} onOpenChange={onOpenChange}>
       {trigger && <Radix.Trigger asChild>{trigger}</Radix.Trigger>}
@@ -65,7 +81,11 @@ export function Dialog({
         <Radix.Overlay className={backdrop} />
         <Radix.Content
           onInteractOutside={keepOpen}
-          onOpenAutoFocus={focusContent}
+          onOpenAutoFocus={(event) => {
+            remember();
+            focusContent(event);
+          }}
+          onCloseAutoFocus={onCloseAutoFocus}
           onEscapeKeyDown={clearSearchFirst}
           {...(description ? {} : { "aria-describedby": undefined })}
           className={cn(sheet, { sm: "max-w-105", md: "max-w-140", lg: "max-w-190" }[size])}
@@ -124,6 +144,7 @@ export function ConfirmDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
   const open = openFromOutside ?? openHere;
+  const { remember, onCloseAutoFocus } = useReturnFocus();
 
   const setOpen = (next: boolean) => {
     if (busy) return;
@@ -151,7 +172,11 @@ export function ConfirmDialog({
       {trigger && <AlertDialog.Trigger asChild>{trigger}</AlertDialog.Trigger>}
       <AlertDialog.Portal>
         <AlertDialog.Overlay className={backdrop} />
-        <AlertDialog.Content className={cn(sheet, "max-w-105 p-6")}>
+        <AlertDialog.Content
+          onOpenAutoFocus={remember}
+          onCloseAutoFocus={onCloseAutoFocus}
+          className={cn(sheet, "max-w-105 p-6")}
+        >
           <AlertDialog.Title className="font-semibold text-lg">{title}</AlertDialog.Title>
           <AlertDialog.Description className="mt-2 text-ink-2">{description}</AlertDialog.Description>
           {error && <ErrorNotice error={error} compact className="mt-4" />}
