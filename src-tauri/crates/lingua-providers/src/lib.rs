@@ -7,6 +7,8 @@ pub mod deepl;
 pub mod elevenlabs;
 pub mod google;
 pub mod http;
+pub mod openai;
+pub mod prompt;
 mod terms;
 
 pub use contract::*;
