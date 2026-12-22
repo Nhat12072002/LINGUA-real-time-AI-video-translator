@@ -13,8 +13,8 @@ use tokio_util::sync::CancellationToken;
 use windows::Media::SpeechSynthesis::{
     SpeechAppendedSilence, SpeechSynthesizer as Engine, VoiceGender, VoiceInformation,
 };
-use windows::Storage::Streams::{DataReader, IRandomAccessStream};
-use windows::core::{HSTRING, Interface};
+use windows::Storage::Streams::DataReader;
+use windows::core::HSTRING;
 
 const NAME: &str = "Windows";
 const ADD_VOICE_HINT: &str = "Add a voice in Windows Settings > Time & language > Speech > Add voices.";
@@ -22,6 +22,8 @@ const ADD_VOICE_HINT: &str = "Add a voice in Windows Settings > Time & language 
 const SPEED_RANGE: (f32, f32) = (0.5, 6.0);
 /// Rate of a stream without audio. The voices use the same one.
 const SILENT_RATE: u32 = 16_000;
+/// `AsyncStatus.Started`
+const RUNNING: i32 = 0;
 /// A line takes 10 to 30 ms, so a shorter interval gains nothing.
 const POLL_INTERVAL: Duration = Duration::from_millis(3);
 
@@ -293,109 +295,20 @@ fn generate(
     engine.Options()?.SetSpeakingRate(speed as f64)?;
     // Windows stops reading at a NUL character.
     let text: String = text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
-    let speech = abi::synthesize_text(engine, &HSTRING::from(text))?;
-    while speech.is_running()? {
+    let speech = engine.SynthesizeTextToStreamAsync(&HSTRING::from(text))?;
+    while speech.Status()?.0 == RUNNING {
         if cancel.is_cancelled() {
-            speech.cancel()?;
+            speech.Cancel()?;
             return Ok(None);
         }
         std::thread::sleep(POLL_INTERVAL);
     }
-    let stream: IRandomAccessStream = speech.result()?.cast()?;
+    let stream = speech.GetResults()?;
     let reader = DataReader::CreateDataReader(&stream.GetInputStreamAt(0)?)?;
     let size = u32::try_from(stream.Size()?).unwrap_or(u32::MAX);
     let mut file = vec![0; reader.LoadAsync(size)?.join()? as usize];
     reader.ReadBytes(&mut file)?;
     Ok(Some(file))
-}
-
-/// `SynthesizeTextToStreamAsync` as the documented binary interface.
-///
-/// The `windows` crate has this method only with its feature `Media_Core`, which this crate does not enable.
-/// With the feature, `Engine::SynthesizeTextToStreamAsync` and `IAsyncOperation` replace this module.
-mod abi {
-    use super::Engine;
-    use std::ffi::c_void;
-    use std::ptr::null_mut;
-    use windows::core::{GUID, HRESULT, HSTRING, IInspectable, IInspectable_Vtbl, IUnknown, Interface, Result};
-
-    type Raw = *mut c_void;
-
-    /// Start of `ISpeechSynthesizer`, the default interface of the engine.
-    #[repr(C)]
-    struct SynthesizerVtbl {
-        base: IInspectable_Vtbl,
-        synthesize_text: unsafe extern "system" fn(Raw, Raw, *mut Raw) -> HRESULT,
-    }
-
-    /// `IAsyncOperation<SpeechSynthesisStream>`
-    #[repr(C)]
-    struct OperationVtbl {
-        base: IInspectable_Vtbl,
-        set_completed: usize,
-        completed: usize,
-        get_results: unsafe extern "system" fn(Raw, *mut Raw) -> HRESULT,
-    }
-
-    /// `IAsyncInfo`
-    #[repr(C)]
-    pub struct AsyncInfoVtbl {
-        base: IInspectable_Vtbl,
-        id: usize,
-        status: unsafe extern "system" fn(Raw, *mut i32) -> HRESULT,
-        error_code: usize,
-        cancel: unsafe extern "system" fn(Raw) -> HRESULT,
-        close: usize,
-    }
-
-    #[repr(transparent)]
-    #[derive(Clone)]
-    struct AsyncInfo(IUnknown);
-
-    unsafe impl Interface for AsyncInfo {
-        type Vtable = AsyncInfoVtbl;
-        const IID: GUID = GUID::from_u128(0x00000036_0000_0000_c000_000000000046);
-    }
-
-    pub struct Operation {
-        operation: IInspectable,
-        info: AsyncInfo,
-    }
-
-    pub fn synthesize_text(engine: &Engine, text: &HSTRING) -> Result<Operation> {
-        let mut operation = null_mut();
-        let operation: IInspectable = unsafe {
-            let vtbl = *(engine.as_raw() as *const *const SynthesizerVtbl);
-            // An `HSTRING` is one pointer, which the callee only borrows.
-            let text = std::mem::transmute_copy(text);
-            ((*vtbl).synthesize_text)(engine.as_raw(), text, &mut operation).ok()?;
-            IInspectable::from_raw(operation)
-        };
-        Ok(Operation { info: operation.cast()?, operation })
-    }
-
-    impl Operation {
-        pub fn is_running(&self) -> Result<bool> {
-            const STARTED: i32 = 0;
-            let mut status = STARTED;
-            unsafe { (self.info.vtable().status)(self.info.as_raw(), &mut status) }.ok()?;
-            Ok(status == STARTED)
-        }
-
-        pub fn cancel(&self) -> Result<()> {
-            unsafe { (self.info.vtable().cancel)(self.info.as_raw()) }.ok()
-        }
-
-        /// The audio stream, or the error of the operation. Only valid when it no longer runs.
-        pub fn result(&self) -> Result<IInspectable> {
-            let mut stream = null_mut();
-            unsafe {
-                let vtbl = *(self.operation.as_raw() as *const *const OperationVtbl);
-                ((*vtbl).get_results)(self.operation.as_raw(), &mut stream).ok()?;
-                Ok(IInspectable::from_raw(stream))
-            }
-        }
-    }
 }
 
 #[cfg(test)]
