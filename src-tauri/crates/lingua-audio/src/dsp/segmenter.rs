@@ -117,6 +117,16 @@ impl Segmenter {
         Self { config, pre_roll: VecDeque::new(), open: None, next_index: 0, frame: 0, offset_ms: 0 }
     }
 
+    /// Applies to the next line. Call [`Segmenter::flush`] first.
+    pub fn set_config(&mut self, config: SegmenterConfig) {
+        self.config = config;
+    }
+
+    /// True while somebody speaks, including short pauses.
+    pub fn is_open(&self) -> bool {
+        self.open.is_some()
+    }
+
     /// Session time at the end of the audio seen so far.
     pub fn now_ms(&self) -> i64 {
         self.offset_ms + frame_ms(self.frame)
