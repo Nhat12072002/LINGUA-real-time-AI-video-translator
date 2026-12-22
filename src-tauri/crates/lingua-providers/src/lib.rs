@@ -11,5 +11,6 @@ pub mod openai;
 pub mod prompt;
 pub mod registry;
 pub mod terms;
+pub mod windows_voices;
 
 pub use contract::*;
