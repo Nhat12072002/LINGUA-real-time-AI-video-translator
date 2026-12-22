@@ -171,7 +171,7 @@ fn describe(listed: &ListedVoice, connection_id: &str) -> Option<Voice> {
         return None;
     }
     let mut languages: Vec<String> = vec![];
-    for code in listed.language_codes.iter().filter_map(|code| lingua_code(code)) {
+    for code in listed.language_codes.iter().filter_map(|code| normalize_language(code)) {
         if !languages.iter().any(|l| l == code) {
             languages.push(code.into());
         }
@@ -224,13 +224,6 @@ fn describe_family(family: &str) -> (&str, Option<&'static str>, Option<&'static
 
 fn styles(voice_id: &str) -> &'static [&'static str] {
     if STYLED_VOICES.contains(&voice_id) { STYLES } else { &[] }
-}
-
-fn lingua_code(code: &str) -> Option<&'static str> {
-    match code.to_ascii_lowercase().as_str() {
-        "cmn-tw" => Some("zh-Hant"),
-        _ => normalize_language(code),
-    }
 }
 
 /// Only for languages that Google offers with more than one accent.

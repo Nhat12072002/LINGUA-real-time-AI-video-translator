@@ -1,6 +1,6 @@
 //! Rolling memory of the conversation for the translator.
 
-use lingua_providers::ContextLine;
+use lingua_providers::{ContextLine, terms};
 use lingua_types::GlossaryEntry;
 use std::collections::BTreeMap;
 
@@ -90,7 +90,6 @@ pub fn matching_glossary(
     source: Option<&str>,
     target: &str,
 ) -> Vec<GlossaryEntry> {
-    let lower = text.to_lowercase();
     let language_fits = |wanted: &Option<String>, actual: Option<&str>| match (wanted, actual) {
         (None, _) | (_, None) => true,
         (Some(w), Some(a)) => w.eq_ignore_ascii_case(a),
@@ -99,32 +98,11 @@ pub fn matching_glossary(
         .iter()
         .filter(|e| e.enabled)
         .filter(|e| language_fits(&e.source_language, source) && language_fits(&e.target_language, Some(target)))
-        .filter(|e| {
-            if e.case_sensitive {
-                contains_term(text, &e.source_term)
-            } else {
-                contains_term(&lower, &e.source_term.to_lowercase())
-            }
-        })
+        .filter(|e| terms::occurs(text, e))
         .cloned()
         .collect();
     found.sort_by_key(|e| std::cmp::Reverse(e.source_term.chars().count()));
     found
-}
-
-/// Whole words only, except in scripts that do not separate words.
-fn contains_term(text: &str, term: &str) -> bool {
-    let term = term.trim();
-    if term.is_empty() {
-        return false;
-    }
-    let open = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric() || crate::text::is_dense_script(c));
-    let dense_start = term.chars().next().is_some_and(crate::text::is_dense_script);
-    let dense_end = term.chars().next_back().is_some_and(crate::text::is_dense_script);
-    text.match_indices(term).any(|(at, _)| {
-        (dense_start || open(text[..at].chars().next_back()))
-            && (dense_end || open(text[at + term.len()..].chars().next()))
-    })
 }
 
 #[cfg(test)]
@@ -185,6 +163,7 @@ mod tests {
             entry("New York", Some("en"), Some("vi")),
             entry("art", None, None),
             entry("李雷", None, None),
+            entry("철수", None, None),
             entry("Seoul", Some("ko"), None),
         ];
         let terms = |text: &str, from| {
@@ -193,6 +172,7 @@ mod tests {
         assert_eq!(terms("We start in NEW YORK.", Some("en")), ["New York", "York"]);
         assert_eq!(terms("A party", Some("en")), Vec::<String>::new());
         assert_eq!(terms("你好李雷先生", Some("zh-Hans")), ["李雷"]);
+        assert_eq!(terms("철수는 집에 갔어요", Some("ko")), ["철수"], "Korean particles belong to the word before");
         assert_eq!(terms("Seoul", Some("en")), Vec::<String>::new());
         assert_eq!(terms("Seoul", None), ["Seoul"], "unknown source language keeps the entry");
         assert_eq!(matching_glossary(&entries, "New York", Some("en"), "ja").len(), 1);

@@ -264,6 +264,7 @@ fn accepted<T>(answer: AppResult<T>) -> AppResult<bool> {
     match answer {
         Ok(_) => Ok(true),
         Err(e) if e.code == ErrorCode::InvalidApiKey => Ok(false),
+        Err(e) if e.code == ErrorCode::NotFound => Ok(true),
         Err(e) if e.code == ErrorCode::ProviderFailed && !e.retryable => Ok(true),
         Err(e) => Err(e),
     }
@@ -443,13 +444,13 @@ impl SpeechSynthesizer for Speaker {
     }
 }
 
-/// An unknown voice looks like an unknown address to the shared HTTP client.
+/// The shared HTTP client cannot know that the address contains a voice.
 fn voice_may_be_gone(error: AppError) -> AppError {
-    if error.code != ErrorCode::ProviderFailed || error.retryable {
-        return error;
+    match error.code {
+        ErrorCode::NotFound => AppError::new(error.code, "ElevenLabs does not know this voice any more.")
+            .with_hint("It may have been removed from your account. Choose another voice in the voice library."),
+        _ => error,
     }
-    let hint = error.hint.clone().unwrap_or_default();
-    error.with_hint(format!("{hint} The voice may also have been removed. Choose another one.").trim())
 }
 
 struct Scribe {
@@ -755,10 +756,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_line_says_what_to_do() {
-        for (status, code, hint) in [
-            (401, ErrorCode::InvalidApiKey, "Text to Speech"),
-            (404, ErrorCode::ProviderFailed, "may also have been removed"),
-        ] {
+        for (status, code, hint) in
+            [(401, ErrorCode::InvalidApiKey, "Text to Speech"), (404, ErrorCode::NotFound, "may have been removed")]
+        {
             let server = MockServer::start().await;
             Mock::given(method("POST")).respond_with(refusal(status, "x")).mount(&server).await;
             let error = synthesize(&server, "eleven_flash_v2_5", &line("Hello", "en")).await.unwrap_err();

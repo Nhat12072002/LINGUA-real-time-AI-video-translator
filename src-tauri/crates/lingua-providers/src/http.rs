@@ -153,30 +153,36 @@ impl Http {
         let status = response.status();
         let body = tokio::time::timeout(Duration::from_secs(3), response.bytes()).await;
         let body = body.ok().and_then(Result::ok).unwrap_or_default();
-        self.explain(status, &error_detail(&body))
+        self.explain(status, &Reason::read(&body))
     }
 
-    fn explain(&self, status: StatusCode, detail: &str) -> AppError {
+    fn explain(&self, status: StatusCode, reason: &Reason) -> AppError {
         let name = &self.provider;
-        let lower = detail.to_lowercase();
-        let no_credit =
-            ["insufficient_quota", "quota_exceeded", "billing", "payment", "credit"].iter().any(|w| lower.contains(w));
+        let detail = reason.text();
+        let used_up = reason.mentions(&["insufficient_quota", "quota_exceeded", "dailylimit", "daily limit"]);
+        let no_credit = || AppError::new(ErrorCode::QuotaExceeded, format!("The {name} account has no credit left."));
+        let too_fast = || AppError::new(ErrorCode::RateLimited, format!("{name} asks LINGUA to slow down."));
         let error = match status.as_u16() {
             // Google answers an invalid key with 400.
-            400 if lower.contains("api key") => {
+            400 if reason.mentions(&["api key"]) => {
                 AppError::new(ErrorCode::InvalidApiKey, format!("{name} rejected the API key."))
+            }
+            401 | 403 if used_up => no_credit(),
+            403 if reason.mentions(&["ratelimit", "rate limit"]) => too_fast(),
+            // The key is right, but the account or the key is limited. The provider knows best what is missing.
+            401 | 403 if reason.mentions(&["permission", "not_available", "subscription", "disabled", "blocked"]) => {
+                AppError::new(ErrorCode::InvalidApiKey, format!("{name} does not allow this with your API key."))
             }
             401 | 403 => AppError::new(ErrorCode::InvalidApiKey, format!("{name} rejected the API key."))
                 .with_hint("Check the key and what it is allowed to do."),
-            // 456 is DeepL's code for an exhausted plan.
-            402 | 456 => AppError::new(ErrorCode::QuotaExceeded, format!("The {name} account has no credit left.")),
-            429 if no_credit => {
-                AppError::new(ErrorCode::QuotaExceeded, format!("The {name} account has no credit left."))
-            }
+            402 => AppError::new(ErrorCode::QuotaExceeded, format!("{name} asks for a payment or for another plan.")),
+            // DeepL's code for an exhausted plan.
+            456 => no_credit(),
+            429 if used_up || reason.mentions(&["billing", "payment", "credit"]) => no_credit(),
             // 529 means overloaded.
-            429 | 529 => AppError::new(ErrorCode::RateLimited, format!("{name} asks LINGUA to slow down.")),
+            429 | 529 => too_fast(),
             408 | 504 => self.timeout_error(),
-            404 => AppError::new(ErrorCode::ProviderFailed, format!("{name} does not know this address or model."))
+            404 => AppError::new(ErrorCode::NotFound, format!("{name} does not know this address or model."))
                 .with_hint("Check the endpoint and the model name."),
             500.. => {
                 AppError::new(ErrorCode::ProviderFailed, format!("{name} has a temporary problem.")).retryable(true)
@@ -184,7 +190,7 @@ impl Http {
             _ => AppError::new(ErrorCode::ProviderFailed, format!("{name} refused the request.")),
         };
         match (error.hint.is_some(), detail.is_empty()) {
-            (false, false) => error.with_hint(detail.to_owned()),
+            (false, false) => error.with_hint(detail),
             _ => error,
         }
     }
@@ -195,26 +201,55 @@ fn retry_after(response: &Response) -> Option<Duration> {
     (seconds.is_finite() && seconds >= 0.0).then(|| Duration::from_secs_f32(seconds.min(3600.0)))
 }
 
-/// Finds the human readable part in the error formats of the known providers.
-fn error_detail(body: &[u8]) -> String {
-    let text = match serde_json::from_slice::<Value>(body) {
-        Ok(json) => {
-            let pick = |path: &str| json.pointer(path).and_then(Value::as_str);
-            let code = pick("/error/code").or_else(|| pick("/error/type")).or_else(|| pick("/detail/status"));
-            let message =
-                ["/error/message", "/message", "/detail/message", "/detail", "/error"].iter().find_map(|p| pick(p));
-            match (code, message) {
-                (Some(c), Some(m)) => format!("{m} ({c})"),
-                (Some(t), None) | (None, Some(t)) => t.to_owned(),
-                (None, None) => String::new(),
-            }
-        }
-        Err(_) => {
+/// What a provider says about an error, in any of the known formats.
+#[derive(Debug, Default, PartialEq)]
+struct Reason {
+    /// For programs, for example `insufficient_quota`.
+    code: String,
+    /// For people.
+    message: String,
+}
+
+impl Reason {
+    fn read(body: &[u8]) -> Self {
+        let Ok(json) = serde_json::from_slice::<Value>(body) else {
             let raw = String::from_utf8_lossy(body);
-            if raw.trim_start().starts_with('<') { String::new() } else { raw.trim().to_owned() }
+            // Error pages are made for browsers.
+            let message = if raw.trim_start().starts_with('<') { String::new() } else { shown(raw.trim()) };
+            return Self { message, ..Self::default() };
+        };
+        let first =
+            |paths: &[&str]| paths.iter().find_map(|path| json.pointer(path).and_then(Value::as_str)).map(shown);
+        Self {
+            code: first(&[
+                "/error/code",
+                "/error/errors/0/reason",
+                "/error/type",
+                "/error/status",
+                "/detail/code",
+                "/detail/status",
+            ])
+            .unwrap_or_default(),
+            message: first(&["/error/message", "/message", "/detail/message", "/detail", "/error"]).unwrap_or_default(),
         }
-    };
-    hide_keys(&text).chars().take(MAX_DETAIL).collect()
+    }
+
+    fn mentions(&self, words: &[&str]) -> bool {
+        let (code, message) = (self.code.to_lowercase(), self.message.to_lowercase());
+        words.iter().any(|w| code.contains(w) || message.contains(w))
+    }
+
+    fn text(&self) -> String {
+        match (self.message.as_str(), self.code.as_str()) {
+            ("", other) | (other, "") => other.to_owned(),
+            (message, code) => format!("{message} ({code})"),
+        }
+    }
+}
+
+/// Text that may reach the user: without keys and not too long.
+fn shown(text: &str) -> String {
+    hide_keys(text).chars().take(MAX_DETAIL).collect()
 }
 
 /// Some providers repeat a part of the key in the error text.
@@ -328,14 +363,75 @@ mod tests {
                 r#"{"error":{"message":"No such model","type":"invalid_request_error"}}"#,
                 "No such model (invalid_request_error)",
             ),
+            (
+                r#"{"error":{"code":403,"message":"It is off","status":"PERMISSION_DENIED"}}"#,
+                "It is off (PERMISSION_DENIED)",
+            ),
             (r#"{"message":"Quota exceeded"}"#, "Quota exceeded"),
-            (r#"{"detail":{"status":"voice_not_found","message":"No voice"}}"#, "No voice (voice_not_found)"),
+            (
+                r#"{"detail":{"code":"voice_not_found","status":"old","message":"No voice"}}"#,
+                "No voice (voice_not_found)",
+            ),
             (r#"{"error":"model not found"}"#, "model not found"),
             ("<html>Bad gateway</html>", ""),
             ("plain text", "plain text"),
             ("", ""),
         ] {
-            assert_eq!(error_detail(body.as_bytes()), want);
+            assert_eq!(Reason::read(body.as_bytes()).text(), want);
+        }
+    }
+
+    #[test]
+    fn refusals_are_told_apart() {
+        use ErrorCode::*;
+        let http = http(0);
+        for (status, body, code, said) in [
+            (401, "", InvalidApiKey, "Check the key"),
+            (
+                401,
+                r#"{"detail":{"code":"invalid_api_key","message":"Invalid API key"}}"#,
+                InvalidApiKey,
+                "Check the key",
+            ),
+            (
+                401,
+                r#"{"detail":{"code":"missing_permissions","message":"The API key is missing voices_read"}}"#,
+                InvalidApiKey,
+                "voices_read",
+            ),
+            (
+                401,
+                r#"{"detail":{"status":"quota_exceeded","message":"0 credits remaining"}}"#,
+                QuotaExceeded,
+                "0 credits",
+            ),
+            (
+                403,
+                r#"{"error":{"code":403,"message":"Daily Limit Exceeded","errors":[{"reason":"dailyLimitExceeded"}]}}"#,
+                QuotaExceeded,
+                "Daily Limit",
+            ),
+            (403, r#"{"error":{"code":403,"message":"User Rate Limit Exceeded"}}"#, RateLimited, "Rate Limit"),
+            (
+                403,
+                r#"{"error":{"code":403,"message":"The API is disabled in this project","status":"PERMISSION_DENIED"}}"#,
+                InvalidApiKey,
+                "disabled in this project",
+            ),
+            (400, r#"{"error":{"code":400,"message":"API key not valid"}}"#, InvalidApiKey, "not valid"),
+            (
+                402,
+                r#"{"detail":{"code":"payment_required","message":"Needs the plan Creator"}}"#,
+                QuotaExceeded,
+                "Creator",
+            ),
+            (404, r#"{"error":"model not found"}"#, NotFound, "model name"),
+            (456, "", QuotaExceeded, ""),
+            (422, r#"{"error":"bad field"}"#, ProviderFailed, "bad field"),
+        ] {
+            let error = http.explain(StatusCode::from_u16(status).unwrap(), &Reason::read(body.as_bytes()));
+            assert_eq!(error.code, code, "{status} {body}");
+            assert!(error.hint.as_deref().unwrap_or_default().contains(said), "{status} {body}: {error:?}");
         }
     }
 }

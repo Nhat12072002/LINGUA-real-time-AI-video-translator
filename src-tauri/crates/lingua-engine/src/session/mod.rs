@@ -190,6 +190,7 @@ fn needs_user(code: ErrorCode) -> bool {
             | ErrorCode::InvalidApiKey
             | ErrorCode::QuotaExceeded
             | ErrorCode::UnsupportedFeature
+            | ErrorCode::NotFound
             | ErrorCode::ModelNotInstalled
             | ErrorCode::ModelLoadFailed
     )

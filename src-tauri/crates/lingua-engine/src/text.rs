@@ -1,18 +1,6 @@
 //! Cleans up recognised text and cuts it into subtitle lines.
 
-use lingua_types::Word;
-
-/// Characters that are written without spaces between words.
-pub fn is_dense_script(c: char) -> bool {
-    matches!(c as u32,
-        0x0E00..=0x0EFF      // Thai, Lao
-        | 0x1000..=0x109F    // Burmese
-        | 0x1780..=0x17FF    // Khmer
-        | 0x3040..=0x30FF    // Kana
-        | 0x3400..=0x9FFF    // Han
-        | 0xF900..=0xFAFF
-        | 0xFF66..=0xFF9D)
-}
+use lingua_types::{Word, is_dense_script};
 
 /// Reading effort: a dense character counts like two Latin letters.
 fn weight(text: &str) -> usize {

@@ -9,6 +9,7 @@ pub mod google;
 pub mod http;
 pub mod openai;
 pub mod prompt;
-mod terms;
+pub mod registry;
+pub mod terms;
 
 pub use contract::*;

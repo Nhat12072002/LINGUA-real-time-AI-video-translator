@@ -208,7 +208,7 @@ impl Answer {
         }
         let reported = self.language.as_deref().or_else(|| self.languages.as_ref()?.first().map(|l| l.code.as_str()));
         let language = reported
-            .and_then(language_code)
+            .and_then(normalize_language)
             .map(|code| LanguageGuess { code: precise(code, requested).to_owned(), confidence: None });
         let timed: Vec<_> = match self.words {
             _ if !words => vec![],
@@ -225,15 +225,6 @@ impl TimedWord {
         let ms = |seconds: f64| (seconds.max(0.0) * 1000.0).round() as i64;
         let (start_ms, end_ms) = (ms(self.start), ms(self.end));
         (!text.is_empty()).then(|| Word { text: text.to_owned(), start_ms, end_ms: end_ms.max(start_ms) })
-    }
-}
-
-fn language_code(reported: &str) -> Option<&'static str> {
-    // Whisper has its own names for two languages.
-    match reported.to_lowercase().as_str() {
-        "myanmar" => Some("my"),
-        "nynorsk" => Some("no"),
-        _ => normalize_language(reported),
     }
 }
 
