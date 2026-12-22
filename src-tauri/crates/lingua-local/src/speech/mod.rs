@@ -5,6 +5,7 @@ mod icu;
 mod normalize;
 mod polish;
 mod sentences;
+mod vietnamese;
 mod voices;
 
 use async_trait::async_trait;
@@ -19,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::{Mutex, OwnedMutexGuard, mpsc};
 use tokio_util::sync::CancellationToken;
+use vietnamese::Syllables;
 use voices::{PRESETS, Preset};
 
 /// Pause after a sentence and after a comma, at normal speed.
@@ -136,6 +138,8 @@ type Engines = HashMap<Model, Engine>;
 
 struct Engine {
     tts: OfflineTts,
+    /// Only the Piper voice needs help with foreign words.
+    syllables: Option<Syllables>,
 }
 
 impl LocalVoices {
@@ -308,6 +312,7 @@ impl Engine {
         let file = |name: &str| Some(folder.join(name).to_string_lossy().into_owned());
         let mut config = OfflineTtsConfig::default();
         config.model.num_threads = threads as i32;
+        let mut syllables = None;
         match model {
             Model::Supertonic => {
                 let supertonic = &mut config.model.supertonic;
@@ -323,13 +328,16 @@ impl Engine {
                 config.model.vits.model = file("vi_VN-vais1000-medium.onnx");
                 config.model.vits.tokens = file("tokens.txt");
                 config.model.vits.lexicon = file("lexicon-vi.txt");
+                let list = std::fs::read_to_string(folder.join("lexicon-vi.txt")).map_err(|_| not_loaded())?;
+                syllables = Some(Syllables::parse(&list));
             }
         }
         let tts = OfflineTts::create(&config).ok_or_else(not_loaded)?;
-        Ok(Self { tts })
+        Ok(Self { tts, syllables })
     }
 
     fn say(&self, text: &str, preset: &Preset, language: &str, speed: f32) -> AppResult<Vec<f32>> {
+        let respelled = self.syllables.as_ref().map(|s| s.respell(text));
         let config = GenerationConfig {
             sid: preset.speaker,
             speed: preset.model.speed_setting(speed),
@@ -339,7 +347,7 @@ impl Engine {
         };
         let audio = self
             .tts
-            .generate_with_config(text, &config, None::<fn(&[f32], f32) -> bool>)
+            .generate_with_config(respelled.as_deref().unwrap_or(text), &config, None::<fn(&[f32], f32) -> bool>)
             .ok_or_else(|| AppError::new(ErrorCode::ProviderFailed, "The local voice could not speak this line."))?;
         Ok(audio.samples().to_vec())
     }
