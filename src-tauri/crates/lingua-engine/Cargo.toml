@@ -10,8 +10,10 @@ license.workspace = true
 lingua-audio = { workspace = true }
 lingua-providers = { workspace = true }
 lingua-types = { workspace = true }
+async-trait = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
+tracing = { workspace = true }
 uuid = { workspace = true }
 windows = { workspace = true, features = [
   "Win32_Foundation",
@@ -20,5 +22,4 @@ windows = { workspace = true, features = [
 ] }
 
 [dev-dependencies]
-async-trait = { workspace = true }
 tokio = { workspace = true, features = ["test-util"] }

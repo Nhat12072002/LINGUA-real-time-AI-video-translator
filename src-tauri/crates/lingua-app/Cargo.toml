@@ -1,0 +1,22 @@
+[package]
+name = "lingua-app"
+description = "Application services of LINGUA, independent of the window toolkit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+lingua-audio = { workspace = true }
+lingua-engine = { workspace = true }
+lingua-local = { workspace = true }
+lingua-providers = { workspace = true }
+lingua-store = { workspace = true }
+lingua-types = { workspace = true }
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }

@@ -8,7 +8,23 @@ license.workspace = true
 
 [dependencies]
 lingua-audio = { workspace = true }
+lingua-providers = { workspace = true }
 lingua-types = { workspace = true }
+async-trait = { workspace = true }
 ort = { workspace = true }
+reqwest = { workspace = true }
 rustfft = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+sherpa-onnx = { workspace = true }
 tokenizers = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+whatlang = { workspace = true }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+wiremock = { workspace = true }
