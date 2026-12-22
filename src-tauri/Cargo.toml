@@ -10,12 +10,19 @@ license = "LicenseRef-Proprietary"
 
 [workspace.dependencies]
 lingua-types = { path = "crates/lingua-types" }
+lingua-audio = { path = "crates/lingua-audio" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 ts-rs = "12"
+async-trait = "0.1"
 base64 = "0.22"
 png = "0.18"
+# native-tls is the TLS of Windows. It respects company proxies and needs no C compiler.
+reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "json", "multipart", "stream", "query", "charset", "system-proxy"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "fs", "process", "io-util", "net"] }
+tokio-util = "0.7"
+wiremock = "0.6"
 zeroize = "1"
 wasapi = "0.28.0"
 # Same version as the wasapi crate uses, because COM types cross between them.
