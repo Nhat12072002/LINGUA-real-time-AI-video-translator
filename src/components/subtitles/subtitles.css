@@ -1,0 +1,170 @@
+.subtitles {
+  --row: 1.36;
+  --pad-x: 0.42em;
+  --pad-y: 0.1em;
+
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-size: var(--font-size);
+  font-style: normal;
+  letter-spacing: normal;
+  hyphens: none;
+}
+
+.subtitles-line {
+  --original-size: 0.8;
+  --factor: 1;
+  --reserved: 0;
+
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: var(--max-width);
+  padding: calc(var(--pad-y) + 0.12em) var(--pad-x) calc(var(--pad-y) + 0.06em);
+  font-size: calc(var(--font-size) * var(--factor));
+  animation: subtitles-appear 120ms ease-out;
+}
+
+.subtitles-line[hidden] {
+  display: none;
+}
+
+.subtitles[data-align="left"] .subtitles-line {
+  align-self: flex-start;
+  text-align: left;
+}
+
+.subtitles[data-align="center"] .subtitles-line {
+  align-self: center;
+  text-align: center;
+}
+
+.subtitles[data-align="right"] .subtitles-line {
+  align-self: flex-end;
+  text-align: right;
+}
+
+/* Placed by layout.ts. The margin and the padding make it a little larger than the letters. */
+.subtitles-box {
+  position: absolute;
+  box-sizing: content-box;
+  margin: calc(var(--pad-y) * -1) calc(var(--pad-x) * -1);
+  padding: var(--pad-y) var(--pad-x);
+  border-radius: 0.3em;
+  background: var(--background-color);
+  opacity: var(--background-opacity);
+}
+
+/* Both texts stay next to each other. Space that is kept free for the translation is on the outer side. */
+.subtitles-slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.subtitles-slot[data-role="translation"] {
+  min-height: calc(var(--reserved) * var(--row) * 1em);
+}
+
+.subtitles-line[data-order="translation"] .subtitles-slot[data-role="translation"] {
+  justify-content: flex-end;
+}
+
+.subtitles-text {
+  --fit: 1;
+
+  color: var(--text-color);
+  font-size: calc(1em * var(--fit));
+  line-height: var(--row);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  line-break: strict;
+  -webkit-text-stroke: calc(var(--outline) * 2) var(--outline-color);
+  paint-order: stroke fill;
+  /* Lifts the outlined letters off a busy picture. Without an outline it is hidden behind them. */
+  text-shadow: 0 calc(var(--outline) * 0.5) calc(var(--outline) * 1.6)
+    color-mix(in srgb, var(--outline-color) 60%, transparent);
+  animation: subtitles-appear 120ms ease-out;
+}
+
+.subtitles-text:lang(ja) {
+  word-break: auto-phrase;
+}
+
+.subtitles-text:lang(ko) {
+  word-break: keep-all;
+}
+
+.subtitles-slot[data-role="original"] .subtitles-text {
+  color: var(--original-color);
+}
+
+.subtitles-slot[data-small] .subtitles-text {
+  font-size: calc(1em * var(--original-size) * var(--fit));
+  -webkit-text-stroke-width: calc(var(--outline) * 2 * var(--original-size));
+}
+
+/* Balanced rows would move every word whenever one is added. */
+.subtitles-line[data-speaking] .subtitles-text {
+  text-wrap: wrap;
+  opacity: 0.85;
+}
+
+.subtitles-speaker {
+  color: var(--original-color);
+  font-size: 0.56em;
+  line-height: var(--row);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  -webkit-text-stroke: var(--outline) var(--outline-color);
+  paint-order: stroke fill;
+}
+
+.subtitles-missing {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 0.4em;
+  margin-block: 0.5em;
+  padding: 0.2em 0.7em;
+  border-radius: 1em;
+  background: rgb(11 13 18 / 0.78);
+  color: #e7b85c;
+  font-size: max(0.44em, 11px);
+  font-weight: 500;
+  line-height: var(--row);
+}
+
+.subtitles[data-align="left"] .subtitles-missing {
+  align-self: flex-start;
+}
+
+.subtitles[data-align="right"] .subtitles-missing {
+  align-self: flex-end;
+}
+
+.subtitles-missing svg {
+  width: 1.2em;
+  height: 1.2em;
+}
+
+@keyframes subtitles-appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .subtitles-line,
+  .subtitles-text {
+    animation: none;
+  }
+}
