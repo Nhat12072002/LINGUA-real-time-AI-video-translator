@@ -37,7 +37,7 @@ fn sine(freq: f32, amplitude: f32, seconds: f32) -> Vec<f32> {
 fn speak(player: &Player, id: u64, freq: f32, amplitude: f32, seconds: f32) {
     let (tx, audio) = channel();
     tx.send(sine(freq, amplitude, seconds)).unwrap();
-    player.play(VoiceLine { id, rate: 24_000, audio, speed: 1.0, gain: 1.0 });
+    player.play(VoiceLine { id, rate: 24_000, audio, speed: 1.0, pitch: 0.0, gain: 1.0 });
 }
 
 /// Level of one frequency in decibels, over blocks of `block` samples.
