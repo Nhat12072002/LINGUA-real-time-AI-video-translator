@@ -1,0 +1,209 @@
+# Architecture
+
+This document describes how LINGUA is built and why. [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md) says which parts are finished.
+
+## The pipeline
+
+```
+ applications that play sound
+        │  WASAPI process loopback, LINGUA excluded
+        ▼
+ capture thread ── 16 kHz mono blocks, bounded queue
+        ▼
+ analysis thread ── level control, meter, voice detector, segmenter
+        ▼
+ HeardQueue ── previews and finished lines, bounded, previews are given up first
+        ▼
+ recognition ── one line at a time ── text clean-up, language, speaker
+        ▼
+ translation ── with dialogue context and glossary, results leave in dialogue order
+        ▼                                        ▼
+ subtitles (events to both windows)      speech synthesis, a few lines ahead
+                                                 ▼
+                                         scheduler ── order, pauses, catch-up, drops
+                                                 ▼
+                                         player ── and the original sound is lowered
+```
+
+Rules that hold everywhere:
+
+- Every queue has a limit. When the computer or a provider is too slow, LINGUA gives up the least useful work first and counts what it dropped.
+- Every line has a `sequence`. Results can arrive in any order, but they are shown, stored and spoken by sequence.
+- Every change of a line raises its `revision`. A receiver ignores an older revision.
+- Long work takes a `CancellationToken`. STOP cancels everything that belongs to the session.
+- A stage that fails marks its line and reports the error. The stages before it keep working.
+
+## Crates
+
+```
+lingua (Tauri shell)
+  └─ lingua-app ─ lingua-engine ─ lingua-audio
+        │              │
+        ├─ lingua-local ┤
+        ├─ lingua-providers
+        ├─ lingua-store
+        └─ lingua-types   used by all of them
+```
+
+| Crate | Responsibility | Knows nothing about |
+| --- | --- | --- |
+| `lingua-types` | Domain model, settings, events, errors. Generates the TypeScript types. | everything else |
+| `lingua-audio` | Capture, analysis, playback, volume of other applications. | providers, storage |
+| `lingua-providers` | The contracts of recognition, translation and speech. Cloud providers and Windows voices. | storage, engine |
+| `lingua-local` | Models that run inside LINGUA: catalogue, downloads, inference. | storage, engine |
+| `lingua-store` | SQLite database, Windows Credential Manager, transcript export. | providers, engine |
+| `lingua-engine` | The live pipeline. Receives its services through traits. | which providers exist |
+| `lingua-app` | Connects all parts and offers one method per user action. Runs without a window. | Tauri |
+| `lingua` | Windows, tray, shortcuts, IPC. A thin layer over `lingua-app`. | everything below `lingua-app` |
+
+A new provider is one file in `lingua-providers` that implements `Provider`, plus one line in the registry. The engine, the database and the interface do not change.
+
+## Contracts
+
+### Services
+
+`lingua-providers/src/contract.rs` defines what the engine expects:
+
+- `SpeechRecognizer`, `Translator`, `SpeechSynthesizer`: the three jobs.
+- `VoiceDetector`, `SpeakerIdentifier`: analysis that always runs on this computer.
+- `Provider`: creates the services for a `ConnectionConfig`, describes itself, and tests a connection.
+
+A `Connection` is one configured account or server. One connection can serve several jobs, so a key is entered once. Two connections always exist: `local` for the models on this computer and `windows` for the Windows voices.
+
+`Capabilities` says what a service really supports. The interface hides a control when the capability is missing. Speed, pitch and volume always work, because LINGUA applies them to the audio itself when the provider cannot.
+
+### Errors
+
+`AppError` is the only error that crosses a crate or the IPC boundary. `code` is stable and drives the interface. `message` is a complete sentence for the user, `hint` says what to do. Neither contains a key, a header or text from a transcript.
+
+### Language codes
+
+LINGUA uses the codes in `lingua-types/src/language.rs`. Each provider maps them to its own codes in its own file. `normalize_language` maps whatever a provider reports back.
+
+### Time
+
+`*_at` is Unix time in milliseconds. `start_ms` and `end_ms` of a line count from the start of the session, on the clock of the captured audio. Missing audio is filled with silence, so this clock never drifts.
+
+## Audio
+
+- **System capture** uses process loopback in exclude mode. It covers every playback device and never contains LINGUA's own voice, so there is no feedback loop.
+- **Device capture** uses endpoint loopback, which contains LINGUA's voice when it plays on the same device. In that case the engine switches to system capture and says so.
+- **Microphone capture** pauses recognition while LINGUA speaks.
+- **Ducking and muting** set the volume of the other applications through their audio sessions. Loopback hears an application after its volume, so the captured signal gets the inverse gain. "Mute" is a very low volume and not a real mute, because a real mute would silence the recogniser as well.
+- The previous volumes are written to a journal before they change. The next start restores them after a crash.
+
+## Models on this computer
+
+Everything runs inside the LINGUA process. There is no server, no Python and no graphics card requirement.
+
+| Job | Model | Runtime |
+| --- | --- | --- |
+| Voice detection | Silero VAD, part of the program | ONNX Runtime |
+| Recognition, 14 languages | Cohere Transcribe 2 Nano | ONNX Runtime |
+| Recognition, 30 languages | Qwen3-ASR 0.6B | sherpa-onnx |
+| Recognition, 25 European languages with word times | Parakeet TDT 0.6B v3 | sherpa-onnx |
+| Recognition, 99 languages | Whisper small | sherpa-onnx |
+| Translation | Hy-MT3 1.8B | ONNX Runtime |
+| Voices, 31 languages | Supertonic 3 | sherpa-onnx |
+| Voice prints | CAM++ | sherpa-onnx |
+
+sherpa-onnx and the `ort` crate share one `onnxruntime.dll`. Files are downloaded from a pinned revision and verified with SHA-256 before they are used.
+
+The translation model keeps the last lines of the dialogue in its cache. Context therefore costs almost no time: only the new line has to be read.
+
+## Storage
+
+- `%APPDATA%\app.lingua.desktop\lingua.db`: SQLite with migrations. Settings, connections without keys, favourite voices, glossary, sessions, lines, speakers.
+- Windows Credential Manager, `LINGUA/connection/<id>`: API keys. They are never written anywhere else and never sent to a window.
+- `%LOCALAPPDATA%\app.lingua.desktop\models`: downloaded models.
+- `%LOCALAPPDATA%\app.lingua.desktop\logs`: technical logs, without keys and without transcript text.
+
+Audio is never written to disk.
+
+## Windows and IPC
+
+There are two windows. `main` is the application. `overlay` shows the subtitles: transparent, always on top, without a taskbar entry, and it never takes the keyboard focus. Position and size are remembered. While the overlay is locked it can let the mouse through to the video.
+
+Each window gets a capability file that lists the commands it may call. The content security policy allows only the bundled files.
+
+### Events
+
+The backend sends `lingua:event` with an `AppEvent`, and `lingua:levels` with `AudioLevels` about 20 times per second. Windows never poll.
+
+### Commands
+
+Arguments use camelCase in TypeScript and snake_case in Rust. Every command returns `Result<T, AppError>`.
+
+| Command | Arguments | Result |
+| --- | --- | --- |
+| `bootstrap` | | `Bootstrap` |
+| `update_settings` | `patch: SettingsPatch` | `Settings` |
+| `reset_settings` | | `Settings` |
+| `setup_status` | | `SetupStatus` |
+| `list_audio_devices` | | `AudioDevice[]` |
+| `list_audio_apps` | | `AudioApp[]` |
+| `start_session` | | `EngineStatus` |
+| `stop_session` | | `EngineStatus` |
+| `save_connection` | `input: ConnectionInput` | `Connection` |
+| `delete_connection` | `id` | |
+| `test_connection` | `input: ConnectionInput` | `ConnectionTest` |
+| `list_service_models` | `connectionId`, `service: ServiceKind` | `ModelOption[]` |
+| `list_local_models` | | `LocalModel[]` |
+| `download_models` | `ids: string[]` | |
+| `cancel_download` | `id` | |
+| `delete_model` | `id` | `LocalModel[]` |
+| `list_voices` | `refresh: boolean` | `Voice[]` |
+| `set_favorite_voice` | `voice: VoiceRef`, `favorite: boolean` | |
+| `preview_voice` | `voice: VoiceRef`, `language`, `text: string \| null` | |
+| `stop_preview` | | |
+| `list_sessions` | `query: SessionQuery` | `SessionPage` |
+| `get_session` | `id` | `SessionDetail` |
+| `rename_session` | `id`, `title` | `Session` |
+| `delete_session` | `id` | |
+| `delete_all_sessions` | | |
+| `update_segment` | `id`, `patch: SegmentPatch` | `TranscriptSegment` |
+| `retranslate_segment` | `id` | `TranscriptSegment` |
+| `speak_segment` | `id`, `regenerate: boolean` | |
+| `update_speaker` | `id`, `patch: SpeakerPatch` | `SpeakerProfile` |
+| `add_speaker` | `sessionId`, `name` | `SpeakerProfile` |
+| `render_export` | `sessionId`, `options: ExportOptions` | `string` |
+| `export_session` | `sessionId`, `options: ExportOptions` | path, or `null` when cancelled |
+| `statistics` | | `UsageStatistics` |
+| `list_glossary` | | `GlossaryEntry[]` |
+| `save_glossary_entry` | `input: GlossaryInput` | `GlossaryEntry` |
+| `delete_glossary_entry` | `id` | |
+| `reset_overlay_position` | | |
+| `open_folder` | `folder: "data" \| "models" \| "logs"` | |
+
+`test_connection` works before a connection is saved. With an `id` and without a key it uses the stored key.
+
+The overlay window may call only `bootstrap`, `set_overlay_locked` (`locked`) and `hide_overlay`.
+
+## Interface
+
+```
+src/
+  app/            start, router, window frame
+  overlay/        the subtitle window, a separate small page
+  pages/          one folder per page
+  components/ui/  building blocks: button, dialog, select, slider
+  components/     parts shared by several pages
+  stores/         Zustand stores, filled by events
+  lib/            IPC client, formatting
+  types/bindings/ generated from Rust, never edited by hand
+```
+
+- The stores mirror the backend. A component never keeps a second copy of backend state.
+- Settings are saved section by section. The interface shows a change at once and takes it back if saving fails.
+- The transcript is virtualised, and the meters draw on a canvas, so a long session does not slow the interface down.
+
+## Decisions
+
+| Decision | Reason |
+| --- | --- |
+| Models run in the LINGUA process | No helper programs to install, start, secure or clean up. |
+| Voice prints decide who speaks, for every recogniser | Speaker labels of cloud services start again with every request. |
+| One HTTP client for all providers | Timeouts, retries, cancellation and error texts behave the same everywhere. |
+| Settings are JSON per section | A new field needs no migration, and an old file still loads. |
+| Speed, pitch and volume are LINGUA's own | They work with every voice, and catching up needs them anyway. |
+| The engine knows only traits | It is tested without a sound card, a network or a model. |

@@ -1,9 +1,11 @@
 //! What the engine expects from a provider. Everything behind these traits can
 //! be exchanged without touching the engine or the interface.
 
+use crate::http::Http;
 use async_trait::async_trait;
 use lingua_types::{
-    AppResult, Capabilities, GlossaryEntry, LanguageGuess, TranslationStyle, Voice, VoiceTuning, Word,
+    AppError, AppResult, Capabilities, Connection, ErrorCode, GlossaryEntry, LanguageGuess, ModelOption,
+    ProviderDescriptor, Secret, ServiceKind, TranslationStyle, Voice, VoiceTuning, Word,
 };
 use std::sync::Arc;
 use tokio::sync::mpsc;
@@ -165,4 +167,124 @@ pub trait SpeechSynthesizer: Send + Sync {
     async fn synthesize(&self, request: &SpeechRequest, cancel: &CancellationToken) -> AppResult<SpeechStream>;
 
     async fn release(&self) {}
+}
+
+/// A configured account or server, ready for use.
+#[derive(Clone)]
+pub struct ConnectionConfig {
+    pub connection: Connection,
+    pub key: Option<Secret>,
+    /// Shared by all connections, see [`crate::http::shared_client`].
+    pub client: reqwest::Client,
+}
+
+impl ConnectionConfig {
+    /// HTTP access with the timeout and the retry policy of the connection.
+    pub fn http(&self) -> Http {
+        let c = &self.connection;
+        Http::new(self.client.clone(), c.name.clone(), c.timeout_ms, c.max_retries)
+    }
+
+    /// The key, or the error that asks the user for one.
+    pub fn require_key(&self) -> AppResult<&Secret> {
+        self.key.as_ref().filter(|k| !k.is_empty()).ok_or_else(|| {
+            AppError::new(ErrorCode::MissingApiKey, format!("{} needs an API key.", self.connection.name))
+                .with_hint("Enter the key in Settings, under the provider.")
+        })
+    }
+
+    /// Address of the server without a slash at the end.
+    pub fn endpoint(&self, default: &str) -> String {
+        let custom = self.connection.endpoint.as_deref().map(str::trim).filter(|e| !e.is_empty());
+        custom.unwrap_or(default).trim_end_matches('/').to_owned()
+    }
+
+    /// The requested model, else the one chosen on the connection, else `default`.
+    pub fn model(&self, service: ServiceKind, requested: Option<&str>, default: &str) -> String {
+        requested.or(self.connection.models.get(service)).filter(|m| !m.is_empty()).unwrap_or(default).to_owned()
+    }
+}
+
+/// One kind of provider. Implementations hold no state: everything that belongs
+/// to an account is in the [`ConnectionConfig`].
+#[async_trait]
+pub trait Provider: Send + Sync {
+    fn descriptor(&self) -> ProviderDescriptor;
+
+    /// Creates the service without any network access. `model` overrides the connection.
+    fn recognizer(&self, _config: &ConnectionConfig, _model: Option<&str>) -> AppResult<Arc<dyn SpeechRecognizer>> {
+        Err(self.not_offered("recognise speech"))
+    }
+
+    fn translator(&self, _config: &ConnectionConfig, _model: Option<&str>) -> AppResult<Arc<dyn Translator>> {
+        Err(self.not_offered("translate"))
+    }
+
+    fn synthesizer(&self, _config: &ConnectionConfig, _model: Option<&str>) -> AppResult<Arc<dyn SpeechSynthesizer>> {
+        Err(self.not_offered("speak"))
+    }
+
+    /// Proves that the connection works, with the cheapest request there is.
+    /// Returns a sentence for the user, for example "Connected. 12 voices available."
+    async fn test(&self, config: &ConnectionConfig, cancel: &CancellationToken) -> AppResult<String>;
+
+    /// Models the account can use for a service. By default the ones from the descriptor.
+    async fn models(
+        &self,
+        _config: &ConnectionConfig,
+        service: ServiceKind,
+        _cancel: &CancellationToken,
+    ) -> AppResult<Vec<ModelOption>> {
+        let services = self.descriptor().services;
+        Ok(services.into_iter().find(|s| s.service == service).map(|s| s.models).unwrap_or_default())
+    }
+
+    #[doc(hidden)]
+    fn not_offered(&self, job: &str) -> AppError {
+        AppError::new(ErrorCode::UnsupportedFeature, format!("{} cannot {job}.", self.descriptor().name))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::http::shared_client;
+    use lingua_types::{ConnectionStatus, ProviderKind, ServiceModels};
+
+    fn config(endpoint: Option<&str>, key: Option<&str>, speech: Option<&str>) -> ConnectionConfig {
+        ConnectionConfig {
+            connection: Connection {
+                id: "c".into(),
+                kind: ProviderKind::OpenAi,
+                name: "My server".into(),
+                endpoint: endpoint.map(Into::into),
+                region: None,
+                timeout_ms: 5_000,
+                max_retries: 0,
+                models: ServiceModels { speech: speech.map(Into::into), ..Default::default() },
+                has_key: key.is_some(),
+                builtin: false,
+                status: ConnectionStatus::Unknown,
+                status_message: None,
+                checked_at: None,
+            },
+            key: key.map(Secret::new),
+            client: shared_client().unwrap(),
+        }
+    }
+
+    #[test]
+    fn a_connection_falls_back_to_defaults() {
+        let plain = config(None, None, None);
+        assert_eq!(plain.endpoint("https://api.example.com/v1/"), "https://api.example.com/v1");
+        assert_eq!(plain.model(ServiceKind::Speech, None, "standard"), "standard");
+        assert_eq!(plain.require_key().unwrap_err().code, ErrorCode::MissingApiKey);
+
+        let custom = config(Some(" http://localhost:8000/ "), Some("k"), Some("mine"));
+        assert_eq!(custom.endpoint("https://api.example.com/v1"), "http://localhost:8000");
+        assert_eq!(custom.model(ServiceKind::Speech, None, "standard"), "mine");
+        assert_eq!(custom.model(ServiceKind::Speech, Some("other"), "standard"), "other");
+        assert_eq!(custom.model(ServiceKind::Translation, None, "standard"), "standard");
+        assert_eq!(custom.require_key().unwrap().expose(), "k");
+    }
 }
