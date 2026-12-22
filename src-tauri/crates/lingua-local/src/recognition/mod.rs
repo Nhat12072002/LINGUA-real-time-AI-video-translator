@@ -1,13 +1,16 @@
 //! Speech recognition with models that run on this computer.
 //!
-//! [`RecognitionModel`] says what each model can do, [`LocalRecognizer`] runs one of them.
+//! [`RecognitionModel`] says what each model can do, [`LocalRecognizer`] runs one
+//! of them, and [`AutomaticRecognizer`] picks the best installed one for every line.
 
+mod automatic;
 pub mod cohere;
 mod engine;
 mod local;
 mod split;
 mod words;
 
+pub use automatic::AutomaticRecognizer;
 pub use local::LocalRecognizer;
 
 use lingua_types::{AppError, AppResult, Capabilities, ErrorCode, LANGUAGES, Language, find_language};
