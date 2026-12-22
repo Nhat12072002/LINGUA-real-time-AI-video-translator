@@ -46,11 +46,23 @@ struct Pace {
 }
 
 impl Model {
+    /// Best first.
+    pub const ALL: [Self; 2] = [Self::Supertonic, Self::Piper];
+
     pub fn id(self) -> &'static str {
         match self {
             Self::Supertonic => "supertonic-3",
             Self::Piper => "piper-vi-vais1000",
         }
+    }
+
+    pub fn speaks(self, language: &str) -> bool {
+        voices::languages(self).iter().any(|l| l.eq_ignore_ascii_case(language))
+    }
+
+    /// The model behind the id of a voice.
+    pub fn of_voice(voice_id: &str) -> Option<Self> {
+        Preset::find(voice_id).map(|p| p.model)
     }
 
     fn name(self) -> &'static str {
@@ -157,7 +169,7 @@ impl SpeechSynthesizer for LocalVoices {
     async fn voices(&self) -> AppResult<Vec<Voice>> {
         let root = self.root.clone();
         blocking(move || {
-            let installed = [Model::Supertonic, Model::Piper].map(|m| (m, m.is_installed(&root)));
+            let installed = Model::ALL.map(|m| (m, m.is_installed(&root)));
             Ok(PRESETS.iter().map(|p| p.voice(installed.contains(&(p.model, true)))).collect())
         })
         .await
