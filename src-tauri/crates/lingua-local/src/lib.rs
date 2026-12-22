@@ -5,3 +5,4 @@ pub mod onnx;
 pub mod recognition {
     pub mod cohere;
 }
+pub mod vad;

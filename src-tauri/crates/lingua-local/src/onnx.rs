@@ -5,6 +5,7 @@
 
 use ort::environment::Environment;
 use ort::session::Session;
+use ort::session::builder::SessionBuilder;
 use std::fmt::Display;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -32,12 +33,20 @@ pub struct Graph {
 
 impl Graph {
     pub fn open(&self, file: &Path) -> Result<Session> {
+        Ok(self.builder()?.commit_from_file(file)?)
+    }
+
+    /// For small models that are part of the program.
+    pub fn open_bytes(&self, model: &[u8]) -> Result<Session> {
+        Ok(self.builder()?.commit_from_memory(model)?)
+    }
+
+    fn builder(&self) -> Result<SessionBuilder> {
         Ok(Session::builder(environment()?)?
             .with_intra_threads(self.threads)?
             .with_inter_threads(1)?
             // Waiting threads must not burn CPU time that the video needs.
-            .with_intra_op_spinning(false)?
-            .commit_from_file(file)?)
+            .with_intra_op_spinning(false)?)
     }
 }
 
@@ -46,9 +55,10 @@ fn environment() -> Result<&'static Environment> {
     ENVIRONMENT
         .get_or_init(|| {
             // Windows has an older onnxruntime.dll of its own, so the full path matters.
+            // The program has it in its own folder. Cargo puts tests up to four folders deeper.
             let library = std::env::current_exe()
                 .ok()
-                .and_then(|exe| exe.ancestors().skip(1).take(2).map(|d| d.join("onnxruntime.dll")).find(|f| f.exists()))
+                .and_then(|exe| exe.ancestors().skip(1).take(5).map(|d| d.join("onnxruntime.dll")).find(|f| f.exists()))
                 .ok_or("onnxruntime.dll is missing next to the program")?;
             ort::init_from(library)
                 .map_err(|e| e.to_string())?
