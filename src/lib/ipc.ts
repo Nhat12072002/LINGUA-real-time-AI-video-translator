@@ -81,7 +81,7 @@ export const ipc = {
   /** `refresh` asks the providers again. Otherwise the last known list is used. */
   listVoices: (refresh = false) => call<Voice[]>("list_voices", { refresh }),
   setFavoriteVoice: (voice: VoiceRef, favorite: boolean) => call("set_favorite_voice", { voice, favorite }),
-  /** Progress arrives as `voice_preview` events. */
+  /** Uses the voice controls from the settings. Progress arrives as `voice_preview` events. */
   previewVoice: (voice: VoiceRef, language: string, text: string | null = null) =>
     call("preview_voice", { voice, language, text }),
   stopPreview: () => call("stop_preview"),
@@ -94,7 +94,10 @@ export const ipc = {
 
   updateSegment: (id: string, patch: SegmentPatch) => call<TranscriptSegment>("update_segment", { id, patch }),
   retranslateSegment: (id: string) => call<TranscriptSegment>("retranslate_segment", { id }),
-  /** Plays the line again. `regenerate` creates new audio even if the last one is still known. */
+  /**
+   * Plays the voice of a line again. `regenerate` creates new audio even if the last one is still known.
+   * Progress arrives as `voice_preview` events with the id of the line, and `stopPreview` ends it.
+   */
   speakSegment: (id: string, regenerate: boolean) => call("speak_segment", { id, regenerate }),
   updateSpeaker: (id: string, patch: SpeakerPatch) => call<SpeakerProfile>("update_speaker", { id, patch }),
   addSpeaker: (sessionId: string, name: string) => call<SpeakerProfile>("add_speaker", { sessionId, name }),
@@ -113,4 +116,6 @@ export const ipc = {
   setOverlayLocked: (locked: boolean) => call("set_overlay_locked", { locked }),
   hideOverlay: () => call("hide_overlay"),
   openFolder: (folder: Folder) => call("open_folder", { folder }),
+  /** Opens a page of a provider or a model in the browser. The backend refuses every other address. */
+  openUrl: (url: string) => call("open_url", { url }),
 };

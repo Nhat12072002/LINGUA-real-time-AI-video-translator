@@ -32,8 +32,8 @@ export interface Backend extends Omit<Bootstrap, "segments"> {
   lineSession: string | null;
   /** By model id. A cancelled download disappears, a finished or failed one stays until the next start. */
   downloads: Readonly<Record<string, DownloadProgress>>;
-  /** The voice sample that is loading or playing. */
-  preview: { voice: VoiceRef; state: Exclude<PreviewState, "stopped"> } | null;
+  /** The voice sample that is loading or playing, or the line whose voice is played again. */
+  preview: { voice: VoiceRef; segmentId: string | null; state: Exclude<PreviewState, "stopped"> } | null;
   setup: SetupState;
 }
 
@@ -129,8 +129,10 @@ export function applyEvent(backend: Backend, event: AppEvent): Partial<Backend> 
       const gone = event.progress.state === "cancelled";
       return { downloads: gone ? others : { ...others, [event.progress.modelId]: event.progress } };
     }
-    case "voice_preview":
-      return { preview: event.state === "stopped" ? null : { voice: event.voice, state: event.state } };
+    case "voice_preview": {
+      const { voice, segmentId, state } = event;
+      return { preview: state === "stopped" ? null : { voice, segmentId, state } };
+    }
     case "settings":
     case "notice":
       return {};

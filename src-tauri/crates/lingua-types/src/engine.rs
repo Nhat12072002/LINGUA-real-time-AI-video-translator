@@ -207,8 +207,10 @@ pub enum AppEvent {
     Download {
         progress: DownloadProgress,
     },
+    /// A voice sample, or the voice of one line that is played again.
     VoicePreview {
         voice: VoiceRef,
+        segment_id: Option<String>,
         state: PreviewState,
     },
     Notice {

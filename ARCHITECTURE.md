@@ -16,7 +16,7 @@ This document describes how LINGUA is built and why. [DEVELOPMENT_PROGRESS.md](D
         ▼
  recognition ── one line at a time ── text clean-up, language, speaker
         ▼
- translation ── with dialogue context and glossary, results leave in dialogue order
+ translation ── with dialogue context and glossary, a few lines at a time
         ▼                                        ▼
  subtitles (events to both windows)      speech synthesis, a few lines ahead
                                                  ▼
@@ -28,10 +28,12 @@ This document describes how LINGUA is built and why. [DEVELOPMENT_PROGRESS.md](D
 Rules that hold everywhere:
 
 - Every queue has a limit. When the computer or a provider is too slow, LINGUA gives up the least useful work first and counts what it dropped.
-- Every line has a `sequence`. Results can arrive in any order, but they are shown, stored and spoken by sequence.
+- Every line has a `sequence`. Results can arrive in any order, but they are shown at their place, stored and spoken by sequence.
 - Every change of a line raises its `revision`. A receiver ignores an older revision.
 - Long work takes a `CancellationToken`. STOP cancels everything that belongs to the session.
 - A stage that fails marks its line and reports the error. The stages before it keep working.
+- A provider that needs the user (wrong key, no credit, missing model) is not asked again for 30 seconds, so a long film does not produce hundreds of errors.
+- The text of a line that is still being spoken is only shown when recognition runs on this computer and has time to spare. A cloud service would charge for every attempt.
 
 ## Crates
 
@@ -174,10 +176,12 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 | `delete_glossary_entry` | `id` | |
 | `reset_overlay_position` | | |
 | `open_folder` | `folder: "data" \| "models" \| "logs"` | |
+| `open_url` | `url` | |
 
-`test_connection` works before a connection is saved. With an `id` and without a key it uses the stored key.
-
-The overlay window may call only `bootstrap`, `set_overlay_locked` (`locked`) and `hide_overlay`.
+- `test_connection` works before a connection is saved. With an `id` and without a key it uses the stored key.
+- `preview_voice` and `speak_segment` play through their own small player. While a session runs, its voice waits until the sample is over.
+- `open_url` accepts only the addresses that LINGUA itself shows: pages of the providers and the models.
+- The overlay window may call only `bootstrap`, `update_settings` (only the section `subtitles`), `set_overlay_locked` (`locked`) and `hide_overlay`.
 
 ## Interface
 

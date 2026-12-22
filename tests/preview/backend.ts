@@ -1,5 +1,5 @@
 /** Answers every command from memory, close enough to the real backend to click through the pages. */
-import type { AppEvent, EngineStatus, Session, Settings, Theme, TranscriptSegment } from "@/types";
+import type { AppEvent, EngineStatus, Session, Settings, Theme, TranscriptSegment, VoiceRef } from "@/types";
 import { exampleStatus } from "@/test/app";
 import { appError, defaultSettings, mockBackend } from "@/test/backend";
 import * as data from "./data";
@@ -156,6 +156,20 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
     return next;
   }
 
+  /** Counts the samples, so that a new one or "stop" ends the one before. */
+  let playing = 0;
+  async function play(voice: VoiceRef, segmentId: string | null) {
+    playing += 1;
+    const own = playing;
+    emit({ type: "voice_preview", voice, segmentId, state: "loading" });
+    await pause(600);
+    if (own !== playing) return;
+    emit({ type: "voice_preview", voice, segmentId, state: "playing" });
+    window.setTimeout(() => {
+      if (own === playing) emit({ type: "voice_preview", voice, segmentId, state: "stopped" });
+    }, 2500);
+  }
+
   const commands: Record<string, (args: Args) => unknown> = {
     bootstrap: () => first,
     setup_status: () => scenario.setup ?? data.setup,
@@ -212,14 +226,12 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
       const { voiceId } = object(args, "voice");
       voices = voices.map((voice) => (voice.voiceId === voiceId ? { ...voice, favorite: args["favorite"] === true } : voice));
     },
-    preview_voice: async (args) => {
-      const voice = { connectionId: text(object(args, "voice"), "connectionId"), voiceId: text(object(args, "voice"), "voiceId") };
-      emit({ type: "voice_preview", voice, state: "loading" });
-      await pause(600);
-      emit({ type: "voice_preview", voice, state: "playing" });
-      setTimeout(() => emit({ type: "voice_preview", voice, state: "stopped" }), 2500);
+    preview_voice: (args) =>
+      play({ connectionId: text(object(args, "voice"), "connectionId"), voiceId: text(object(args, "voice"), "voiceId") }, null),
+    stop_preview: () => {
+      playing += 1;
+      emit({ type: "voice_preview", voice: { connectionId: "", voiceId: "" }, segmentId: null, state: "stopped" });
     },
-    stop_preview: () => emit({ type: "voice_preview", voice: { connectionId: "", voiceId: "" }, state: "stopped" }),
 
     list_sessions: (args) => {
       const query = object(args, "query");
@@ -248,7 +260,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
       await pause(900);
       return changeLine(text(args, "id"), { translatedText: "Câu này vừa được dịch lại.", translationStatus: "done", error: null });
     },
-    speak_segment: () => pause(600),
+    speak_segment: (args) => play({ connectionId: "local", voiceId: "supertonic-f1" }, text(args, "id")),
     update_speaker: (args) => {
       const speaker = Object.assign(find(data.speakers, text(args, "id")), object(args, "patch"));
       emit({ type: "speakers", speakers: [...data.speakers] });
@@ -284,6 +296,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
     set_overlay_locked: () => null,
     hide_overlay: () => null,
     open_folder: () => null,
+    open_url: () => null,
   };
 
   for (const [name, error] of Object.entries(scenario.failing ?? {})) {
