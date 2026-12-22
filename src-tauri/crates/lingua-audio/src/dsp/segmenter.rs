@@ -1,0 +1,360 @@
+use super::{FRAME_LEN, SPEECH_RATE, rms};
+use lingua_types::LatencyMode;
+use std::collections::VecDeque;
+
+/// Timing rules that decide where a line of dialogue ends.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SegmenterConfig {
+    /// Pause that ends a short line.
+    pub pause_ms: u32,
+    /// Pause that ends a line once it is `long_ms` old. The needed pause shrinks
+    /// from `pause_ms` to this value while the line grows.
+    pub short_pause_ms: u32,
+    pub long_ms: u32,
+    /// Longest line. Nonstop speech is cut at its quietest recent moment.
+    pub max_ms: u32,
+    /// Speech shorter than this is treated as noise.
+    pub min_speech_ms: u32,
+    /// Audio kept from before the detector fired, so first consonants survive.
+    pub pre_roll_ms: u32,
+    /// Time between two previews of an unfinished line.
+    pub preview_ms: u32,
+}
+
+impl SegmenterConfig {
+    pub fn for_mode(mode: LatencyMode) -> Self {
+        let common = Self {
+            pause_ms: 450,
+            short_pause_ms: 190,
+            long_ms: 6_000,
+            max_ms: 10_000,
+            min_speech_ms: 160,
+            pre_roll_ms: 260,
+            preview_ms: 900,
+        };
+        match mode {
+            LatencyMode::LowLatency => Self {
+                pause_ms: 280, short_pause_ms: 130, long_ms: 3_500, max_ms: 6_000, preview_ms: 600, ..common
+            },
+            LatencyMode::Balanced => common,
+            LatencyMode::Accuracy => Self {
+                pause_ms: 700, short_pause_ms: 320, long_ms: 11_000, max_ms: 18_000, preview_ms: 1_400, ..common
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SegmentEnd {
+    Pause,
+    /// Cut inside nonstop speech. The next segment continues the sentence.
+    MaxLength,
+    /// The session was stopped.
+    Flush,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum SegmentEvent {
+    /// The unfinished line so far. Replaced by later previews and by `Finished`.
+    Preview { index: u64, start_ms: i64, samples: Vec<f32> },
+    Finished { index: u64, start_ms: i64, end_ms: i64, samples: Vec<f32>, end: SegmentEnd },
+    /// A line that had previews turned out to be noise.
+    Discarded { index: u64 },
+}
+
+struct Open {
+    index: u64,
+    /// Frame number of the first frame in `samples`.
+    first_frame: u64,
+    samples: Vec<f32>,
+    /// Loudness per frame, used to find a good place for a forced cut.
+    loudness: Vec<f32>,
+    speech_frames: u32,
+    silent_frames: u32,
+    frames_since_preview: u32,
+    previewed: bool,
+}
+
+/// Turns 32 ms frames plus a speech flag into lines of dialogue.
+pub struct Segmenter {
+    config: SegmenterConfig,
+    pre_roll: VecDeque<Vec<f32>>,
+    open: Option<Open>,
+    next_index: u64,
+    frame: u64,
+    /// Added to every time, used when capture continues after a gap.
+    offset_ms: i64,
+}
+
+fn frames(ms: u32) -> u32 {
+    (ms * SPEECH_RATE / 1000).div_ceil(FRAME_LEN as u32)
+}
+
+fn frame_ms(frame: u64) -> i64 {
+    (frame * FRAME_LEN as u64 * 1000 / SPEECH_RATE as u64) as i64
+}
+
+impl Segmenter {
+    pub fn new(config: SegmenterConfig) -> Self {
+        Self { config, pre_roll: VecDeque::new(), open: None, next_index: 0, frame: 0, offset_ms: 0 }
+    }
+
+    /// Session time at the end of the audio seen so far.
+    pub fn now_ms(&self) -> i64 {
+        self.offset_ms + frame_ms(self.frame)
+    }
+
+    /// Accounts for time that passed without audio, for example after a device change.
+    /// Any open line is finished first by the caller through [`Segmenter::flush`].
+    pub fn skip_to(&mut self, session_ms: i64) {
+        self.offset_ms += (session_ms - self.now_ms()).max(0);
+        self.pre_roll.clear();
+    }
+
+    pub fn push(&mut self, frame: &[f32], speech: bool, events: &mut Vec<SegmentEvent>) {
+        debug_assert_eq!(frame.len(), FRAME_LEN);
+        self.frame += 1;
+        let Some(open) = &mut self.open else {
+            if speech {
+                self.start(frame);
+            } else {
+                self.pre_roll.push_back(frame.to_vec());
+                while self.pre_roll.len() > frames(self.config.pre_roll_ms) as usize {
+                    self.pre_roll.pop_front();
+                }
+            }
+            return;
+        };
+
+        open.samples.extend_from_slice(frame);
+        // Silence counts as quieter than any speech when a cut is needed.
+        open.loudness.push(if speech { rms(frame) } else { rms(frame) * 0.25 });
+        open.frames_since_preview += 1;
+        if speech {
+            open.speech_frames += 1;
+            open.silent_frames = 0;
+        } else {
+            open.silent_frames += 1;
+        }
+
+        let age = open.loudness.len() as u32;
+        if open.silent_frames >= needed_pause(&self.config, age - open.silent_frames) {
+            self.finish(SegmentEnd::Pause, events);
+        } else if age >= frames(self.config.max_ms) {
+            self.cut(events);
+        } else if open.frames_since_preview >= frames(self.config.preview_ms)
+            && open.silent_frames == 0
+            && open.speech_frames >= frames(self.config.min_speech_ms)
+        {
+            open.frames_since_preview = 0;
+            open.previewed = true;
+            events.push(SegmentEvent::Preview {
+                index: open.index,
+                start_ms: self.offset_ms + frame_ms(open.first_frame),
+                samples: open.samples.clone(),
+            });
+        }
+    }
+
+    /// Finishes the open line, for example when the session stops.
+    pub fn flush(&mut self, events: &mut Vec<SegmentEvent>) {
+        if self.open.is_some() {
+            self.finish(SegmentEnd::Flush, events);
+        }
+    }
+
+    fn start(&mut self, frame: &[f32]) {
+        let mut samples: Vec<f32> = self.pre_roll.iter().flatten().copied().collect();
+        let mut loudness: Vec<f32> = self.pre_roll.iter().map(|f| rms(f) * 0.25).collect();
+        let first_frame = self.frame - 1 - self.pre_roll.len() as u64;
+        self.pre_roll.clear();
+        samples.extend_from_slice(frame);
+        loudness.push(rms(frame));
+        self.open = Some(Open {
+            index: self.next_index,
+            first_frame,
+            samples,
+            loudness,
+            speech_frames: 1,
+            silent_frames: 0,
+            frames_since_preview: 0,
+            previewed: false,
+        });
+        self.next_index += 1;
+    }
+
+    fn finish(&mut self, end: SegmentEnd, events: &mut Vec<SegmentEvent>) {
+        let Some(mut open) = self.open.take() else { return };
+        // Keep a short tail. Recognisers like it, and the rest seeds the next line.
+        let keep = frames(120).min(open.silent_frames);
+        let surplus = (open.silent_frames - keep) as usize * FRAME_LEN;
+        let tail = open.samples.split_off(open.samples.len() - surplus);
+        let max_pre_roll = frames(self.config.pre_roll_ms) as usize;
+        let tail_frames: Vec<_> = tail.chunks_exact(FRAME_LEN).map(<[f32]>::to_vec).collect();
+        self.pre_roll.extend(tail_frames.into_iter().rev().take(max_pre_roll).rev());
+
+        if open.speech_frames < frames(self.config.min_speech_ms) {
+            if open.previewed {
+                events.push(SegmentEvent::Discarded { index: open.index });
+            }
+            return;
+        }
+        let start_ms = self.offset_ms + frame_ms(open.first_frame);
+        let end_ms = start_ms + (open.samples.len() * 1000 / SPEECH_RATE as usize) as i64;
+        events.push(SegmentEvent::Finished { index: open.index, start_ms, end_ms, samples: open.samples, end });
+    }
+
+    /// Splits nonstop speech at the quietest moment of its last third.
+    fn cut(&mut self, events: &mut Vec<SegmentEvent>) {
+        let Some(mut open) = self.open.take() else { return };
+        let n = open.loudness.len();
+        let from = n * 2 / 3;
+        let smooth = |i: usize| {
+            let window = &open.loudness[i.saturating_sub(1)..(i + 2).min(n)];
+            window.iter().sum::<f32>() / window.len() as f32
+        };
+        let at = (from..n).min_by(|a, b| smooth(*a).total_cmp(&smooth(*b))).unwrap_or(n - 1) + 1;
+
+        let rest_samples = open.samples.split_off(at * FRAME_LEN);
+        let rest_loudness = open.loudness.split_off(at);
+        let start_ms = self.offset_ms + frame_ms(open.first_frame);
+        events.push(SegmentEvent::Finished {
+            index: open.index,
+            start_ms,
+            end_ms: start_ms + (open.samples.len() * 1000 / SPEECH_RATE as usize) as i64,
+            samples: open.samples,
+            end: SegmentEnd::MaxLength,
+        });
+        if rest_loudness.is_empty() {
+            return;
+        }
+        let count = rest_loudness.len() as u32;
+        self.open = Some(Open {
+            index: self.next_index,
+            first_frame: open.first_frame + at as u64,
+            samples: rest_samples,
+            loudness: rest_loudness,
+            // The remainder is part of running speech, so it must not be thrown away as noise.
+            speech_frames: count.saturating_sub(open.silent_frames).max(1),
+            silent_frames: open.silent_frames.min(count),
+            frames_since_preview: 0,
+            previewed: false,
+        });
+        self.next_index += 1;
+    }
+}
+
+fn needed_pause(config: &SegmenterConfig, age: u32) -> u32 {
+    let progress = (age as f32 / frames(config.long_ms) as f32).min(1.0);
+    let ms = config.pause_ms as f32 + (config.short_pause_ms as f32 - config.pause_ms as f32) * progress;
+    frames(ms as u32).max(1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each entry is (speech, milliseconds, loudness).
+    fn run(mode: LatencyMode, script: &[(bool, u32, f32)]) -> Vec<SegmentEvent> {
+        let mut s = Segmenter::new(SegmenterConfig::for_mode(mode));
+        let mut events = vec![];
+        for (speech, ms, level) in script {
+            for _ in 0..frames(*ms) {
+                s.push(&[*level; FRAME_LEN], *speech, &mut events);
+            }
+        }
+        s.flush(&mut events);
+        events
+    }
+
+    fn finished(events: &[SegmentEvent]) -> Vec<(i64, i64, SegmentEnd)> {
+        events.iter().filter_map(|e| match e {
+            SegmentEvent::Finished { start_ms, end_ms, end, samples, .. } => {
+                assert_eq!(samples.len() as i64 * 1000 / SPEECH_RATE as i64, end_ms - start_ms);
+                Some((*start_ms, *end_ms, *end))
+            }
+            _ => None,
+        }).collect()
+    }
+
+    #[test]
+    fn silence_produces_nothing() {
+        assert!(run(LatencyMode::Balanced, &[(false, 30_000, 0.0)]).is_empty());
+    }
+
+    #[test]
+    fn a_pause_separates_two_lines_with_correct_times() {
+        let lines = finished(&run(LatencyMode::Balanced, &[
+            (false, 1000, 0.0), (true, 2000, 0.1), (false, 1000, 0.0), (true, 1500, 0.1), (false, 1000, 0.0),
+        ]));
+        assert_eq!(lines.len(), 2);
+        // Starts one pre-roll before the speech, ends shortly after it.
+        assert!((700..=1000).contains(&lines[0].0), "{lines:?}");
+        assert!((3000..=3250).contains(&lines[0].1), "{lines:?}");
+        assert!((3700..=4100).contains(&lines[1].0), "{lines:?}");
+        assert!(lines[1].0 >= lines[0].1, "lines overlap: {lines:?}");
+    }
+
+    #[test]
+    fn a_short_breath_does_not_split_a_short_line() {
+        let lines = finished(&run(LatencyMode::Balanced, &[
+            (true, 1200, 0.1), (false, 200, 0.0), (true, 1200, 0.1), (false, 900, 0.0),
+        ]));
+        assert_eq!(lines.len(), 1);
+    }
+
+    #[test]
+    fn noise_bursts_are_ignored() {
+        assert!(finished(&run(LatencyMode::Balanced, &[(true, 60, 0.3), (false, 900, 0.0)])).is_empty());
+    }
+
+    #[test]
+    fn nonstop_speech_is_cut_at_its_quietest_moment_without_losing_audio() {
+        let events = run(LatencyMode::Balanced, &[(true, 8000, 0.2), (true, 64, 0.01), (true, 12_000, 0.2)]);
+        let lines = finished(&events);
+        assert!(lines.len() >= 2);
+        assert_eq!(lines[0].2, SegmentEnd::MaxLength);
+        assert!((7950..=8150).contains(&lines[0].1), "cut at {}", lines[0].1);
+        for pair in lines.windows(2) {
+            assert_eq!(pair[0].1, pair[1].0, "gap or overlap between cuts");
+        }
+        assert!(lines.iter().all(|l| l.1 - l.0 <= 10_100));
+    }
+
+    #[test]
+    fn previews_grow_and_share_the_index_of_the_final_line() {
+        let events = run(LatencyMode::LowLatency, &[(true, 3000, 0.1), (false, 600, 0.0)]);
+        let mut last = 0;
+        let mut previews = 0;
+        for e in &events {
+            if let SegmentEvent::Preview { index, samples, .. } = e {
+                assert_eq!(*index, 0);
+                assert!(samples.len() > last);
+                (last, previews) = (samples.len(), previews + 1);
+            }
+        }
+        assert!(previews >= 3, "{previews} previews");
+        assert!(matches!(events.last(), Some(SegmentEvent::Finished { index: 0, .. })));
+    }
+
+    #[test]
+    fn faster_modes_finish_earlier() {
+        let wait = |mode| needed_pause(&SegmenterConfig::for_mode(mode), 30);
+        assert!(wait(LatencyMode::LowLatency) < wait(LatencyMode::Balanced));
+        assert!(wait(LatencyMode::Balanced) < wait(LatencyMode::Accuracy));
+    }
+
+    #[test]
+    fn a_gap_in_capture_moves_the_clock() {
+        let mut s = Segmenter::new(SegmenterConfig::for_mode(LatencyMode::Balanced));
+        let mut events = vec![];
+        (0..frames(1000)).for_each(|_| s.push(&[0.0; FRAME_LEN], false, &mut events));
+        s.skip_to(60_000);
+        assert_eq!(s.now_ms(), 60_000);
+        s.skip_to(10); // time never runs backwards
+        assert_eq!(s.now_ms(), 60_000);
+        (0..frames(1000)).for_each(|_| s.push(&[0.1; FRAME_LEN], true, &mut events));
+        s.flush(&mut events);
+        assert!(finished(&events)[0].0 >= 60_000);
+    }
+}
