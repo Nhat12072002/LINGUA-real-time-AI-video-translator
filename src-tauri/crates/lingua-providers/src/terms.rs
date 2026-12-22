@@ -1,12 +1,18 @@
-//! Applies the glossary to services that do not know it. Every term travels inside a tag that the
-//! service must not translate, and the wanted translation replaces the tag in the answer.
+//! Finds glossary terms in a text, and applies the glossary to services that do not know it. There
+//! every term travels inside a tag that the service must not translate, and the wanted translation
+//! replaces the tag in the answer.
 
-use lingua_types::{GlossaryEntry, GlossaryKind};
+use lingua_types::{GlossaryEntry, GlossaryKind, is_dense_script};
 use std::ops::Range;
+
+/// True when the term of the entry stands somewhere in the text as a word of its own.
+pub fn occurs(text: &str, entry: &GlossaryEntry) -> bool {
+    !occurrences(text, entry).is_empty()
+}
 
 /// The element whose content a service leaves alone.
 #[derive(Debug, Clone, Copy)]
-pub struct Tag {
+pub(crate) struct Tag {
     pub name: &'static str,
     /// Extra attributes with a space in front, or nothing.
     pub attributes: &'static str,
@@ -14,7 +20,7 @@ pub struct Tag {
 
 /// A line with its glossary terms wrapped in tags.
 #[derive(Debug)]
-pub struct Marked {
+pub(crate) struct Marked {
     /// Well-formed markup. Everything outside the tags is escaped.
     pub text: String,
     tag: Tag,
@@ -32,7 +38,7 @@ struct Term {
 
 /// Wraps every term that occurs in `text`. Earlier entries win where terms overlap, and the
 /// engine sorts the longest term first. `None` when there is nothing to wrap.
-pub fn mark(text: &str, glossary: &[GlossaryEntry], tag: Tag) -> Option<Marked> {
+pub(crate) fn mark(text: &str, glossary: &[GlossaryEntry], tag: Tag) -> Option<Marked> {
     let mut found: Vec<(Range<usize>, &GlossaryEntry)> = vec![];
     for entry in glossary {
         for range in occurrences(text, entry) {
@@ -231,11 +237,6 @@ fn is_word_part(c: char) -> bool {
         || (matches!(c, '\u{0900}'..='\u{0DFF}') && !matches!(c, '।' | '॥'))
 }
 
-/// Characters that are written without spaces between words.
-fn is_dense_script(c: char) -> bool {
-    is_ideographic(c) || matches!(c, '\u{0E00}'..='\u{0EFF}' | '\u{1000}'..='\u{109F}' | '\u{1780}'..='\u{17FF}')
-}
-
 /// Han, Kana and their punctuation.
 fn is_ideographic(c: char) -> bool {
     matches!(c, '\u{3001}'..='\u{30FF}' | '\u{3400}'..='\u{9FFF}' | '\u{F900}'..='\u{FAFF}'
@@ -243,7 +244,7 @@ fn is_ideographic(c: char) -> bool {
 }
 
 /// Makes text safe inside XML, HTML and SSML.
-pub fn escape(text: &str) -> String {
+pub(crate) fn escape(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
         match c {

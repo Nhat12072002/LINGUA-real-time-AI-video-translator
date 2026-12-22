@@ -3,8 +3,7 @@
 //! The language is guessed per line. A short "Oh!" may be read as any language,
 //! and one wrong guess ruins both the text and its translation.
 
-use crate::text::is_dense_script;
-use lingua_types::LanguageGuess;
+use lingua_types::{LanguageGuess, is_dense_script};
 use whatlang::{Detector, Lang};
 
 /// Lines shorter than this say too little about their language.

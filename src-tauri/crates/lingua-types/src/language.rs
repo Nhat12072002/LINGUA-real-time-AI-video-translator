@@ -102,8 +102,9 @@ pub fn normalize_language(raw: &str) -> Option<&'static str> {
     let lower = cleaned.to_lowercase();
     match lower.as_str() {
         "zh" | "cmn" | "chinese" | "mandarin" | "zh-cn" | "zh-sg" | "zh-hans-cn" => return Some("zh-Hans"),
-        "zh-tw" | "zh-hk" | "zh-mo" | "zh-hant-tw" => return Some("zh-Hant"),
-        "nb" | "nn" | "nb-no" => return Some("no"),
+        "zh-tw" | "zh-hk" | "zh-mo" | "zh-hant-tw" | "cmn-tw" | "cmn-hant" => return Some("zh-Hant"),
+        "nb" | "nn" | "nb-no" | "nynorsk" => return Some("no"),
+        "myanmar" => return Some("my"),
         "fil" | "tagalog" => return Some("tl"),
         "iw" => return Some("he"),
         "in" => return Some("id"),
@@ -116,6 +117,19 @@ pub fn normalize_language(raw: &str) -> Option<&'static str> {
     }
     let base = lower.split('-').next().unwrap_or(&lower);
     (base != lower).then(|| normalize_language(base)).flatten()
+}
+
+/// Letters of a script that has no spaces between words.
+pub fn is_dense_script(c: char) -> bool {
+    matches!(c,
+        '\u{0E00}'..='\u{0EFF}'      // Thai, Lao
+        | '\u{1000}'..='\u{109F}'    // Burmese
+        | '\u{1780}'..='\u{17FF}'    // Khmer
+        | '\u{3040}'..='\u{30FF}'    // Kana
+        | '\u{3400}'..='\u{9FFF}'    // Han
+        | '\u{F900}'..='\u{FAFF}'
+        | '\u{FF66}'..='\u{FF9D}'
+        | '\u{20000}'..='\u{3FFFF}')
 }
 
 /// True when translating between the two would only repeat the text.
@@ -149,11 +163,20 @@ mod tests {
             ("Vietnamese", "vi"),
             ("nb", "no"),
             ("fil", "tl"),
+            ("cmn-TW", "zh-Hant"),
+            ("cmn-CN", "zh-Hans"),
+            ("Myanmar", "my"),
         ] {
             assert_eq!(normalize_language(raw), Some(want), "{raw}");
         }
         assert_eq!(normalize_language(""), None);
         assert_eq!(normalize_language("xx-unknown"), None);
+    }
+
+    #[test]
+    fn scripts_without_spaces_are_known() {
+        assert!("漢かカ한ไກမក𠮷".chars().filter(|c| is_dense_script(*c)).count() == 8, "all but Korean");
+        assert!(!"aé나।، 。".chars().any(is_dense_script));
     }
 
     #[test]

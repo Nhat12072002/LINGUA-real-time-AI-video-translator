@@ -8,7 +8,7 @@
 use super::text_model::{Shape, TextModel};
 use crate::onnx::{Graph, Result};
 use lingua_providers::{ContextLine, TranslationRequest};
-use lingua_types::{GlossaryEntry, GlossaryKind, find_language};
+use lingua_types::{GlossaryEntry, find_language};
 use std::collections::VecDeque;
 use std::path::Path;
 use tokenizers::{DecodeOptions, EncodeOptions, Tokenizer};
@@ -236,13 +236,8 @@ fn with_terms(glossary: &[GlossaryEntry], instruction: &str, line: &str) -> Opti
     if glossary.is_empty() {
         return None;
     }
-    let terms: String = glossary
-        .iter()
-        .map(|e| {
-            let target = if e.kind == GlossaryKind::KeepOriginal { &e.source_term } else { &e.target_term };
-            format!("{} translates to {target}\n", e.source_term)
-        })
-        .collect();
+    let terms: String =
+        glossary.iter().map(|e| format!("{} translates to {}\n", e.source_term, e.target_term)).collect();
     Some(format!("Reference the following translations:\n{terms}\n{instruction}{line}"))
 }
 
@@ -253,6 +248,7 @@ fn one_line(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lingua_types::GlossaryKind;
 
     #[test]
     fn the_cache_follows_the_dialogue() {
@@ -289,7 +285,7 @@ mod tests {
         };
         let terms = [
             entry("Winterfell", "Lâu đài Mùa Đông", GlossaryKind::Term),
-            entry("Python", "", GlossaryKind::KeepOriginal),
+            entry("Python", "Python", GlossaryKind::KeepOriginal),
         ];
         let message = with_terms(&terms, &instruction("vi"), "Go to Winterfell.").unwrap();
         assert!(message.starts_with(
