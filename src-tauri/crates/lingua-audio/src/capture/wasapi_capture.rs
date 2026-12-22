@@ -1,0 +1,291 @@
+use super::{AudioCapture, CaptureControl, CaptureEvent, CaptureOutput, CaptureStream};
+use crate::com::{ComGuard, wasapi_error};
+use crate::devices;
+use crate::dsp::resample::Resampler;
+use crate::dsp::{SPEECH_RATE, downmix};
+use crate::process::ProcessTable;
+use lingua_types::{AppError, AppResult, AudioDevice, CaptureInfo, CaptureSource, ErrorCode};
+use std::collections::VecDeque;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use wasapi::{AudioCaptureClient, AudioClient, DeviceEnumerator, Direction, Handle, SampleType, StreamMode, WaveFormat};
+
+/// Capture format. Windows converts whatever the device runs at.
+const RATE: usize = 48_000;
+const CHANNELS: usize = 2;
+const BUFFER_HNS: i64 = 400_000; // 40 ms
+
+/// How long a missing device may take to come back before LINGUA gives up on it.
+const DEVICE_PATIENCE: Duration = Duration::from_secs(15);
+
+/// Captures through WASAPI.
+///
+/// - All applications: process loopback that excludes LINGUA. Covers every
+///   playback device and never hears the translated voice.
+/// - One application: process loopback of its process tree.
+/// - One device: endpoint loopback. Contains LINGUA's own voice if it plays there.
+/// - Microphone: only when the user selects it.
+pub struct WasapiCapture;
+
+impl AudioCapture for WasapiCapture {
+    fn list_devices(&self) -> AppResult<Vec<AudioDevice>> {
+        devices::list()
+    }
+
+    fn start(&self, source: &CaptureSource) -> AppResult<CaptureStream> {
+        let source = source.clone();
+        CaptureStream::spawn(move |mut out, control, ready| {
+            let _com = ComGuard::new();
+            let _priority = crate::process::audio_thread_priority();
+            match Open::new(&source) {
+                Ok(open) => {
+                    ready.send(Ok(open.info.clone()));
+                    run(source, open, &mut out, &control);
+                }
+                Err(error) => ready.send(Err(error)),
+            }
+        })
+    }
+}
+
+fn run(mut source: CaptureSource, mut open: Open, out: &mut CaptureOutput, control: &Arc<CaptureControl>) {
+    while let Err(error) = open.pump(out, control) {
+        drop(open);
+        out.event(CaptureEvent::Interrupted(error));
+        match reopen(&mut source, out, control) {
+            Ok(Some(next)) => {
+                out.event(CaptureEvent::Recovered(next.info.clone()));
+                open = next;
+            }
+            Ok(None) => return,
+            Err(error) => return out.event(CaptureEvent::Ended(Some(error))),
+        }
+    }
+}
+
+/// Waits for the source to come back. `None` means that capture was stopped meanwhile.
+fn reopen(
+    source: &mut CaptureSource,
+    out: &mut CaptureOutput,
+    control: &CaptureControl,
+) -> AppResult<Option<Open>> {
+    let lost_at = Instant::now();
+    let mut wait = Duration::from_millis(200);
+    loop {
+        let until = Instant::now() + wait;
+        while Instant::now() < until {
+            if control.is_stopped() {
+                return Ok(None);
+            }
+            out.fill_gap();
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        let error = match Open::new(source) {
+            Ok(open) => return Ok(Some(open)),
+            Err(error) => error,
+        };
+        wait = (wait * 2).min(Duration::from_secs(1));
+        if lost_at.elapsed() > DEVICE_PATIENCE {
+            match source {
+                // The device is gone, but the video now plays somewhere else.
+                CaptureSource::Device { .. } => {
+                    *source = CaptureSource::System;
+                    let mut open = Open::new(source)?;
+                    open.info.warning =
+                        Some("The selected device is gone. LINGUA now listens to all applications.".into());
+                    return Ok(Some(open));
+                }
+                CaptureSource::Microphone { .. } => return Err(error),
+                // An application may be started again at any time.
+                CaptureSource::System | CaptureSource::Application { .. } => {}
+            }
+        }
+    }
+}
+
+struct Open {
+    info: CaptureInfo,
+    client: AudioClient,
+    capture: AudioCaptureClient,
+    ready: Handle,
+    /// Process to watch, for application capture.
+    target: Option<u32>,
+}
+
+impl Open {
+    fn new(source: &CaptureSource) -> AppResult<Self> {
+        let own = std::process::id();
+        let info = |label: String, excludes_own_voice| CaptureInfo {
+            source: source.clone(),
+            label,
+            excludes_own_voice,
+            warning: None,
+        };
+        match source {
+            CaptureSource::System => {
+                let started = AudioClient::new_application_loopback_client(own, false)
+                    .map_err(|e| wasapi_error(e, "opening the capture of all applications"))
+                    .and_then(|client| Self::start(client, info("All applications".into(), true), None));
+                started.or_else(|_| {
+                    // Windows before version 2004 has no process loopback.
+                    let client = AudioClient::new_default_device_client(Direction::Render)
+                        .map_err(|e| wasapi_error(e, "opening the default playback device"))?;
+                    let mut info = info("Default playback device".into(), false);
+                    info.warning = Some(
+                        "This Windows version cannot exclude LINGUA's own voice from the capture. \
+                         Send the translated voice to another device to avoid an echo."
+                            .into(),
+                    );
+                    Self::start(client, info, None)
+                })
+            }
+            CaptureSource::Application { process_id, executable, name } => {
+                let table = ProcessTable::snapshot();
+                let target = table.find_application(*process_id, executable).ok_or_else(|| {
+                    AppError::new(ErrorCode::ApplicationNotFound, format!("{name} is not running."))
+                        .with_hint("Start it again, or let LINGUA listen to all applications.")
+                })?;
+                let client = AudioClient::new_application_loopback_client(target, true)
+                    .map_err(|e| wasapi_error(e, "opening the capture of one application"))?;
+                Self::start(client, info(name.clone(), true), Some(target))
+            }
+            CaptureSource::Device { device_id } => {
+                let device = devices::find(device_id, Direction::Render)?;
+                let name = device.get_friendlyname().unwrap_or_else(|_| "Playback device".into());
+                let client =
+                    device.get_iaudioclient().map_err(|e| wasapi_error(e, "opening the playback device"))?;
+                Self::start(client, info(name, false), None)
+            }
+            CaptureSource::Microphone { device_id } => {
+                let device = match device_id {
+                    Some(id) => devices::find(id, Direction::Capture)?,
+                    None => DeviceEnumerator::new()
+                        .and_then(|e| e.get_default_device(Direction::Capture))
+                        .map_err(|e| wasapi_error(e, "looking for a microphone"))?,
+                };
+                let name = device.get_friendlyname().unwrap_or_else(|_| "Microphone".into());
+                let client = device.get_iaudioclient().map_err(|e| wasapi_error(e, "opening the microphone"))?;
+                let mut info = info(name, false);
+                info.warning = Some("A microphone also hears the translated voice from the speakers. Use headphones.".into());
+                Self::start(client, info, None)
+            }
+        }
+    }
+
+    fn start(mut client: AudioClient, info: CaptureInfo, target: Option<u32>) -> AppResult<Self> {
+        let fail = |e| wasapi_error(e, "starting the capture");
+        let format = WaveFormat::new(32, 32, SampleType::Float, RATE, CHANNELS, None);
+        let mode = StreamMode::EventsShared { autoconvert: true, buffer_duration_hns: BUFFER_HNS };
+        client.initialize_client(&format, Direction::Capture, mode, None).map_err(fail)?;
+        let ready = client.set_get_eventhandle().map_err(fail)?;
+        let capture = client.get_audiocaptureclient().map_err(fail)?;
+        client.start_stream().map_err(fail)?;
+        Ok(Self { info, client, capture, ready, target })
+    }
+
+    /// Delivers audio until capture is stopped (`Ok`) or the source is lost (`Err`).
+    fn pump(&mut self, out: &mut CaptureOutput, control: &CaptureControl) -> AppResult<()> {
+        let mut resampler = Resampler::new(RATE as u32, SPEECH_RATE);
+        let mut makeup = Makeup::new(control.makeup_gain());
+        let mut bytes: VecDeque<u8> = VecDeque::new();
+        let (mut frames, mut mono) = (vec![], vec![]);
+        let mut checked = Instant::now();
+        while !control.is_stopped() {
+            // A timeout only means that nothing is playing.
+            let _ = self.ready.wait_for_event(60);
+            let lost = |e| wasapi_error(e, "reading captured audio");
+            while self.capture.get_next_packet_size().map_err(lost)?.unwrap_or(0) > 0 {
+                self.capture.read_from_device_to_deque(&mut bytes).map_err(lost)?;
+                frames.clear();
+                frames.extend(
+                    bytes.make_contiguous().as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)),
+                );
+                bytes.clear();
+                mono.clear();
+                downmix(&frames, CHANNELS, &mut mono);
+                makeup.apply(&mut mono, control.makeup_gain());
+                let mut block = Vec::with_capacity(mono.len() / 3 + 1);
+                resampler.process(&mono, &mut block);
+                out.audio(block);
+            }
+            out.fill_gap();
+            if let Some(target) = self.target
+                && checked.elapsed() > Duration::from_secs(1)
+            {
+                checked = Instant::now();
+                if !crate::process::is_running(target) {
+                    return Err(AppError::new(
+                        ErrorCode::ApplicationNotFound,
+                        format!("{} was closed.", self.info.label),
+                    )
+                    .with_hint("LINGUA continues as soon as it runs again."));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        let _ = self.client.stop_stream();
+    }
+}
+
+/// Applies the makeup gain in step with the volume change it compensates.
+///
+/// A new application volume reaches the capture a few packets after it was set.
+/// Using the gain too early would send a burst of loud audio to the recogniser.
+struct Makeup {
+    current: f32,
+    pending: VecDeque<f32>,
+}
+
+const MAKEUP_DELAY_PACKETS: usize = 2;
+
+impl Makeup {
+    fn new(gain: f32) -> Self {
+        Self { current: gain, pending: VecDeque::new() }
+    }
+
+    fn apply(&mut self, samples: &mut [f32], wanted: f32) {
+        self.pending.push_back(wanted);
+        let target = if self.pending.len() > MAKEUP_DELAY_PACKETS {
+            self.pending.pop_front().unwrap_or(wanted)
+        } else {
+            self.current
+        };
+        if target == 1.0 && self.current == 1.0 {
+            return;
+        }
+        let step = (target - self.current) / samples.len().max(1) as f32;
+        for s in samples {
+            self.current += step;
+            // Sound that was not turned down must not explode.
+            *s = (*s * self.current).clamp(-1.0, 1.0);
+        }
+        self.current = target;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn makeup_gain_waits_glides_and_never_overshoots() {
+        let mut m = Makeup::new(1.0);
+        let mut packet = |gain| {
+            let mut s = [0.1f32; 480];
+            m.apply(&mut s, gain);
+            s
+        };
+        assert_eq!(packet(5.0), [0.1; 480]);
+        assert_eq!(packet(5.0), [0.1; 480]);
+        let glide = packet(5.0);
+        assert!(glide[0] < 0.11 && (glide[479] - 0.5).abs() < 1e-3);
+        assert!(packet(5.0).iter().all(|s| (s - 0.5).abs() < 1e-6));
+        (0..4).for_each(|_| { packet(500.0); });
+        assert!(packet(500.0).iter().all(|s| *s == 1.0));
+    }
+}
