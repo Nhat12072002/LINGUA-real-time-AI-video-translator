@@ -175,6 +175,14 @@ impl Store {
         self.read(|db| load_speaker(db, id))
     }
 
+    /// Fine when there is no such speaker.
+    pub fn delete_speaker(&self, id: &str) -> AppResult<()> {
+        self.write(|tx| {
+            tx.prepare_cached("DELETE FROM speakers WHERE id = ?1")?.execute([id])?;
+            Ok(())
+        })
+    }
+
     /// Gives all lines and the speaking time of `gone` to `kept` and deletes `gone`.
     /// The moved lines get a new revision, like after every change.
     pub fn merge_speakers(&self, gone: &str, kept: &str) -> AppResult<()> {
