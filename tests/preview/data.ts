@@ -399,6 +399,19 @@ export const sessions: Session[] = TITLES.map(([title, sourceLanguage, targetLan
   };
 });
 
+/** Several years of films and calls. */
+export const manySessions: Session[] = Array.from({ length: 3000 }, (_, index) => {
+  const session = sessions[index % sessions.length]!;
+  const startedAt = NOW - index * 9 * HOUR - 40 * MINUTE;
+  return {
+    ...session,
+    id: `many-${index + 1}`,
+    title: `${session.title} (${index + 1})`,
+    startedAt,
+    endedAt: startedAt + session.durationMs,
+  };
+});
+
 export const statistics: UsageStatistics = {
   sessions: 23,
   listeningMs: 14 * HOUR + 22 * MINUTE,
