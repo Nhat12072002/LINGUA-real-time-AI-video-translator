@@ -19,6 +19,9 @@ pub struct SegmenterConfig {
     pub pre_roll_ms: u32,
     /// Time between two previews of an unfinished line.
     pub preview_ms: u32,
+    /// Silence after which the line may be complete. Its preview comes at once then, so
+    /// that the text is ready when the pause has become long enough.
+    pub settle_ms: u32,
 }
 
 impl SegmenterConfig {
@@ -31,6 +34,7 @@ impl SegmenterConfig {
             min_speech_ms: 160,
             pre_roll_ms: 260,
             preview_ms: 900,
+            settle_ms: 96,
         };
         match mode {
             LatencyMode::LowLatency => {
@@ -43,6 +47,7 @@ impl SegmenterConfig {
                 long_ms: 11_000,
                 max_ms: 18_000,
                 preview_ms: 1_400,
+                settle_ms: 192,
                 ..common
             },
         }
@@ -64,19 +69,22 @@ pub enum SegmentEvent {
     Preview {
         index: u64,
         start_ms: i64,
+        speech_end_ms: i64,
         samples: Vec<f32>,
+        /// A pause has begun. If it lasts, `Finished` brings the same words.
+        settled: bool,
     },
     Finished {
         index: u64,
         start_ms: i64,
+        /// End of the last word. Equal to that of a preview with the same words.
+        speech_end_ms: i64,
         end_ms: i64,
         samples: Vec<f32>,
         end: SegmentEnd,
     },
     /// A line that had previews, or that continued a cut line, turned out to be noise.
-    Discarded {
-        index: u64,
-    },
+    Discarded { index: u64 },
 }
 
 struct Open {
@@ -86,6 +94,8 @@ struct Open {
     samples: Vec<f32>,
     /// Loudness per frame, used to find a good place for a forced cut.
     loudness: Vec<f32>,
+    /// Whether somebody spoke, per frame.
+    speech: Vec<bool>,
     speech_frames: u32,
     silent_frames: u32,
     frames_since_preview: u32,
@@ -110,6 +120,13 @@ fn frames(ms: u32) -> u32 {
 
 fn frame_ms(frame: u64) -> i64 {
     (frame * FRAME_LEN as u64 * 1000 / SPEECH_RATE as u64) as i64
+}
+
+impl Open {
+    /// Number of the frame after the last word in the first `count` frames.
+    fn speech_end(&self, count: usize) -> u64 {
+        self.first_frame + self.speech[..count].iter().rposition(|speech| *speech).map_or(0, |last| last as u64 + 1)
+    }
 }
 
 impl Segmenter {
@@ -157,6 +174,7 @@ impl Segmenter {
         open.samples.extend_from_slice(frame);
         // Silence counts as quieter than any speech when a cut is needed.
         open.loudness.push(if speech { rms(frame) } else { rms(frame) * 0.25 });
+        open.speech.push(speech);
         open.frames_since_preview += 1;
         if speech {
             open.speech_frames += 1;
@@ -166,20 +184,21 @@ impl Segmenter {
         }
 
         let age = open.loudness.len() as u32;
+        let settled = open.silent_frames == frames(self.config.settle_ms);
+        let due = open.silent_frames == 0 && open.frames_since_preview >= frames(self.config.preview_ms);
         if open.silent_frames >= needed_pause(&self.config, age - open.silent_frames) {
             self.finish(SegmentEnd::Pause, events);
         } else if age >= frames(self.config.max_ms) {
             self.cut(events);
-        } else if open.frames_since_preview >= frames(self.config.preview_ms)
-            && open.silent_frames == 0
-            && open.speech_frames >= frames(self.config.min_speech_ms)
-        {
+        } else if (settled || due) && open.speech_frames >= frames(self.config.min_speech_ms) {
             open.frames_since_preview = 0;
             open.announced = true;
             events.push(SegmentEvent::Preview {
                 index: open.index,
                 start_ms: self.offset_ms + frame_ms(open.first_frame),
+                speech_end_ms: self.offset_ms + frame_ms(open.speech_end(open.speech.len())),
                 samples: open.samples.clone(),
+                settled,
             });
         }
     }
@@ -195,14 +214,17 @@ impl Segmenter {
         let mut samples: Vec<f32> = self.pre_roll.iter().flatten().copied().collect();
         let mut loudness: Vec<f32> = self.pre_roll.iter().map(|f| rms(f) * 0.25).collect();
         let first_frame = self.frame - 1 - self.pre_roll.len() as u64;
+        let mut speech = vec![false; self.pre_roll.len()];
         self.pre_roll.clear();
         samples.extend_from_slice(frame);
         loudness.push(rms(frame));
+        speech.push(true);
         self.open = Some(Open {
             index: self.next_index,
             first_frame,
             samples,
             loudness,
+            speech,
             speech_frames: 1,
             silent_frames: 0,
             frames_since_preview: 0,
@@ -213,6 +235,7 @@ impl Segmenter {
 
     fn finish(&mut self, end: SegmentEnd, events: &mut Vec<SegmentEvent>) {
         let Some(mut open) = self.open.take() else { return };
+        let speech_end_ms = self.offset_ms + frame_ms(open.speech_end(open.speech.len()));
         // Keep a short tail. Recognisers like it, and the rest seeds the next line.
         let keep = frames(120).min(open.silent_frames);
         let surplus = (open.silent_frames - keep) as usize * FRAME_LEN;
@@ -229,7 +252,14 @@ impl Segmenter {
         }
         let start_ms = self.offset_ms + frame_ms(open.first_frame);
         let end_ms = start_ms + (open.samples.len() * 1000 / SPEECH_RATE as usize) as i64;
-        events.push(SegmentEvent::Finished { index: open.index, start_ms, end_ms, samples: open.samples, end });
+        events.push(SegmentEvent::Finished {
+            index: open.index,
+            start_ms,
+            speech_end_ms,
+            end_ms,
+            samples: open.samples,
+            end,
+        });
     }
 
     /// Splits nonstop speech at the quietest moment of its last third. At least
@@ -244,12 +274,15 @@ impl Segmenter {
         };
         let at = (from..n - 1).min_by(|a, b| smooth(*a).total_cmp(&smooth(*b))).unwrap_or(from) + 1;
 
+        let speech_end_ms = self.offset_ms + frame_ms(open.speech_end(at));
         let rest_samples = open.samples.split_off(at * FRAME_LEN);
         let rest_loudness = open.loudness.split_off(at);
+        let rest_speech = open.speech.split_off(at);
         let start_ms = self.offset_ms + frame_ms(open.first_frame);
         events.push(SegmentEvent::Finished {
             index: open.index,
             start_ms,
+            speech_end_ms,
             end_ms: start_ms + (open.samples.len() * 1000 / SPEECH_RATE as usize) as i64,
             samples: open.samples,
             end: SegmentEnd::MaxLength,
@@ -260,6 +293,7 @@ impl Segmenter {
             first_frame: open.first_frame + at as u64,
             samples: rest_samples,
             loudness: rest_loudness,
+            speech: rest_speech,
             // The remainder is part of running speech, so it must not be thrown away as noise.
             speech_frames: count.saturating_sub(open.silent_frames).max(1),
             silent_frames: open.silent_frames.min(count),
@@ -374,6 +408,44 @@ mod tests {
         }
         assert!(previews >= 3, "{previews} previews");
         assert!(matches!(events.last(), Some(SegmentEvent::Finished { index: 0, .. })));
+    }
+
+    /// Number of the line, moment of the last word, and whether the line may be complete.
+    fn ends_of_speech(events: &[SegmentEvent]) -> Vec<(u64, i64, bool)> {
+        let ends = events.iter().filter_map(|e| match e {
+            SegmentEvent::Preview { index, speech_end_ms, settled, .. } => Some((*index, *speech_end_ms, *settled)),
+            SegmentEvent::Finished { index, speech_end_ms, .. } => Some((*index, *speech_end_ms, true)),
+            SegmentEvent::Discarded { .. } => None,
+        });
+        ends.collect()
+    }
+
+    #[test]
+    fn a_pause_is_announced_before_it_ends_the_line() {
+        let events = run(LatencyMode::Balanced, &[(true, 640, 0.1), (false, 1000, 0.0)]);
+        assert_eq!(ends_of_speech(&events), [(0, 640, true), (0, 640, true)]);
+        let [SegmentEvent::Preview { samples, .. }, SegmentEvent::Finished { samples: all, .. }] = &events[..] else {
+            panic!("{events:?}")
+        };
+        assert!(samples.len() <= all.len() && all.len() - samples.len() <= FRAME_LEN * 2);
+    }
+
+    #[test]
+    fn more_words_after_a_pause_move_the_end_of_speech() {
+        let script = [(true, 640, 0.1), (false, 128, 0.0), (true, 320, 0.1), (false, 1000, 0.0)];
+        let events = run(LatencyMode::Balanced, &script);
+        assert_eq!(ends_of_speech(&events), [(0, 640, true), (0, 1088, true), (0, 1088, true)]);
+    }
+
+    #[test]
+    fn a_line_that_is_cut_in_a_pause_ends_with_the_same_word() {
+        let config = SegmenterConfig::for_mode(LatencyMode::Balanced);
+        // The longest line is reached in the short pause, before that pause ends the line.
+        let speech = (frames(config.max_ms) - frames(config.settle_ms) - 1) * 32;
+        let events = run(LatencyMode::Balanced, &[(true, speech, 0.1), (false, 128, 0.0), (true, 1000, 0.1)]);
+        let ends = ends_of_speech(&events);
+        let cut = ends.iter().rposition(|e| e.0 == 0).unwrap();
+        assert_eq!(ends[cut - 1..=cut], [(0, speech as i64, true), (0, speech as i64, true)], "{ends:?}");
     }
 
     #[test]
