@@ -1,5 +1,5 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { type KeyboardEvent, type Ref, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, memo, type Ref, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { StatusDot } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
@@ -25,7 +25,7 @@ export interface SessionListProps {
   total: number;
   selected: string | null;
   onOpen: (id: string) => void;
-  /** The arrow keys open the sessions they reach. Otherwise Enter does. */
+  /** The arrow keys open the session they reach, a key that is held down the last one. Otherwise Enter does. */
   opensOnMove?: boolean;
   /** The end of the loaded sessions is near. */
   onEnd: () => void;
@@ -57,7 +57,9 @@ export function SessionList({ sessions, total, selected, onOpen, opensOnMove, on
   }, [sessions, hasMore]);
 
   const known = (id: string | null) => (id !== null && places.has(id) ? id : null);
-  const active = (opensOnMove ? null : known(moved)) ?? known(selected) ?? sessions[0]?.id ?? null;
+  const active = known(moved) ?? known(selected) ?? sessions[0]?.id ?? null;
+  // The place of the keys counts until another session is opened.
+  useEffect(() => setMoved(null), [selected]);
 
   const virtualizer = useVirtualizer({
     count: items.length,
@@ -107,8 +109,11 @@ export function SessionList({ sessions, total, selected, onOpen, opensOnMove, on
     event.preventDefault();
     const next = sessions[Math.min(Math.max(target, 0), sessions.length - 1)];
     if (!next || next.id === active) return;
-    if (opensOnMove) onOpen(next.id);
+    if (opensOnMove && !event.repeat) onOpen(next.id);
     else setMoved(next.id);
+  };
+  const openReached = () => {
+    if (opensOnMove && moved !== null && known(moved)) onOpen(moved);
   };
 
   return (
@@ -119,6 +124,8 @@ export function SessionList({ sessions, total, selected, onOpen, opensOnMove, on
       tabIndex={0}
       aria-activedescendant={active === null ? undefined : `${listId}-${active}`}
       onKeyDown={handleKey}
+      onKeyUp={openReached}
+      onBlur={openReached}
       className="group/list h-full overflow-y-auto focus-visible:outline-none"
     >
       <div role="presentation" className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
@@ -179,7 +186,7 @@ interface SessionRowProps {
   onOpen: (id: string) => void;
 }
 
-function SessionRow({ id, session, now, selected, active, position, total, onOpen }: SessionRowProps) {
+const SessionRow = memo(function SessionRow({ id, session, now, selected, active, position, total, onOpen }: SessionRowProps) {
   const languagesOf = useLanguagesOf();
   const running = useRunningSession() === session.id;
   return (
@@ -212,7 +219,7 @@ function SessionRow({ id, session, now, selected, active, position, total, onOpe
       )}
     </div>
   );
-}
+});
 
 /** Takes the place of the list until the first answer. Appears only when that takes a moment. */
 export function SessionListSkeleton() {

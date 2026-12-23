@@ -7,7 +7,7 @@ import { formatDuration, formatRelativeDate } from "@/lib/format";
 import type { Session } from "@/types";
 import { lineCount, useLanguagesOf } from "../history/describe";
 import { SessionBrowser } from "../history/session-browser";
-import type { Sessions } from "../history/useSessions";
+import { type Sessions, useRunningSession } from "../history/useSessions";
 
 export interface SessionPickerProps {
   sessions: Sessions;
@@ -21,6 +21,7 @@ export interface SessionPickerProps {
 export function SessionPicker({ sessions, selected, session, onChange }: SessionPickerProps) {
   const [open, setOpen] = useState(false);
   const languagesOf = useLanguagesOf();
+  const running = useRunningSession();
   return (
     <Popover
       label="Choose a session"
@@ -44,9 +45,13 @@ export function SessionPicker({ sessions, selected, session, onChange }: Session
             <span className="block truncate text-ink-2 text-xs tabular-nums">
               {session
                 ? [
-                    formatRelativeDate(session.startedAt),
-                    formatDuration(session.durationMs),
-                    lineCount(session.segmentCount),
+                    ...(session.id === running
+                      ? ["Running now"]
+                      : [
+                          formatRelativeDate(session.startedAt),
+                          formatDuration(session.durationMs),
+                          lineCount(session.segmentCount),
+                        ]),
                     languagesOf(session),
                   ].join(" · ")
                 : "Every stored session can be corrected and exported."}

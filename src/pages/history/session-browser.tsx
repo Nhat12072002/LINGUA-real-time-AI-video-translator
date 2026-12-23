@@ -1,5 +1,6 @@
 import { SearchX } from "lucide-react";
 import { type KeyboardEvent, type RefObject, useRef } from "react";
+import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { SearchInput } from "@/components/ui/input";
@@ -42,6 +43,13 @@ export function SessionBrowser({ sessions, list, autoFocus, className, ...listPr
             icon={SearchX}
             title="Nothing found"
             description={found.text ? `No title and no line contains “${found.text}”.` : "There are no sessions."}
+            action={
+              found.text && (
+                <Button size="sm" onClick={() => setQuery("")}>
+                  Show all sessions
+                </Button>
+              )
+            }
             className="px-4 py-10"
           />
         ) : (

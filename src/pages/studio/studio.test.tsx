@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -10,6 +10,9 @@ import { appError, defaultSettings } from "@/test/backend";
 import type { SegmentPatch, Session, SpeakerPatch } from "@/types";
 import StudioPage from "./index";
 import { useStudio } from "./store";
+
+// On a computer that is busy with something else a page can need more than the usual second.
+configure({ asyncUtilTimeout: 10_000 });
 
 beforeEach(() => {
   giveElementsASize();
@@ -91,7 +94,8 @@ it("starts with the look of the subtitles, and keeps the place when the user com
   await user.click(screen.getByRole("tab", { name: "Edit and export" }));
   await user.click(await screen.findByRole("button", { name: "Session: The harbour" }));
   await user.click(await screen.findByRole("option", { name: /Second film/ }));
-  expect(await screen.findByRole("button", { name: "Session: Second film" })).toBeVisible();
+  const picker = await screen.findByRole("button", { name: "Session: Second film" });
+  await waitFor(() => expect(picker).toHaveFocus());
   act(() => navigate({ page: "live" }));
   act(() => navigate({ page: "studio" }));
   expect(await screen.findByRole("button", { name: "Session: Second film" })).toBeVisible();

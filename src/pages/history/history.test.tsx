@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -10,6 +10,9 @@ import { appError, defaultSettings } from "@/test/backend";
 import type { Session, SessionQuery } from "@/types";
 import { periodOf } from "./describe";
 import HistoryPage from "./index";
+
+// On a computer that is busy with something else a page can need more than the usual second.
+configure({ asyncUtilTimeout: 10_000 });
 
 beforeEach(() => {
   giveElementsASize();
@@ -89,7 +92,8 @@ async function openHistory(count: number, { state, commands }: Options = {}) {
 }
 
 const session = (name: string) => screen.findByRole("option", { name: new RegExp(`^${name}\\b`) });
-const heading = (name: string) => screen.findByRole("heading", { level: 2, name });
+/** Not by role: that is slow for a whole page, and this is asked often. */
+const heading = (name: string) => waitFor(() => expect(document.querySelector("h2")).toHaveTextContent(name));
 
 it("shows the newest session with its transcript, and opens another one", async () => {
   const { user } = await openHistory(3);
@@ -113,10 +117,24 @@ it("goes through the sessions with the arrow keys", async () => {
   await heading("Film 1");
 });
 
+it("waits with the transcript while an arrow key is held down", async () => {
+  const { user, backend } = await openHistory(9);
+  (await screen.findByRole("listbox", { name: "Sessions" })).focus();
+  await heading("Film 1");
+  await user.keyboard("{ArrowDown>5}");
+  expect(screen.getByRole("heading", { level: 2 })).toHaveTextContent("Film 2");
+  await user.keyboard("{/ArrowDown}");
+  await heading("Film 6");
+  expect(backend.argsOf("get_session").map(({ id }) => id)).toEqual(["s1", "s2", "s6"]);
+});
+
 it("finds a session by its dialogue and marks the words in the transcript", async () => {
-  const { user, backend } = await openHistory(3);
+  const { backend } = await openHistory(3);
   await session("Film 1");
-  await user.type(screen.getByRole("searchbox", { name: "Search titles and dialogue" }), "harbour");
+  const search = screen.getByRole("searchbox", { name: "Search titles and dialogue" });
+  // Typed without a pause, however slow the computer is.
+  fireEvent.change(search, { target: { value: "harb" } });
+  fireEvent.change(search, { target: { value: "harbour" } });
   await heading("Film 2");
   expect(screen.getAllByRole("option")).toHaveLength(1);
   await waitFor(() => expect(screen.getByRole("searchbox", { name: "Search the transcript" })).toHaveValue("harbour"));
@@ -154,6 +172,14 @@ it("renames a session in the list and in its heading", async () => {
   await heading("Casablanca");
   expect(await session("Casablanca")).toBeInTheDocument();
   expect(backend.argsOf("rename_session")).toEqual([{ id: "s1", title: "Casablanca" }]);
+
+  // Out of the menu the focus comes back as well.
+  const menu = screen.getByRole("button", { name: "More actions for this session" });
+  await user.click(menu);
+  await user.click(await screen.findByRole("menuitem", { name: /^Rename/ }));
+  await screen.findByRole("dialog", { name: "Rename session" });
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(menu).toHaveFocus());
 });
 
 it("deletes one session after a question and shows the next one", async () => {

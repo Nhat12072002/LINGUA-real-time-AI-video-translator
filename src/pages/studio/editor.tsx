@@ -15,7 +15,7 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import { navigate } from "@/stores/router";
 import { useSettings } from "@/stores/settings";
 import type { SessionDetail } from "@/types";
-import { RenameDialog } from "../history/session-dialogs";
+import { RenameDialog, useFocusAfter } from "../history/session-dialogs";
 import { type Sessions, useSessions, useUnsavedSession } from "../history/useSessions";
 import { belongsTo, filterOptions, type LineFilter } from "./line-filter";
 import { LineStage } from "./line-stage";
@@ -31,7 +31,7 @@ export function Editor() {
   const unsaved = useUnsavedSession(sessions.newest);
   const id = chosen ?? unsaved ?? sessions.newest ?? null;
 
-  if (id !== null) return <SessionEditor key={id} id={id} sessions={sessions} unsaved={id === unsaved} />;
+  if (id !== null) return <SessionEditor id={id} sessions={sessions} unsaved={id === unsaved} />;
   if (sessions.error) return <ErrorNotice error={sessions.error} onRetry={sessions.reload} />;
   return sessions.total === 0 ? <NothingToEdit /> : null;
 }
@@ -71,8 +71,11 @@ interface SessionEditorProps {
 
 function SessionEditor({ id, sessions, unsaved }: SessionEditorProps) {
   const stored = useStoredSession(id);
-  const { data, error, reload, setData } = stored;
+  const { error, reload, setData } = stored;
+  // For a moment after another session was chosen, the data still belongs to the one before.
+  const data = stored.data?.session.id === id ? stored.data : undefined;
   const [renaming, setRenaming] = useState(false);
+  const menuButton = useFocusAfter(renaming);
   const listed = sessions.found?.sessions.find((session) => session.id === id);
   const session = listed ?? data?.session;
 
@@ -90,7 +93,7 @@ function SessionEditor({ id, sessions, unsaved }: SessionEditorProps) {
         </div>
         {session && !unsaved && (
           <DropdownMenu
-            trigger={<IconButton icon={Ellipsis} label="More actions for this session" />}
+            trigger={<IconButton ref={menuButton} icon={Ellipsis} label="More actions for this session" />}
             items={[
               { label: "Rename…", icon: Pencil, onSelect: () => setRenaming(true) },
               { label: "Show in history", icon: History, onSelect: () => navigate({ page: "history", sessionId: id }) },
@@ -109,7 +112,7 @@ function SessionEditor({ id, sessions, unsaved }: SessionEditorProps) {
         )}
       </div>
       {data ? (
-        <Lines detail={data} stored={stored} />
+        <Lines key={id} detail={data} stored={stored} />
       ) : error?.code === "not_found" ? (
         <EmptyState
           icon={FileX2}
