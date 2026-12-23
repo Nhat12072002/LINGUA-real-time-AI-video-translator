@@ -52,6 +52,13 @@ impl SegmenterConfig {
             },
         }
     }
+
+    /// For a recogniser that writes along. It finds the ends of sentences in the text, so the sound
+    /// only has to tell when somebody stops to speak.
+    pub fn for_live(mode: LatencyMode) -> Self {
+        let config = Self::for_mode(mode);
+        Self { short_pause_ms: config.pause_ms, max_ms: 60_000, preview_ms: 120_000, settle_ms: 120_000, ..config }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,6 +106,8 @@ struct Open {
     speech_frames: u32,
     silent_frames: u32,
     frames_since_preview: u32,
+    /// Samples that [`Segmenter::fresh`] has returned.
+    taken: usize,
     /// The receiver knows about this line, so it must hear how the line ends.
     announced: bool,
 }
@@ -203,6 +212,16 @@ impl Segmenter {
         }
     }
 
+    /// Sound of the open line that this function did not return before, with the number of the line
+    /// and the time of the first sample.
+    pub fn fresh(&mut self) -> Option<(u64, i64, &[f32])> {
+        let open = self.open.as_mut()?;
+        open.announced = true;
+        let from = std::mem::replace(&mut open.taken, open.samples.len());
+        let start_ms = self.offset_ms + frame_ms(open.first_frame) + (from * 1000 / SPEECH_RATE as usize) as i64;
+        Some((open.index, start_ms, &open.samples[from..]))
+    }
+
     /// Finishes the open line, for example when the session stops.
     pub fn flush(&mut self, events: &mut Vec<SegmentEvent>) {
         if self.open.is_some() {
@@ -228,6 +247,7 @@ impl Segmenter {
             speech_frames: 1,
             silent_frames: 0,
             frames_since_preview: 0,
+            taken: 0,
             announced: false,
         });
         self.next_index += 1;
@@ -298,6 +318,7 @@ impl Segmenter {
             speech_frames: count.saturating_sub(open.silent_frames).max(1),
             silent_frames: open.silent_frames.min(count),
             frames_since_preview: 0,
+            taken: open.taken.saturating_sub(at * FRAME_LEN),
             announced: true,
         });
         self.next_index += 1;
@@ -446,6 +467,34 @@ mod tests {
         let ends = ends_of_speech(&events);
         let cut = ends.iter().rposition(|e| e.0 == 0).unwrap();
         assert_eq!(ends[cut - 1..=cut], [(0, speech as i64, true), (0, speech as i64, true)], "{ends:?}");
+    }
+
+    #[test]
+    fn fresh_sound_is_returned_once_and_without_gaps() {
+        let mut s = Segmenter::new(SegmenterConfig::for_mode(LatencyMode::Balanced));
+        let (mut events, mut taken) = (vec![], vec![]);
+        for i in 0..frames(9_000) {
+            // Every frame has a value of its own. The third one is the first with speech.
+            s.push(&[i as f32; FRAME_LEN], i > 2, &mut events);
+            if let Some((index, start_ms, samples)) = s.fresh() {
+                taken.push((index, start_ms, samples[0], samples.len()));
+            }
+        }
+        assert_eq!(taken[0], (0, 0, 0.0, 4 * FRAME_LEN), "the sound before the first word belongs to the line");
+        assert!(taken[1..].iter().enumerate().all(|(i, t)| (t.1, t.2) == (frame_ms(i as u64 + 4), i as f32 + 4.0)));
+        assert_eq!(taken.last().unwrap().0, 1, "the line is cut because it is too long");
+        assert_eq!(finished(&events).len(), 1);
+    }
+
+    #[test]
+    fn a_line_with_fresh_sound_always_hears_how_it_ends() {
+        let mut s = Segmenter::new(SegmenterConfig::for_live(LatencyMode::Balanced));
+        let mut events = vec![];
+        for i in 0..frames(1_000) {
+            s.push(&[0.3; FRAME_LEN], i < 2, &mut events);
+            s.fresh();
+        }
+        assert_eq!(events, [SegmentEvent::Discarded { index: 0 }]);
     }
 
     #[test]
