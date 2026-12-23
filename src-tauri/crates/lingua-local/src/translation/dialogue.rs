@@ -4,8 +4,12 @@
 //! first message, every line is a message and every translation an answer. The
 //! model therefore sees the last lines as context at no extra cost, and a line
 //! takes one to two seconds on a laptop processor.
+//!
+//! A line can be translated again and again while it grows. Then only its new
+//! words are read, and the last translation is the draft of the next one.
 
 use super::text_model::{Shape, TextModel};
+use super::writer::{self, Answer, LanguageModel};
 use crate::onnx::{Graph, Result};
 use lingua_providers::{ContextLine, TranslationRequest};
 use lingua_types::{GlossaryEntry, find_language};
@@ -19,8 +23,6 @@ const BEGIN: &str = "<｜hy_begin▁of▁sentence｜>";
 const USER: &str = "<｜hy_User｜>";
 const ASSISTANT: &str = "<｜hy_Assistant｜>";
 const END_OF_ANSWER: &str = "<｜hy_place▁holder▁no▁2｜>";
-/// Every token that ends an answer.
-const STOPS: [i64; 3] = [120_020, 120_001, 120_008];
 
 /// More lines cost memory and time but did not improve the translations.
 const MAX_LINES: usize = 6;
@@ -33,158 +35,210 @@ const MAX_POSITION: i64 = 6_000;
 /// such as "Yes." repeat in real dialogue.
 const MIN_REPEATED: usize = 12;
 
+/// A line of the dialogue and its translation.
+type Line = (String, String);
+
+/// A finished line in the memory of the model.
 struct Turn {
-    original: String,
-    translation: String,
+    line: Line,
     tokens: usize,
 }
 
-pub struct DialogueTranslator {
-    model: TextModel,
+/// The line that was translated last. It may still grow, or it is finished: that shows when a later
+/// request has it in its context.
+struct Open {
+    original: String,
+    /// `None` when the work was stopped.
+    translation: Option<String>,
+    context: Vec<Line>,
+    prompt: Vec<i64>,
+    /// The translation, or the part of it that was written.
+    answer: Vec<i64>,
+}
+
+pub struct DialogueTranslator<M = TextModel> {
+    model: M,
     tokenizer: Tokenizer,
     /// Language of the translations in the chat. A change starts a new chat.
     target: Option<String>,
-    /// Tokens of the instruction at the start of the cache.
-    head: usize,
+    /// Start of the chat with the instruction.
+    opening: Vec<i64>,
+    /// The model remembers the opening, then these lines, and then what it has read for the open one.
     turns: VecDeque<Turn>,
+    open: Option<Open>,
 }
 
 impl DialogueTranslator {
     pub fn load(folder: &Path, graph: &Graph) -> Result<Self> {
-        Ok(Self {
-            tokenizer: tokenizers::from_file(folder.join("tokenizer.json"))?,
-            model: TextModel::load(&folder.join("model.onnx"), graph, SHAPE)?,
-            target: None,
-            head: 0,
-            turns: VecDeque::new(),
-        })
+        let tokenizer = tokenizers::from_file(folder.join("tokenizer.json"))?;
+        Ok(Self::new(TextModel::load(&folder.join("model.onnx"), graph, SHAPE)?, tokenizer))
+    }
+}
+
+impl<M: LanguageModel> DialogueTranslator<M> {
+    fn new(model: M, tokenizer: Tokenizer) -> Self {
+        Self { model, tokenizer, target: None, opening: vec![], turns: VecDeque::new(), open: None }
     }
 
-    /// Returns `None` when `stop` asked to give up. It is asked before every token.
-    /// `show` gets the unfinished translation after every token.
+    /// Returns `None` when `stop` asked to give up. It is asked before every run of the model.
+    /// `show` gets the unfinished translation after every run.
     pub fn translate(
         &mut self,
         request: &TranslationRequest,
         stop: &dyn Fn() -> bool,
         show: &dyn Fn(&str),
     ) -> Result<Option<String>> {
-        let context: Vec<(&str, &str)> = known_lines(&request.context).collect();
-        let mut result = self.answer(request, &context, stop, show);
-        if let (Ok(Some(answer)), Some(last)) = (&result, context.last())
-            && repeats(last, &one_line(&request.text), answer)
-        {
-            self.start_over();
-            result = self.answer(request, &[], stop, show);
-        }
+        let result = self.translate_line(request, stop, show);
         if result.is_err() {
-            self.start_over();
+            self.target = None;
         }
         result
     }
 
-    fn answer(
+    fn translate_line(
         &mut self,
         request: &TranslationRequest,
-        context: &[(&str, &str)],
         stop: &dyn Fn() -> bool,
         show: &dyn Fn(&str),
     ) -> Result<Option<String>> {
-        let instruction = instruction(&request.target_language);
         if self.target.as_ref() != Some(&request.target_language) || self.model.position() > MAX_POSITION {
-            self.start_over();
+            self.start_over(&request.target_language)?;
         }
-        self.follow(context, &instruction)?;
-        if stop() {
+        let context = known_lines(&request.context);
+        let is_same_place = self.open.as_ref().is_some_and(|open| open.context == context);
+        if !is_same_place && !self.follow(&context, stop)? {
             return Ok(None);
         }
-
-        let before = self.model.length();
-        let line = one_line(&request.text);
-        let message = with_terms(&request.glossary, &instruction, &line);
-        let opening = before == 0;
-        let mut tokens = match (opening, &message) {
-            (true, None) => self.opening(&instruction)?,
-            // The terms come before the instruction, so this message brings its own.
-            (true, Some(_)) => self.special(&format!("{BEGIN}{USER}"))?,
-            (false, _) => self.special(&format!("{END_OF_ANSWER}{USER}"))?,
-        };
-        if opening && message.is_none() {
-            self.head = tokens.len();
+        let translation = self.answer(request, &context, stop, show)?;
+        if let (Some(answer), Some(last)) = (&translation, context.last())
+            && !self.turns.is_empty()
+            && repeats(last, &one_line(&request.text), answer)
+        {
+            // Without the other lines there is nothing to repeat.
+            self.turns.clear();
+            self.open = None;
+            return self.answer(request, &context, stop, show);
         }
-        let text = self.plain(message.as_deref().unwrap_or(&line))?;
+        Ok(translation)
+    }
+
+    /// Translates the line behind the finished ones.
+    fn answer(
+        &mut self,
+        request: &TranslationRequest,
+        context: &[Line],
+        stop: &dyn Fn() -> bool,
+        show: &dyn Fn(&str),
+    ) -> Result<Option<String>> {
+        let line = one_line(&request.text);
+        let terms = with_terms(&request.glossary, &instruction(&request.target_language), &line);
+        let text = self.plain(terms.as_deref().unwrap_or(&line))?;
         // A translation is rarely more than twice as long as its original.
         let limit = text.len() * 3 + 24;
-        tokens.extend(text);
-        tokens.extend(self.special(ASSISTANT)?);
+        let prompt = self.message(text, terms.is_some())?;
+        if let Some(open) = &self.open
+            && open.prompt == prompt
+            && open.translation.is_some()
+        {
+            return Ok(open.translation.clone());
+        }
 
-        let mut next = self.model.read(&tokens)?;
-        let mut answer = vec![];
-        while !STOPS.contains(&next) && answer.len() < limit {
-            if stop() {
-                self.model.forget(before..self.model.length())?;
-                return Ok(None);
-            }
-            answer.push(next as u32);
-            let text = one_line(&self.tokenizer.decode(&answer, &DecodeOptions::default())?);
+        let draft = self.open.take().map_or(vec![], |open| open.answer);
+        let (start, tokenizer) = (self.end_of_turns(), &self.tokenizer);
+        let mut show = |answer: &[i64]| {
+            let text = decoded(tokenizer, answer)?;
             // A letter can consist of several tokens. Until the last one it is a replacement sign.
             if !text.is_empty() && !text.ends_with('\u{fffd}') {
                 show(&text);
             }
-            next = self.model.read(&[next])?;
-        }
-        let translation = one_line(&self.tokenizer.decode(&answer, &DecodeOptions::default())?);
-        self.target = Some(request.target_language.clone());
-        if answer.len() >= limit || message.is_some() && opening {
-            // A runaway answer would spoil the lines after it.
-            self.start_over();
-        } else {
-            let tokens = self.model.length() - before.max(self.head);
-            self.turns.push_back(Turn { original: line, translation: translation.clone(), tokens });
-        }
-        Ok(Some(translation))
+            Ok(())
+        };
+        let (answer, translation) =
+            match writer::answer(&mut self.model, start, &prompt, &draft, limit, stop, &mut show)? {
+                Answer::Complete(answer) => {
+                    let translation = decoded(tokenizer, &answer)?;
+                    (answer, Some(translation))
+                }
+                Answer::Stopped(draft) => (draft, None),
+                Answer::TooLong(answer) => {
+                    // It would spoil the lines after it.
+                    let translation = decoded(tokenizer, &answer)?;
+                    self.start_over(&request.target_language)?;
+                    return Ok(Some(translation));
+                }
+            };
+        self.open = Some(Open {
+            original: request.text.clone(),
+            translation: translation.clone(),
+            context: context.to_vec(),
+            prompt,
+            answer,
+        });
+        Ok(translation)
     }
 
-    /// Makes the cache end with the lines that came before the current one.
-    fn follow(&mut self, context: &[(&str, &str)], instruction: &str) -> Result<()> {
-        let context = &context[context.len().saturating_sub(MAX_LINES)..];
-        let cached: Vec<(&str, &str)> =
-            self.turns.iter().map(|t| (t.original.as_str(), t.translation.as_str())).collect();
-        let (keep, missing) = overlap(&cached, context);
-        if keep == 0 && !self.turns.is_empty() {
-            self.model.forget(self.head..self.model.length())?;
-            self.turns.clear();
+    /// Makes the finished lines in the memory the ones that come before the current line.
+    /// Returns false when it was stopped.
+    fn follow(&mut self, context: &[Line], stop: &dyn Fn() -> bool) -> Result<bool> {
+        if let Some(open) = self.open.take()
+            && let Some(translation) = open.translation
+        {
+            let line = (open.original, translation);
+            if context.iter().rev().take(CATCH_UP_LINES + 1).any(|known| *known == line) {
+                self.add_turn(line);
+            }
         }
-        while self.turns.len() > keep {
-            let Some(oldest) = self.turns.pop_front() else { break };
-            self.model.forget(self.head..self.head + oldest.tokens)?;
+        let cached: Vec<&Line> = self.turns.iter().map(|turn| &turn.line).collect();
+        let (keep, missing) = overlap(&cached, &context.iter().collect::<Vec<_>>());
+        let old: usize = self.turns.drain(..self.turns.len() - keep).map(|turn| turn.tokens).sum();
+        if old > 0 {
+            self.model.forget(self.opening.len()..self.opening.len() + old)?;
         }
         for (original, translation) in &context[context.len() - missing..] {
-            let before = self.model.length();
-            let mut tokens = if before == 0 {
-                let opening = self.opening(instruction)?;
-                self.head = opening.len();
-                opening
-            } else {
-                self.special(&format!("{END_OF_ANSWER}{USER}"))?
-            };
-            tokens.extend(self.plain(original)?);
-            tokens.extend(self.special(ASSISTANT)?);
+            if stop() {
+                return Ok(false);
+            }
+            let mut tokens = self.message(self.plain(original)?, false)?;
             tokens.extend(self.plain(translation)?);
-            self.model.read(&tokens)?;
-            let tokens = self.model.length() - before.max(self.head);
-            self.turns.push_back(Turn { original: (*original).into(), translation: (*translation).into(), tokens });
+            let known = self.model.recall(self.end_of_turns(), &tokens)?;
+            self.model.read(&tokens[known..], 0)?;
+            self.add_turn((original.clone(), translation.clone()));
         }
+        Ok(true)
+    }
+
+    /// Everything behind the finished lines belongs to this one.
+    fn add_turn(&mut self, line: Line) {
+        let tokens = self.model.memory().len() - self.end_of_turns().max(self.opening.len());
+        self.turns.push_back(Turn { line, tokens });
+    }
+
+    /// Where the open line begins in the memory. The opening belongs to the first line.
+    fn end_of_turns(&self) -> usize {
+        let tokens: usize = self.turns.iter().map(|turn| turn.tokens).sum();
+        if tokens == 0 { 0 } else { self.opening.len() + tokens }
+    }
+
+    fn start_over(&mut self, target: &str) -> Result<()> {
+        self.turns.clear();
+        (self.open, self.target) = (None, None);
+        self.model.forget(0..self.model.memory().len())?;
+        self.opening = self.special(&format!("{BEGIN}{USER}{}", instruction(target)))?;
+        self.target = Some(target.into());
         Ok(())
     }
 
-    fn start_over(&mut self) {
-        self.turns.clear();
-        (self.target, self.head) = (None, 0);
-        self.model.clear();
-    }
-
-    fn opening(&self, instruction: &str) -> Result<Vec<i64>> {
-        self.special(&format!("{BEGIN}{USER}{instruction}"))
+    /// The next message of the user with everything around it. The first one follows the instruction,
+    /// unless it brings its own.
+    fn message(&self, text: Vec<i64>, has_instruction: bool) -> Result<Vec<i64>> {
+        let is_first = self.turns.is_empty();
+        let mut message = if is_first { self.opening.clone() } else { vec![] };
+        if !is_first || has_instruction {
+            message.extend(self.special(&format!("{END_OF_ANSWER}{USER}"))?);
+        }
+        message.extend(text);
+        message.extend(self.special(ASSISTANT)?);
+        Ok(message)
     }
 
     /// Text with the control tokens of the chat.
@@ -203,13 +257,22 @@ impl DialogueTranslator {
     }
 }
 
-fn known_lines(context: &[ContextLine]) -> impl Iterator<Item = (&str, &str)> {
-    context.iter().filter_map(|l| Some((l.original.as_str(), l.translation.as_deref()?)))
+fn decoded(tokenizer: &Tokenizer, answer: &[i64]) -> Result<String> {
+    let ids: Vec<u32> = answer.iter().map(|token| *token as u32).collect();
+    Ok(one_line(&tokenizer.decode(&ids, &DecodeOptions::default())?))
 }
 
-/// Compares the cached lines with the wanted ones. Returns how many cached lines
-/// can stay (the newest ones) and how many wanted lines have to be read.
-fn overlap(cached: &[(&str, &str)], wanted: &[(&str, &str)]) -> (usize, usize) {
+/// The last lines of the context that have a translation.
+fn known_lines(context: &[ContextLine]) -> Vec<Line> {
+    let known = context.iter().filter_map(|line| Some((line.original.clone(), line.translation.clone()?)));
+    let mut lines: Vec<Line> = known.collect();
+    lines.drain(..lines.len().saturating_sub(MAX_LINES));
+    lines
+}
+
+/// Compares the lines in the memory with the wanted ones. Returns how many of them can stay
+/// (the newest ones) and how many wanted lines have to be read.
+fn overlap<T: PartialEq>(cached: &[T], wanted: &[T]) -> (usize, usize) {
     for missing in 0..=CATCH_UP_LINES.min(wanted.len()) {
         let known = &wanted[..wanted.len() - missing];
         let same = cached.iter().rev().zip(known.iter().rev()).take_while(|(a, b)| a == b).count();
@@ -239,8 +302,8 @@ fn instruction(target: &str) -> String {
 }
 
 /// True when the answer belongs to the line before.
-fn repeats((original, translation): &(&str, &str), line: &str, answer: &str) -> bool {
-    *translation == answer && *original != line && line.chars().count() >= MIN_REPEATED
+fn repeats((original, translation): &Line, line: &str, answer: &str) -> bool {
+    translation == answer && original != line && line.chars().count() >= MIN_REPEATED
 }
 
 /// A complete message with the terms the user defined, or `None` when there are none.
@@ -260,7 +323,216 @@ fn one_line(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::translation::writer::{STOPS, Toy};
     use lingua_types::GlossaryKind;
+    use serde_json::{Map, json};
+    use std::cell::{Cell, RefCell};
+
+    const USER_ID: i64 = 120_006;
+    const ASSISTANT_ID: i64 = 120_007;
+
+    /// A tokenizer that takes every letter as a token. Its number is its place in ASCII.
+    fn letters() -> Tokenizer {
+        let mut vocabulary: Map<_, _> = (0..127u8).map(|code| (char::from(code).to_string(), code.into())).collect();
+        let special = [(120_000, BEGIN), (USER_ID, USER), (ASSISTANT_ID, ASSISTANT), (STOPS[0], END_OF_ANSWER)];
+        let added = special.map(|(id, content)| {
+            vocabulary.insert(content.into(), id.into());
+            json!({"id": id, "content": content, "single_word": false, "lstrip": false, "rstrip": false,
+                "normalized": false, "special": true})
+        });
+        let model = json!({"type": "BPE", "vocab": vocabulary, "merges": []});
+        let tokenizer = json!({"version": "1.0", "added_tokens": added, "decoder": {"type": "Fuse"}, "model": model});
+        tokenizers::from_str(&tokenizer.to_string()).unwrap()
+    }
+
+    /// Answers every message with the same text in capital letters.
+    fn loud(chat: &[i64]) -> i64 {
+        let behind = |marks: &[i64]| chat.iter().rposition(|token| marks.contains(token)).unwrap() + 1;
+        let (message, answer) = (behind(&[USER_ID, 10]), behind(&[ASSISTANT_ID]));
+        let letter = chat[message..answer - 1].get(chat.len() - answer);
+        letter.map_or(STOPS[0], |letter| i64::from((*letter as u8).to_ascii_uppercase()))
+    }
+
+    fn translator(next: fn(&[i64]) -> i64) -> DialogueTranslator<Toy> {
+        DialogueTranslator::new(Toy { next, memory: vec![], runs: vec![] }, letters())
+    }
+
+    fn request(text: &str, context: &[(&str, &str)]) -> TranslationRequest {
+        let line = |(original, translation): &(&str, &str)| ContextLine {
+            speaker: None,
+            original: (*original).into(),
+            translation: Some((*translation).into()),
+        };
+        TranslationRequest {
+            text: text.into(),
+            source_language: None,
+            target_language: "vi".into(),
+            style: Default::default(),
+            speaker: None,
+            context: context.iter().map(line).collect(),
+            glossary: vec![],
+        }
+    }
+
+    fn entry(source: &str, target: &str, kind: GlossaryKind) -> GlossaryEntry {
+        GlossaryEntry {
+            id: String::new(),
+            source_term: source.into(),
+            target_term: target.into(),
+            source_language: None,
+            target_language: None,
+            kind,
+            case_sensitive: false,
+            note: None,
+            enabled: true,
+            created_at: 0,
+            updated_at: 0,
+        }
+    }
+
+    impl DialogueTranslator<Toy> {
+        fn finish(&mut self, request: &TranslationRequest) -> String {
+            self.model.runs.clear();
+            self.translate(request, &|| false, &|_| ()).unwrap().unwrap()
+        }
+
+        fn stop_after(&mut self, runs: usize, request: &TranslationRequest) {
+            let asked = Cell::new(0);
+            let stop = || asked.replace(asked.get() + 1) == runs;
+            assert_eq!(self.translate(request, &stop, &|_| ()).unwrap(), None);
+        }
+
+        /// What the model remembers behind the instruction, with `<` for the user, `>` for the assistant
+        /// and `|` for the end of an answer.
+        fn chat(&self) -> String {
+            let sign = |token: &i64| match *token {
+                USER_ID => '<',
+                ASSISTANT_ID => '>',
+                token if token == STOPS[0] => '|',
+                letter => char::from(letter as u8),
+            };
+            self.model.memory.strip_prefix(&self.opening[..]).unwrap().iter().map(sign).collect()
+        }
+    }
+
+    #[test]
+    fn a_growing_line_is_read_only_once() {
+        let mut translator = translator(loud);
+        assert_eq!(translator.finish(&request("good mor", &[])), "GOOD MOR");
+        let drafts = RefCell::new(vec![]);
+        translator.model.runs.clear();
+        let show = |draft: &str| drafts.borrow_mut().push(draft.to_owned());
+        let answer = translator.translate(&request("good morning", &[]), &|| false, &show).unwrap();
+        assert_eq!(answer.unwrap(), "GOOD MORNING");
+        assert_eq!(translator.chat(), "good morning>GOOD MORNING");
+        // Four new letters, the mark behind them and the last answer. After that, one letter at a time.
+        assert_eq!(translator.model.runs, [4 + 1 + 8, 1, 1, 1, 1]);
+        assert_eq!(*drafts.borrow(), ["GOOD MORN", "GOOD MORNI", "GOOD MORNIN", "GOOD MORNING"]);
+        // Nothing has changed, so there is nothing to do.
+        assert_eq!(translator.finish(&request("good morning", &[])), "GOOD MORNING");
+        assert!(translator.model.runs.is_empty());
+    }
+
+    #[test]
+    fn a_finished_line_is_the_context_of_the_next_one() {
+        let mut translator = translator(loud);
+        translator.finish(&request("hi", &[]));
+        translator.finish(&request("how", &[("hi", "HI")]));
+        translator.finish(&request("how are you", &[("hi", "HI")]));
+        assert_eq!(translator.chat(), "hi>HI|<how are you>HOW ARE YOU");
+        // The unfinished line was not kept, and the finished one was not read again.
+        translator.finish(&request("ok", &[("hi", "HI"), ("how are you", "HOW ARE YOU")]));
+        assert_eq!(translator.chat(), "hi>HI|<how are you>HOW ARE YOU|<ok>OK");
+        assert_eq!(translator.model.runs[0], "|<ok>".len());
+    }
+
+    #[test]
+    fn a_line_that_the_model_does_not_know_is_read() {
+        let mut translator = translator(loud);
+        translator.finish(&request("hi", &[]));
+        translator.finish(&request("ok", &[("hi", "HI"), ("bye", "Tschau")]));
+        assert_eq!(translator.chat(), "hi>HI|<bye>Tschau|<ok>OK");
+        // The user corrected the last translation.
+        translator.finish(&request("so", &[("hi", "HI"), ("bye", "Tschau"), ("ok", "Gut")]));
+        assert_eq!(translator.chat(), "hi>HI|<bye>Tschau|<ok>Gut|<so>SO");
+    }
+
+    #[test]
+    fn only_the_last_lines_are_kept() {
+        let mut translator = translator(loud);
+        let lines = [("a", "A"), ("b", "B"), ("c", "C"), ("d", "D"), ("e", "E"), ("f", "F"), ("g", "G"), ("h", "H")];
+        for (i, (line, _)) in lines.iter().enumerate() {
+            translator.finish(&request(line, &lines[..i]));
+        }
+        assert_eq!(translator.chat(), "|<b>B|<c>C|<d>D|<e>E|<f>F|<g>G|<h>H");
+    }
+
+    #[test]
+    fn a_stopped_line_goes_on_where_it_was() {
+        let mut translator = translator(loud);
+        let context = [("a", "A"), ("b", "B")];
+        // Before the model has seen all lines.
+        translator.stop_after(1, &request("good morning", &context));
+        assert_eq!(translator.chat(), "a>A");
+        translator.stop_after(5, &request("good morning", &context));
+        assert_eq!(translator.chat(), "a>A|<b>B|<good morning>GOO");
+        assert_eq!(translator.finish(&request("good morning", &context)), "GOOD MORNING");
+        assert_eq!(translator.model.runs, [1; 9]);
+    }
+
+    #[test]
+    fn another_language_starts_another_chat() {
+        let mut translator = translator(loud);
+        translator.finish(&request("hi", &[]));
+        let mut line = request("ok", &[("hi", "HI")]);
+        line.target_language = "fr".into();
+        translator.finish(&line);
+        assert_eq!(translator.chat(), "hi>HI|<ok>OK");
+        assert!(translator.model.runs[0] > "Translate the following text into French.".len());
+    }
+
+    #[test]
+    fn a_line_with_a_term_brings_its_own_instruction() {
+        let mut translator = translator(loud);
+        translator.finish(&request("hi", &[]));
+        let mut line = request("ok", &[("hi", "HI")]);
+        translator.finish(&line);
+        // The user adds a term while the line is on the screen.
+        line.glossary.push(entry("ok", "gut", GlossaryKind::Term));
+        translator.finish(&line);
+        let chat = translator.chat();
+        assert!(
+            chat.starts_with("hi>HI|<Reference the following translations:\nok translates to gut\n\nTrans"),
+            "{chat}"
+        );
+        assert!(chat.ends_with(":\n\nok>OK"), "{chat}");
+        translator.finish(&request("so", &[("hi", "HI"), ("ok", "OK")]));
+        assert_eq!(translator.chat(), chat + "|<so>SO");
+    }
+
+    #[test]
+    fn an_answer_that_belongs_to_the_line_before_is_not_taken() {
+        fn parrot(chat: &[i64]) -> i64 {
+            let answers: Vec<_> = chat.split(|token| *token == ASSISTANT_ID).skip(1).collect();
+            match answers[..] {
+                [first, .., last] => first.get(last.len()).copied().filter(|c| *c < 127).unwrap_or(STOPS[0]),
+                _ => loud(chat),
+            }
+        }
+        let mut translator = translator(parrot);
+        translator.finish(&request("see you tomorrow", &[]));
+        let line = request("the game starts", &[("see you tomorrow", "SEE YOU TOMORROW")]);
+        assert_eq!(translator.finish(&line), "THE GAME STARTS");
+        assert_eq!(translator.chat(), "the game starts>THE GAME STARTS");
+    }
+
+    #[test]
+    fn an_answer_without_an_end_is_cut_and_forgotten() {
+        let mut translator = translator(|_| b'x'.into());
+        let answer = translator.finish(&request("hello", &[]));
+        assert_eq!(answer, "x".repeat(5 * 3 + 24));
+        assert!(translator.model.memory.is_empty());
+    }
 
     #[test]
     fn the_cache_follows_the_dialogue() {
@@ -282,19 +554,6 @@ mod tests {
 
     #[test]
     fn terms_come_before_the_instruction() {
-        let entry = |source: &str, target: &str, kind| GlossaryEntry {
-            id: String::new(),
-            source_term: source.into(),
-            target_term: target.into(),
-            source_language: None,
-            target_language: None,
-            kind,
-            case_sensitive: false,
-            note: None,
-            enabled: true,
-            created_at: 0,
-            updated_at: 0,
-        };
         let terms = [
             entry("Winterfell", "Lâu đài Mùa Đông", GlossaryKind::Term),
             entry("Python", "Python", GlossaryKind::KeepOriginal),
@@ -310,12 +569,13 @@ mod tests {
 
     #[test]
     fn a_repeated_answer_is_noticed() {
-        let last = ("Je ne sais pas.", "I don't know.");
+        let line = |original: &str, translation: &str| (original.to_owned(), translation.to_owned());
+        let last = line("Je ne sais pas.", "I don't know.");
         assert!(repeats(&last, "Das Spiel beginnt gleich.", "I don't know."));
         assert!(!repeats(&last, "Das Spiel beginnt gleich.", "The game starts soon."));
         // Somebody says the same again, or something short that means the same.
         assert!(!repeats(&last, "Je ne sais pas.", "I don't know."));
-        assert!(!repeats(&("Oui.", "Yes."), "Ouais.", "Yes."));
+        assert!(!repeats(&line("Oui.", "Yes."), "Ouais.", "Yes."));
     }
 
     #[test]

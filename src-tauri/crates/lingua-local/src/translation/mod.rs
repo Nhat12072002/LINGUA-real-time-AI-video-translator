@@ -5,6 +5,7 @@ mod dialogue;
 mod local;
 mod quick;
 mod text_model;
+mod writer;
 
 pub use automatic::{AutomaticTranslator, quick_is_good_enough};
 pub use dialogue::DialogueTranslator;
