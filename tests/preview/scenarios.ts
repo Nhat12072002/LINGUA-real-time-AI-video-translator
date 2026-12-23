@@ -16,6 +16,8 @@ export interface Scenario {
   failing?: Record<string, ReturnType<typeof appError>>;
   /** Commands that never answer. */
   silent?: string[];
+  /** Nothing plays while LINGUA listens. */
+  quiet?: boolean;
 }
 
 const listening = (change: Partial<EngineStatus> = {}) =>
@@ -83,6 +85,30 @@ export const SCENARIOS = {
       { type: "metrics", metrics: { ...data.metrics, network: "online" } },
     ],
   },
+  quiet: { description: "A session that has not heard anything yet.", state: () => ({ status: listening({ detectedLanguage: null }) }), quiet: true },
+  long: {
+    description: "Hours of dialogue, and long names and lines.",
+    state: (first) => ({
+      ...running,
+      segments: data.longDialogue,
+      settings: {
+        ...first.settings,
+        recognition: { ...first.settings.recognition, sourceLanguage: "zh-Hans" },
+        translation: { ...first.settings.translation, targetLanguage: "de" },
+      },
+      status: listening({
+        startedAt: data.NOW - 4 * 3_600_000,
+        capture: {
+          source: { type: "application", processId: 4120, executable: "player.exe", name: data.LONG_NAME },
+          label: data.LONG_NAME,
+          excludesOwnVoice: true,
+          warning: "This application cannot be recorded alone, so LINGUA hears everything that this computer plays.",
+        },
+        recognition: { connectionId: "server", name: data.LONG_NAME, model: null, isLocal: false },
+      }),
+    }),
+    events: [activity, { type: "metrics", metrics: { ...data.metrics, droppedLines: 12, waitingTranslation: 37 } }],
+  },
   starting: {
     description: "The models are being loaded.",
     state: () => ({ status: exampleStatus("starting", { sessionId: data.LIVE_SESSION, detail: "Loading the speech model" }) }),
@@ -146,6 +172,8 @@ export const SCENARIOS = {
     description: "The audio device disappeared during the session.",
     state: () => ({
       ...running,
+      // The backend never leaves a line unfinished.
+      segments: data.liveLines.slice(0, 11),
       status: exampleStatus("failed", {
         sessionId: data.LIVE_SESSION,
         error: appError("audio_device_lost", "The playback device disappeared.", "Connect it again or choose another one."),

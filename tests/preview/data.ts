@@ -318,6 +318,19 @@ export const liveLines: TranscriptSegment[] = [
   }),
 ];
 
+export const LONG_NAME = "Mediathek der öffentlich-rechtlichen Rundfunkanstalten";
+
+/** As much as a long evening, with German sentences that need several rows. */
+export const longDialogue: TranscriptSegment[] = Array.from({ length: 3000 }, (_, index) =>
+  dialogueLine(index, {
+    targetLanguage: "de",
+    translatedText:
+      index % 3 === 0
+        ? "Die Sicherheitsbestimmungen der Schifffahrtsverwaltung verlangen, dass der Leuchtturm auch während der Instandsetzungsarbeiten ununterbrochen betrieben wird, selbst wenn das Notstromaggregat ausfällt."
+        : "Dann reparieren wir ihn heute Nacht, bevor die Schiffe einlaufen.",
+  }),
+);
+
 /** Every state a stored line can have, and scripts that are hard to draw. They are the lines of `session-2`. */
 export const stateLines: TranscriptSegment[] = (
   [
