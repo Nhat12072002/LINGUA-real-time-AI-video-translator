@@ -1,5 +1,6 @@
 /** Connects the interface to the backend. */
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { UnlistenFn } from "@tauri-apps/api/event";
+import { listen } from "@/lib/events";
 import { ipc, toAppError } from "@/lib/ipc";
 import { showError, showNotice } from "@/lib/notify";
 import type { AppEvent } from "@/types";
@@ -45,10 +46,10 @@ export async function start(): Promise<void> {
   appStore.setState({ phase: "starting" }, true);
   try {
     // `onAppEvent` does not tell when the listener is ready, and that is the point here.
-    const stop = await listen<AppEvent>("lingua:event", ({ payload }) => {
+    const stop = await listen<AppEvent>("lingua:event", (event) => {
       if (!active) return;
-      if (early) early.push(payload);
-      else receive(payload);
+      if (early) early.push(event);
+      else receive(event);
     });
     if (!active) return stop();
     unlisten = stop;
