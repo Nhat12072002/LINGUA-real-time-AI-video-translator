@@ -128,6 +128,12 @@ it("shows a running session with its last line instead of the start, and stops i
   expect(screen.getByRole("button", { name: "Start translating" })).toBeInTheDocument();
 });
 
+it("does not claim to translate while the online services wait for the internet", async () => {
+  await open({ state: { status: exampleStatus("listening", { offline: true }) } });
+  expect(screen.getByRole("heading", { name: /Waiting for the internet/ })).toBeInTheDocument();
+  expect(screen.queryByText("LINGUA is translating")).not.toBeInTheDocument();
+});
+
 it("opens an earlier session and brings back its languages", async () => {
   await open({ sessions: [session("s7", "Seven Samurai")] });
   const languages = await screen.findByRole("group", { name: "Languages you used last" });

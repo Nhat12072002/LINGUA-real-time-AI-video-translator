@@ -92,7 +92,8 @@ function DailyChart({ days }: { days: readonly DailyUsage[] }) {
             key={day.date}
             aria-hidden
             onPointerEnter={() => setSelected(index)}
-            className="flex h-full min-w-0 flex-1 items-end justify-center"
+            // The background marks a chosen day that has no bar.
+            className={cn("flex h-full min-w-0 flex-1 items-end justify-center rounded-t-sm", selected === index && "bg-ink/5")}
           >
             <div
               className={cn(

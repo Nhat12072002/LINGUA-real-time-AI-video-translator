@@ -18,17 +18,30 @@ export function RunningCard() {
   const source = useLanguage(useSettings((settings) => settings.recognition.sourceLanguage) ?? status.detectedLanguage);
   const target = useLanguage(useSettings((settings) => settings.translation.targetLanguage));
   const languages = `${source?.name ?? "Any language"} to ${target?.name ?? "your language"}`;
+  const paused = running && status.offline;
+  const title = paused
+    ? "Waiting for the internet"
+    : running
+      ? "LINGUA is translating"
+      : starting
+        ? "Starting"
+        : "Stopping";
+  const text = paused
+    ? "Your online services are paused. They go on by themselves when the connection is back."
+    : starting
+      ? (status.detail ?? "One moment")
+      : `${status.capture?.label ?? "This computer"} · ${languages}`;
   return (
     <MainCard
       label="Running translation"
       title={
         <>
-          {running ? <StatusDot tone="teal" pulse /> : <Spinner className="text-ink-2" />}
-          {running ? "LINGUA is translating" : starting ? "Starting" : "Stopping"}
+          {running ? <StatusDot tone={paused ? "warning" : "teal"} pulse={!paused} /> : <Spinner className="text-ink-2" />}
+          {title}
           {running && <SessionClock className="font-normal text-ink-2 text-lg" />}
         </>
       }
-      text={starting ? (status.detail ?? "One moment") : `${status.capture?.label ?? "This computer"} · ${languages}`}
+      text={text}
       actions={
         <>
           <Button size="lg" icon={starting ? undefined : Square} disabled={stopping} onClick={() => void stop()}>
