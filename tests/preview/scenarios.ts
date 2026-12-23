@@ -1,7 +1,7 @@
 /** Named states of the application. Add one here, and it appears in the preview and in `scripts/screenshots.mjs`. */
 import { exampleStatus } from "@/test/app";
 import { appError, emptyBootstrap } from "@/test/backend";
-import type { AppEvent, Bootstrap, EngineStatus, SetupStatus } from "@/types";
+import type { AppEvent, Bootstrap, EngineStatus, SetupStatus, Voice } from "@/types";
 import * as data from "./data";
 
 export interface Scenario {
@@ -9,6 +9,7 @@ export interface Scenario {
   /** What `bootstrap` answers. */
   state?: (first: Bootstrap) => Partial<Bootstrap>;
   setup?: SetupStatus;
+  voices?: Voice[];
   /** Sent once after the start. */
   events?: AppEvent[];
   /** Commands that fail, with their error. */
@@ -123,6 +124,23 @@ export const SCENARIOS = {
       download("whisper-small", "failed", 0.7, 610_000_000),
     ],
   },
+  "voices-many": {
+    description: "Hundreds of voices of cloud accounts, and a server without a list.",
+    voices: data.manyVoices,
+    state: (first) => ({
+      connections: [...data.connections, data.speechServer],
+      settings: {
+        ...first.settings,
+        dubbing: { ...first.settings.dubbing, voices: { vi: { connectionId: "elevenlabs", voiceId: "xK9d" } } },
+      },
+    }),
+  },
+  "voices-none": { description: "No provider has a voice yet.", voices: [] },
+  "voices-failed": {
+    description: "The list of voices cannot be loaded.",
+    failing: { list_voices: appError("offline", "The voices could not be loaded.", "Check the internet connection.") },
+  },
+  "voices-loading": { description: "The list of voices takes long.", silent: ["list_voices"] },
   failed: {
     description: "The audio device disappeared during the session.",
     state: () => ({

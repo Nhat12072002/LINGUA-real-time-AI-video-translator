@@ -1,7 +1,8 @@
 /**
  * Mounts the real application on sample data. The address chooses what is shown:
  * `?scenario=running&page=live&theme=light`, with `sessionId` or `section` where the page takes one.
- * Without a scenario there is a list to choose from, and `?gallery` shows the building blocks.
+ * Without a scenario there is a list to choose from, `?gallery` shows the building blocks
+ * and `?gallery=voices` the voice parts.
  */
 import { createRoot } from "react-dom/client";
 import { appStore } from "@/stores/backend";
@@ -67,8 +68,13 @@ function Choices() {
 }
 
 const scenario = params.get("scenario");
-if (params.has("gallery")) {
-  installPreviewBackend(SCENARIOS.running, params.get("theme") === "light" ? "light" : null);
+const theme = params.get("theme") === "light" ? "light" : null;
+if (params.get("gallery") === "voices") {
+  installPreviewBackend(SCENARIOS[isScenario(scenario) ? scenario : "running"], theme);
+  const { showVoices } = await import("./VoicesGallery");
+  await showVoices(params.get("part"));
+} else if (params.has("gallery")) {
+  installPreviewBackend(SCENARIOS.running, theme);
   const { showGallery } = await import("./Gallery");
   await showGallery();
 } else if (isScenario(scenario)) {

@@ -75,7 +75,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
   const glossary = [...data.glossary];
   const stored = new Map(data.stateLines.map((line) => [line.id, line]));
   const addedSpeakers: SpeakerProfile[] = [];
-  let voices = [...data.voices];
+  let voices = scenario.voices ?? data.voices;
   let models = [...data.localModels];
   let timers: number[] = [];
 
@@ -134,6 +134,12 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
     );
   }
 
+  function setInstalled(id: string, installed: boolean) {
+    models = models.map((model) => (model.id === id ? { ...model, installed } : model));
+    voices = voices.map((voice) => (voice.modelId === id ? { ...voice, installed } : voice));
+    return models;
+  }
+
   async function download(id: string) {
     const totalBytes = find(models, id).downloadBytes;
     for (let part = 0; part < 1; part += 0.05) {
@@ -150,7 +156,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
       });
       await pause(300);
     }
-    models = models.map((model) => (model.id === id ? { ...model, installed: true } : model));
+    setInstalled(id, true);
     emit({
       type: "download",
       progress: { modelId: id, state: "installed", downloadedBytes: totalBytes, totalBytes, bytesPerSecond: 0, error: null },
@@ -239,8 +245,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
         type: "download",
         progress: { modelId: text(args, "id"), state: "cancelled", downloadedBytes: 0, totalBytes: 1, bytesPerSecond: 0, error: null },
       }),
-    delete_model: (args) =>
-      (models = models.map((model) => (model.id === args["id"] ? { ...model, installed: false } : model))),
+    delete_model: (args) => setInstalled(text(args, "id"), false),
 
     list_voices: () => voices,
     set_favorite_voice: (args) => {
@@ -286,8 +291,10 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
     },
     speak_segment: (args) => play({ connectionId: "local", voiceId: "supertonic-f1" }, text(args, "id")),
     update_speaker: (args) => {
-      const speaker = Object.assign(find(data.speakers, text(args, "id")), object(args, "patch"));
-      emit({ type: "speakers", speakers: [...data.speakers] });
+      const patch = object(args, "patch");
+      const speakers = [...data.speakers, ...addedSpeakers];
+      const speaker = Object.assign(find(speakers, text(args, "id")), patch, "voice" in patch && { voiceLocked: true });
+      emit({ type: "speakers", speakers: speakers.map((known) => ({ ...known })) });
       return speaker;
     },
     add_speaker: (args) => {
