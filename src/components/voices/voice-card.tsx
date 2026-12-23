@@ -1,4 +1,4 @@
-import { Check, Globe, Info, Scale } from "lucide-react";
+import { Check, Globe, Info, Scale, WandSparkles } from "lucide-react";
 import { memo, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button, IconButton } from "@/components/ui/button";
@@ -26,6 +26,8 @@ export interface VoiceCardProps {
   compared?: boolean;
   /** Why it cannot be added right now. */
   compareProblem?: string | null;
+  /** LINGUA takes this voice for the language, because the user has chosen none. */
+  automatic?: boolean;
   className?: string;
 }
 
@@ -36,6 +38,7 @@ export const VoiceCard = memo(function VoiceCard({
   onCompare,
   compared = false,
   compareProblem = null,
+  automatic = false,
   className,
 }: VoiceCardProps) {
   const provider = useProviderName(voice.connectionId);
@@ -47,7 +50,7 @@ export const VoiceCard = memo(function VoiceCard({
       aria-label={voice.name}
       className={cn(
         "flex min-w-0 flex-col rounded-lg border bg-surface p-4 shadow-panel transition-colors duration-150",
-        inUse ? "border-accent/60" : "border-line hover:border-line-strong",
+        inUse || automatic ? "border-accent/60" : "border-line hover:border-line-strong",
         className,
       )}
     >
@@ -81,14 +84,21 @@ export const VoiceCard = memo(function VoiceCard({
             {voice.description}
           </p>
         )}
-        {(facts.length > 0 || voice.tags.length > 0) && (
-          <ul className="flex flex-wrap gap-1" aria-label="About this voice">
+        {(automatic || facts.length > 0 || voice.tags.length > 0) && (
+          <ul className="flex flex-wrap gap-1 *:flex" aria-label="About this voice">
+            {automatic && (
+              <li>
+                <Badge tone="accent" icon={WandSparkles}>
+                  Automatic choice
+                </Badge>
+              </li>
+            )}
             {facts.map((fact) => (
               <li key={fact}>
                 <Badge className="text-ink">{fact}</Badge>
               </li>
             ))}
-            {voice.tags.slice(0, TRAITS_SHOWN).map((tag) => (
+            {voice.tags.slice(0, automatic ? 1 : TRAITS_SHOWN).map((tag) => (
               <li key={tag} className="min-w-0">
                 <Badge className="max-w-40">
                   <span className="truncate">{toWords(tag)}</span>

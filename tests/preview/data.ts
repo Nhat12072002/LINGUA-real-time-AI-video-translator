@@ -583,5 +583,18 @@ export const glossary: GlossaryEntry[] = [
   term("g1", "lighthouse", "ngọn hải đăng"),
   term("g2", "Mara Voss", "Mara Voss", { kind: "character_name", sourceLanguage: null, targetLanguage: null, note: "Main character" }),
   term("g3", "LINGUA", "LINGUA", { kind: "keep_original", caseSensitive: true, sourceLanguage: null, targetLanguage: null }),
+  term("g5", "Harbour Authority", "Cảng vụ", { note: "Never “Cơ quan bến cảng”", createdAt: NOW - 40 * MINUTE }),
+  term("g6", "灯台守", "người gác hải đăng", { sourceLanguage: "ja" }),
+  term("g7", "منارة", "Ngọn hải đăng", { sourceLanguage: "ar", createdAt: NOW - 90 * DAY }),
   term("g4", "Rindfleischetikettierungsüberwachungsaufgabenübertragungsgesetz", "Luật chuyển giao nhiệm vụ giám sát ghi nhãn thịt bò", { sourceLanguage: "de", enabled: false }),
+];
+
+/** The glossary of a translator who has collected terms for years. */
+export const largeGlossary: GlossaryEntry[] = [
+  ...glossary,
+  ...Array.from({ length: 5000 }, (_, index) => {
+    const kind = (["term", "term", "character_name", "keep_original"] as const)[index % 4] ?? "term";
+    const word = `${["Harbour", "Captain", "Zoë Müller", "Đà Nẵng", "engine room", "OpenSSL"][index % 6]} ${index + 1}`;
+    return term(`many-${index}`, word, kind === "term" ? `thuật ngữ ${index + 1}` : word, { kind, createdAt: NOW - index * HOUR });
+  }),
 ];

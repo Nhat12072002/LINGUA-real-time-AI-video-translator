@@ -5,7 +5,7 @@ them. See them with `npm run preview:ui`, then open `?gallery=voices&scenario=vo
 
 | Component | Props | Purpose |
 | --- | --- | --- |
-| `VoiceLibrary` | | All voices with search, filters, cards and comparison. Fills its parent: `<Page layout="fill">` |
+| `VoiceLibrary` | `shownLanguage?`, `onShownLanguageChange?` | All voices with search, filters, cards and comparison. Fills its parent: `<Page layout="fill">`. With the props a part beside it follows the language of the filter |
 | `LanguageVoicePicker` | `language?`, `label?`, `preview?`, `className?` | The voice for a target language, saved in the settings. Says what is wrong with it and offers the download |
 | `VoicePicker` | `language`, `value`, `onChange`, `automatic?`, `connectionId?`, `exclude?`, `placeholder?`, `label?`, `disabled?`, `className?` | The same list for any other purpose. `onChange(null)` means "Automatic" |
 | `VoiceControls` | `compact?`, `language?` | Speed, pitch, volume, pause, and what else the voice supports. Full: in `<Panel padded={false}>`. Compact: in a padded sidebar |

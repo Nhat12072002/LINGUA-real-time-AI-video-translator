@@ -49,14 +49,14 @@ export function VoiceFilters({ voices, value, onChange, className }: VoiceFilter
 
   return (
     <div role="search" aria-label="Voices" className={cn("flex min-w-0 flex-wrap items-center gap-2", className)}>
-      <SearchInput label="Search voices" value={value.query} onChange={(query) => change({ query })} className="min-w-48 flex-1" />
+      <SearchInput label="Search voices" value={value.query} onChange={(query) => change({ query })} className="min-w-36 flex-1" />
       <LanguageSelect
         label="Language of the voices"
         value={value.language}
         onChange={(language) => change({ language, accent: null })}
         none={ANY_LANGUAGE}
         supported={spoken}
-        className="w-48"
+        className="w-40 min-[1120px]:w-48"
       />
       <Button
         icon={Star}

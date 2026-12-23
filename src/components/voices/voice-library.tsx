@@ -1,5 +1,5 @@
 import { Scale, MicVocal, RotateCw, SearchX } from "lucide-react";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button, IconButton } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNotice } from "@/components/ui/error-notice";
@@ -10,20 +10,29 @@ import { useSettings } from "@/stores/settings";
 import { findVoice, refreshVoices, sameVoice, speaks, useVoices } from "@/stores/voices";
 import type { Voice, VoiceRef } from "@/types";
 import { AiVoiceNote } from "./ai-voice-note";
+import { useCurrentVoice } from "./describe";
 import { filterVoices, NO_FILTER, type VoiceFilter } from "./filter";
 import { COMPARISON_LIMIT, VoiceComparisonDialog } from "./voice-comparison";
 import { VoiceFilters } from "./voice-filters";
 import { VoiceGrid, VoiceGridSkeleton } from "./voice-grid";
 
+export interface VoiceLibraryProps {
+  /** The language of the filter, when something beside the library shows the same one. `null` is every language. */
+  shownLanguage?: string | null;
+  onShownLanguageChange?: (language: string | null) => void;
+}
+
 /**
  * All voices with search, filters and comparison. Fills the height of its parent: use it in `<Page layout="fill">`.
  * The cards are about the language of the filter, which starts with the target language.
  */
-export function VoiceLibrary() {
+export function VoiceLibrary({ shownLanguage, onShownLanguageChange }: VoiceLibraryProps) {
   const target = useSettings((settings) => settings.translation.targetLanguage);
-  const [filter, setFilter] = useState<VoiceFilter>({ ...NO_FILTER, language: target });
+  const [own, setOwn] = useState<VoiceFilter>({ ...NO_FILTER, language: target });
+  const filter = useMemo(() => (shownLanguage === undefined ? own : { ...own, language: shownLanguage }), [own, shownLanguage]);
   const language = filter.language ?? target;
   const { voices, error, loading } = useVoices();
+  const current = useCurrentVoice(language);
   const found = useMemo(() => filterVoices(voices ?? [], filter), [voices, filter]);
 
   const [compared, setCompared] = useState<readonly VoiceRef[]>([]);
@@ -36,6 +45,12 @@ export function VoiceLibrary() {
       }),
     [],
   );
+  // A comparison speaks one language, and the voices in it may not know the new one.
+  useEffect(() => setCompared([]), [filter.language]);
+  const setFilter = (next: VoiceFilter) => {
+    setOwn(next);
+    if (next.language !== filter.language) onShownLanguageChange?.(next.language);
+  };
   const languageName = useLanguage(language)?.name ?? language;
   const comparison = (voice: Voice) => {
     if (compared.some((other) => sameVoice(other, voice))) return { compared: true };
@@ -68,15 +83,7 @@ export function VoiceLibrary() {
   }
   return (
     <div className="flex h-full min-h-0 flex-col gap-3">
-      <VoiceFilters
-        voices={voices}
-        value={filter}
-        onChange={(next) => {
-          // A comparison speaks one language, and the voices in it may not know the new one.
-          if (next.language !== filter.language) setCompared([]);
-          setFilter(next);
-        }}
-      />
+      <VoiceFilters voices={voices} value={filter} onChange={setFilter} />
       <div className="flex min-h-7 shrink-0 items-center gap-3">
         <p role="status" className="shrink-0 text-ink-2 text-xs tabular-nums">
           {found.length === 1 ? "1 voice" : `${formatNumber(found.length)} voices`}
@@ -85,7 +92,14 @@ export function VoiceLibrary() {
         <IconButton icon={RotateCw} label="Ask the providers for new voices" size="sm" busy={loading} onClick={() => void refreshVoices()} />
       </div>
       {found.length > 0 ? (
-        <VoiceGrid voices={found} language={language} onCompare={toggle} comparison={comparison} className="-mr-3 flex-1 pr-3" />
+        <VoiceGrid
+          voices={found}
+          language={language}
+          onCompare={toggle}
+          comparison={comparison}
+          automatic={current.chosen ? undefined : current.voice}
+          className="-mr-3 flex-1 pr-3"
+        />
       ) : (
         <NothingFound voices={voices} filter={filter} languageName={languageName} onChange={setFilter} />
       )}

@@ -1,7 +1,7 @@
 /** Named states of the application. Add one here, and it appears in the preview and in `scripts/screenshots.mjs`. */
 import { exampleStatus } from "@/test/app";
 import { appError, emptyBootstrap } from "@/test/backend";
-import type { AppEvent, Bootstrap, EngineStatus, SetupStatus, Voice } from "@/types";
+import type { AppEvent, Bootstrap, EngineStatus, GlossaryEntry, SetupStatus, Voice } from "@/types";
 import * as data from "./data";
 
 export interface Scenario {
@@ -10,6 +10,7 @@ export interface Scenario {
   state?: (first: Bootstrap) => Partial<Bootstrap>;
   setup?: SetupStatus;
   voices?: Voice[];
+  glossary?: GlossaryEntry[];
   /** The only models on this computer. What is ready then follows from them, so that a download changes it. */
   installed?: string[];
   /** Nothing was ever translated or starred. */
@@ -173,12 +174,56 @@ export const SCENARIOS = {
       },
     }),
   },
+  "voices-first": {
+    description: "No account and no download yet: only the voices of Windows can speak.",
+    setup: data.setupWithoutModels,
+    voices: data.voices.flatMap((voice) =>
+      voice.connectionId === "windows" ? [{ ...voice, favorite: false }] : voice.modelId ? [{ ...voice, installed: false, favorite: false }] : [],
+    ),
+    state: () => ({ connections: data.connections.filter(({ builtin }) => builtin) }),
+  },
+  "voices-no-key": {
+    description: "The provider that speaks has no key yet. One voice was chosen for another language.",
+    setup: {
+      ...data.setup,
+      speech: { ...data.setup.speech, ready: false, provider: data.SERVICES.cloudSpeech, problem: appError("missing_api_key", "ElevenLabs has no API key.") },
+    },
+    voices: data.voices.filter(({ connectionId }) => connectionId !== "elevenlabs"),
+    state: ({ settings }) => ({
+      connections: data.connections.map((connection) =>
+        connection.id === "elevenlabs" ? { ...connection, hasKey: false, status: "needs_setup", statusMessage: null } : connection,
+      ),
+      settings: {
+        ...settings,
+        dubbing: {
+          ...settings.dubbing,
+          service: { connectionId: "elevenlabs", model: null },
+          voices: { en: { connectionId: "windows", voiceId: "en-US-Zira" } },
+        },
+      },
+    }),
+  },
   "voices-none": { description: "No provider has a voice yet.", voices: [] },
   "voices-failed": {
     description: "The list of voices cannot be loaded.",
     failing: { list_voices: appError("offline", "The voices could not be loaded.", "Check the internet connection.") },
   },
   "voices-loading": { description: "The list of voices takes long.", silent: ["list_voices"] },
+  "glossary-many": { description: "Thousands of glossary entries.", glossary: data.largeGlossary },
+  "glossary-empty": { description: "No glossary entry yet.", glossary: [] },
+  "glossary-unused": {
+    description: "The translator cannot use a glossary.",
+    state: ({ providers }) => ({
+      providers: providers.map((provider) =>
+        provider.kind !== "local" ? provider : { ...provider, services: provider.services.map((service) => ({ ...service, capabilities: { ...service.capabilities, glossary: false } })) },
+      ),
+    }),
+  },
+  "glossary-failed": {
+    description: "The glossary cannot be read, and nothing can be saved.",
+    failing: { list_glossary: appError("database", "The glossary could not be read.", "Close other copies of LINGUA and try again.") },
+  },
+  "glossary-loading": { description: "The glossary takes long.", silent: ["list_glossary"] },
   failed: {
     description: "The audio device disappeared during the session.",
     state: () => ({

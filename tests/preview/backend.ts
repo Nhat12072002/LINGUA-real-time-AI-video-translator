@@ -86,7 +86,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
   let status: EngineStatus = first.status;
   const connections = [...first.connections];
   const sessions = scenario.unused ? [] : [...data.sessions];
-  const glossary = [...data.glossary];
+  const glossary = [...(scenario.glossary ?? data.glossary)];
   const stored = new Map(data.stateLines.map((line) => [line.id, line]));
   const addedSpeakers: SpeakerProfile[] = [];
   const missing = Object.values(scenario.setup ?? {}).flatMap((state) => state.missingModels);
@@ -381,11 +381,11 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
     export_session: () => "Documents\\LINGUA\\The Lighthouse Keeper.srt",
     statistics: () => (scenario.unused ? data.noStatistics : data.statistics),
 
-    list_glossary: () => glossary,
+    list_glossary: () => [...glossary],
     save_glossary_entry: (args) => {
       const { id, ...input } = object(args, "input");
       const known = glossary.find((entry) => entry.id === id);
-      const saved = Object.assign({ ...(known ?? glossary[0]!) }, input, { id: known?.id ?? newId(), updatedAt: Date.now() });
+      const saved = Object.assign({ ...(known ?? data.glossary[0]!) }, input, { id: known?.id ?? newId(), createdAt: known?.createdAt ?? Date.now(), updatedAt: Date.now() });
       if (known) glossary.splice(glossary.indexOf(known), 1, saved);
       else glossary.push(saved);
       return saved;
