@@ -4,8 +4,8 @@
 //! to the test program first, otherwise Windows offers its own, older `onnxruntime.dll`.
 
 use super::*;
-use lingua_audio::dsp::{SPEECH_RATE, resample::resample, wav};
-use lingua_providers::{Recognition, RecognitionRequest, SpeechRecognizer};
+use lingua_audio::dsp::{FRAME_LEN, SPEECH_RATE, resample::resample, wav};
+use lingua_providers::{LiveRecognizer, Recognition, RecognitionRequest, SpeechRecognizer};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -142,4 +142,63 @@ async fn whisper_writes_what_was_said_and_names_the_language() {
     }
     let requested = bench.transcribe(&format!("{PARAKEET_WAVS}/fr.wav"), Some("fr")).await;
     assert_eq!(requested.language.unwrap().confidence, None);
+}
+
+/// Everything that the live model writes about a recording, which comes in pieces of 32 ms.
+fn write_along(writer: &mut dyn LiveRecognizer, samples: &[f32]) -> String {
+    let (mut work, mut first_word_ms) = (vec![], None);
+    for (i, frame) in samples.chunks(FRAME_LEN).enumerate() {
+        let started = Instant::now();
+        writer.hear(frame).unwrap();
+        work.push(started.elapsed().as_millis() as u64);
+        if first_word_ms.is_none() && !writer.written().is_empty() {
+            first_word_ms = Some(i * 32);
+        }
+    }
+    writer.finish().unwrap();
+    let written = writer.written();
+    assert!(written.is_sorted_by_key(|t| t.at_ms));
+    let text: String = written.iter().map(|t| t.text.as_str()).collect();
+    work.retain(|ms| *ms > 5);
+    work.sort_unstable();
+    let median = work.get(work.len() / 2).copied().unwrap_or_default();
+    println!("first word after {first_word_ms:?} ms, {median} ms of work for 320 ms of sound:{text}");
+    text
+}
+
+#[tokio::test]
+async fn the_live_model_writes_along() {
+    let Some(folder) = std::env::var_os("LINGUA_TEST_MODELS").map(PathBuf::from) else { return };
+    let model = LiveModel::new(folder.join(LiveModel::ID), 2);
+    let mut writer = model.listen().await.unwrap();
+    let samples = |file: &str| {
+        let (samples, rate) = wav::decode(&std::fs::read(folder.join(COHERE_WAVS).join(file)).unwrap()).unwrap();
+        resample(&samples, rate, SPEECH_RATE)
+    };
+    let (vietnamese, english) = (samples("vi_vn-1675__row_000005.wav"), samples("en_us-1671__row_000110.wav"));
+
+    writer.begin(Some("vi"), None);
+    let text = write_along(writer.as_mut(), &vietnamese);
+    assert!(text.contains("danh từ") && text.starts_with(' '), "{text}");
+    assert_eq!(writer.language(), None);
+    // The next line of the same speaker. Nothing of the first one may appear in it.
+    writer.begin(Some("vi"), Some(Duration::from_millis(400)));
+    assert!(writer.written().is_empty());
+    let again = write_along(writer.as_mut(), &vietnamese);
+    assert!(again.contains("danh từ"), "{again}");
+    assert!(writer.written()[0].at_ms < 2_000);
+
+    // Without a language the model finds out by itself.
+    writer.begin(None, Some(Duration::from_millis(400)));
+    let text = write_along(writer.as_mut(), &english);
+    assert!(text.contains("Congress"), "{text}");
+    // It names the language only behind a whole sentence.
+    assert!(writer.language().is_none_or(|l| l.code == "en"));
+
+    // It stays silent in a language that it cannot write, and after its memory was freed.
+    writer.begin(Some("th"), None);
+    assert_eq!(write_along(writer.as_mut(), &english), "");
+    writer.begin(Some("en"), None);
+    model.release().await;
+    assert_eq!(write_along(writer.as_mut(), &english), "");
 }

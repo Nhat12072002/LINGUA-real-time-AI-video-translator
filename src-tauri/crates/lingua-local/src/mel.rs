@@ -1,6 +1,7 @@
 //! Log-mel features in the form that NeMo-style recognisers were trained on:
-//! pre-emphasis, centred STFT with a symmetric Hann window, Slaney mel filters,
-//! natural logarithm, and mean and variance normalised per mel band.
+//! pre-emphasis, centred STFT with a symmetric Hann window, Slaney mel filters and
+//! natural logarithm. Models that hear a whole line want every mel band to have the
+//! same mean and variance as well.
 
 use rustfft::num_complex::Complex32;
 use rustfft::{Fft, FftPlanner};
@@ -9,8 +10,8 @@ use std::sync::Arc;
 
 const RATE: f32 = 16_000.0;
 const FFT: usize = 512;
-const WINDOW: usize = 400; // 25 ms
-const HOP: usize = 160; // 10 ms
+pub const WINDOW: usize = 400; // 25 ms
+pub const HOP: usize = 160; // 10 ms
 const PRE_EMPHASIS: f32 = 0.97;
 const LOG_GUARD: f32 = 1.0 / 16_777_216.0; // 2^-24
 
@@ -45,28 +46,7 @@ impl LogMel {
         if frames < 2 {
             return None;
         }
-        let emphasised: Vec<f32> =
-            std::iter::once(samples[0]).chain(samples.windows(2).map(|w| w[1] - PRE_EMPHASIS * w[0])).collect();
-        let mut values = vec![0f32; bands * frames];
-        let mut spectrum = vec![Complex32::default(); FFT];
-        let mut scratch = vec![Complex32::default(); self.fft.get_inplace_scratch_len()];
-        for t in 0..frames {
-            // The window is centred on the start of the frame. Outside the recording there is silence.
-            let from = t as isize * HOP as isize - (WINDOW / 2) as isize;
-            spectrum.fill(Complex32::default());
-            for (i, w) in self.window.iter().enumerate() {
-                let at = from + i as isize;
-                if at >= 0 && (at as usize) < emphasised.len() {
-                    spectrum[i].re = emphasised[at as usize] * w;
-                }
-            }
-            self.fft.process_with_scratch(&mut spectrum, &mut scratch);
-            for (b, filter) in self.filters.iter().enumerate() {
-                let energy: f32 =
-                    filter.weights.iter().zip(&spectrum[filter.first..]).map(|(w, c)| w * c.norm_sqr()).sum();
-                values[b * frames + t] = (energy + LOG_GUARD).ln();
-            }
-        }
+        let mut values = self.energies(samples, 0, frames);
         let mut heard = false;
         for band in values.chunks_exact_mut(frames) {
             // Measured from the first value, a band without any signal stays exactly zero.
@@ -80,6 +60,33 @@ impl LogMel {
             }
         }
         heard.then_some(Features { values, bands, frames })
+    }
+
+    /// The logarithms alone, for `count` frames from the frame `first` on, band after band.
+    /// The window of a frame is centred on its start. Outside the recording there is silence.
+    pub fn energies(&self, samples: &[f32], first: usize, count: usize) -> Vec<f32> {
+        let rest = samples.windows(2).map(|w| w[1] - PRE_EMPHASIS * w[0]);
+        let emphasised: Vec<f32> = samples.first().copied().into_iter().chain(rest).collect();
+        let mut values = vec![0f32; self.filters.len() * count];
+        let mut spectrum = vec![Complex32::default(); FFT];
+        let mut scratch = vec![Complex32::default(); self.fft.get_inplace_scratch_len()];
+        for t in 0..count {
+            let from = ((first + t) * HOP) as isize - (WINDOW / 2) as isize;
+            spectrum.fill(Complex32::default());
+            for (i, w) in self.window.iter().enumerate() {
+                let at = from + i as isize;
+                if at >= 0 && (at as usize) < emphasised.len() {
+                    spectrum[i].re = emphasised[at as usize] * w;
+                }
+            }
+            self.fft.process_with_scratch(&mut spectrum, &mut scratch);
+            for (b, filter) in self.filters.iter().enumerate() {
+                let energy: f32 =
+                    filter.weights.iter().zip(&spectrum[filter.first..]).map(|(w, c)| w * c.norm_sqr()).sum();
+                values[b * count + t] = (energy + LOG_GUARD).ln();
+            }
+        }
+        values
     }
 }
 
@@ -150,6 +157,19 @@ mod tests {
             let variance = band.iter().map(|v| (v - mean).powi(2)).sum::<f32>() / (f.frames - 1) as f32;
             assert!(mean.abs() < 1e-3 && (variance - 1.0).abs() < 1e-2, "mean {mean}, variance {variance}");
         }
+    }
+
+    #[test]
+    fn a_piece_has_the_same_energies_as_the_whole() {
+        let mel = LogMel::new(80);
+        let audio: Vec<f32> = tone(440.0, 0.3).into_iter().zip(tone(3_100.0, 0.3)).map(|(a, b)| a + b).collect();
+        let whole = mel.energies(&audio, 0, 30);
+        // Two frames before the first one are enough for its window.
+        let piece = mel.energies(&audio[8 * HOP..], 2, 5);
+        for band in 0..80 {
+            assert_eq!(whole[band * 30 + 10..][..5], piece[band * 5..][..5]);
+        }
+        assert!(mel.energies(&[], 0, 3).iter().all(|v| *v == LOG_GUARD.ln()));
     }
 
     #[test]

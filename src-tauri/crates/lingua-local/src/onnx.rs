@@ -3,12 +3,14 @@
 //! LINGUA ships one `onnxruntime.dll`. sherpa-onnx links against it, and this
 //! module loads the same file, so both share one runtime.
 
-use ort::environment::Environment;
+use ort::environment::{Environment, ThreadManager};
 use ort::session::Session;
 use ort::session::builder::SessionBuilder;
 use std::fmt::Display;
 use std::path::Path;
 use std::sync::OnceLock;
+use std::thread::JoinHandle;
+use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL};
 
 /// Technical failure of a model. [`crate`] turns it into a sentence for the user.
 #[derive(Debug)]
@@ -31,12 +33,13 @@ impl<T> From<ort::Error<T>> for Failure {
 pub struct Graph {
     threads: usize,
     entries: Vec<(&'static str, String)>,
+    urgent: bool,
 }
 
 impl Graph {
     pub fn new(threads: usize) -> Self {
         // Waiting threads must not burn CPU time that the video needs.
-        Self { threads: threads.max(1), entries: vec![] }.with("session.intra_op.allow_spinning", "0")
+        Self { threads: threads.max(1), entries: vec![], urgent: false }.with("session.intra_op.allow_spinning", "0")
     }
 
     /// Adds an entry from `onnxruntime_session_options_config_keys.h`. The last one with a key counts.
@@ -49,6 +52,12 @@ impl Graph {
     /// piece of work, and sleep as soon as the run is over.
     pub fn eager(self) -> Self {
         self.with("session.intra_op.allow_spinning", "1").with("session.force_spinning_stop", "1")
+    }
+
+    /// For a model that has to keep up with the sound: its threads go before those of the other models.
+    /// The thread that runs the model needs [`hurry`] as well.
+    pub fn urgent(self) -> Self {
+        Self { urgent: true, ..self }
     }
 
     pub fn open(&self, file: &Path) -> Result<Session> {
@@ -65,7 +74,35 @@ impl Graph {
         for (key, value) in &self.entries {
             builder = builder.with_config_entry(key, value)?;
         }
+        if self.urgent {
+            builder = builder.with_thread_manager(Hurried)?;
+        }
         Ok(builder)
+    }
+}
+
+struct Hurried;
+
+impl ThreadManager for Hurried {
+    type Thread = JoinHandle<()>;
+
+    fn create(&self, work: impl FnOnce() + Send + 'static) -> ort::Result<Self::Thread> {
+        let run = move || {
+            hurry();
+            work();
+        };
+        std::thread::Builder::new().name("lingua-urgent".into()).spawn(run).map_err(ort::Error::wrap)
+    }
+
+    fn join(thread: Self::Thread) -> ort::Result<()> {
+        thread.join().map_err(|_| ort::Error::new("a thread of a model ended unexpectedly"))
+    }
+}
+
+/// Lets the present thread go before the others of LINGUA.
+pub fn hurry() {
+    if let Err(error) = unsafe { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL) } {
+        tracing::warn!(%error, "Windows did not raise the priority of a thread");
     }
 }
 
