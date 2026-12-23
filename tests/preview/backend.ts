@@ -3,8 +3,10 @@ import type {
   AppEvent,
   Connection,
   EngineStatus,
+  ServiceState,
   Session,
   Settings,
+  SetupStatus,
   SpeakerProfile,
   Theme,
   TranscriptSegment,
@@ -81,13 +83,20 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
   let settings: Settings = first.settings;
   let status: EngineStatus = first.status;
   const connections = [...first.connections];
-  const sessions = [...data.sessions];
+  const sessions = scenario.unused ? [] : [...data.sessions];
   const glossary = [...data.glossary];
   const stored = new Map(data.stateLines.map((line) => [line.id, line]));
   const addedSpeakers: SpeakerProfile[] = [];
-  let voices = scenario.voices ?? data.voices;
   const missing = Object.values(scenario.setup ?? {}).flatMap((state) => state.missingModels);
-  let models = data.localModels.map((model) => (missing.includes(model.id) ? { ...model, installed: false } : model));
+  const isThere = (id: string, usual: boolean) => scenario.installed?.includes(id) ?? (usual && !missing.includes(id));
+  let models = data.localModels.map((model) => ({ ...model, installed: isThere(model.id, model.installed) }));
+  let voices = (scenario.voices ?? data.voices)
+    .filter((voice) => !scenario.installed || connections.some(({ id }) => id === voice.connectionId))
+    .map((voice) => ({
+      ...voice,
+      favorite: voice.favorite && !scenario.unused,
+      installed: scenario.installed && voice.modelId ? scenario.installed.includes(voice.modelId) : voice.installed,
+    }));
   let timers: number[] = [];
 
   const emit = (event: AppEvent) => void backend.emit(event);
@@ -143,6 +152,30 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
         speech: settings.features.voice ? data.SERVICES.speech : null,
       }),
     );
+  }
+
+  /** Only as far as it depends on the models of this computer. */
+  function checkSetup(): SetupStatus {
+    const isMissing = (id: string) => !models.some((model) => model.id === id && model.installed);
+    const check = (state: ServiceState, connectionId: string, id: string, extra: string[] = []): ServiceState => {
+      const connection = connections.find((entry) => entry.id === connectionId);
+      if (connection && connection.kind !== "local") {
+        const provider = { connectionId, name: connection.name, model: null, isLocal: connection.builtin };
+        return { ...state, provider, missingModels: extra };
+      }
+      if (!isMissing(id)) return { ...state, missingModels: extra };
+      const name = data.localModels.find((model) => model.id === id)?.name ?? id;
+      const problem = appError("model_not_installed", `${name} is not installed.`, "Download it in the setup.");
+      return { ...state, ready: false, problem, missingModels: [id, ...extra] };
+    };
+    const { recognition, translation, dubbing } = settings;
+    const speakers = recognition.identifySpeakers && isMissing("campplus") ? ["campplus"] : [];
+    const voice = dubbing.voices[translation.targetLanguage]?.connectionId ?? dubbing.service.connectionId;
+    return {
+      recognition: check(data.setup.recognition, recognition.service.connectionId, "cohere-transcribe-2-nano", speakers),
+      translation: check(data.setup.translation, translation.service.connectionId, "hy-mt3-1.8b"),
+      speech: check(data.setup.speech, voice, "supertonic-3"),
+    };
   }
 
   function setInstalled(id: string, installed: boolean) {
@@ -213,7 +246,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
 
   const commands: Record<string, (args: Args) => unknown> = {
     bootstrap: () => first,
-    setup_status: () => scenario.setup ?? data.setup,
+    setup_status: () => scenario.setup ?? (scenario.installed ? checkSetup() : data.setup),
     update_settings: (args) => {
       settings = { ...settings, ...object(args, "patch") };
       emit({ type: "settings", settings });
@@ -339,7 +372,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
     },
     render_export: (args) => renderExport(object(args, "options")),
     export_session: () => "Documents\\LINGUA\\The Lighthouse Keeper.srt",
-    statistics: () => data.statistics,
+    statistics: () => (scenario.unused ? data.noStatistics : data.statistics),
 
     list_glossary: () => glossary,
     save_glossary_entry: (args) => {

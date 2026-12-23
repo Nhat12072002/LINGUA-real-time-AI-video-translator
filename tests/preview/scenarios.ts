@@ -10,6 +10,10 @@ export interface Scenario {
   state?: (first: Bootstrap) => Partial<Bootstrap>;
   setup?: SetupStatus;
   voices?: Voice[];
+  /** The only models on this computer. What is ready then follows from them, so that a download changes it. */
+  installed?: string[];
+  /** Nothing was ever translated or starred. */
+  unused?: boolean;
   /** Sent once after the start. */
   events?: AppEvent[];
   /** Commands that fail, with their error. */
@@ -153,10 +157,18 @@ export const SCENARIOS = {
     }),
   },
   "first-start": {
-    description: "The first start, before the setup.",
-    setup: data.setupWithoutModels,
+    description: "The first start, before the setup. The downloads can be tried out.",
+    installed: [],
+    unused: true,
+    state: () => ({ ...emptyBootstrap({ providers: data.providers }), connections: data.builtinConnections }),
+  },
+  "first-day": {
+    description: "The setup is done, and nothing has been translated yet.",
+    installed: ["cohere-transcribe-2-nano", "hy-mt3-1.8b", "campplus"],
+    unused: true,
     state: (first) => ({
-      settings: { ...first.settings, general: { ...first.settings.general, setupDone: false } },
+      connections: data.builtinConnections,
+      settings: { ...first.settings, general: { ...first.settings.general, recentLanguages: [], favoriteLanguages: [] } },
     }),
   },
   loading: { description: "The backend has not answered yet.", silent: ["bootstrap"] },
