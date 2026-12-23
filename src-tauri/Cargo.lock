@@ -2597,6 +2597,7 @@ name = "lingua-local"
 version = "0.1.0"
 dependencies = [
  "async-trait",
+ "flate2",
  "lingua-audio",
  "lingua-providers",
  "lingua-types",

@@ -54,6 +54,7 @@ thiserror = "2"
 ts-rs = "12"
 async-trait = "0.1"
 base64 = "0.22"
+flate2 = "1.1"
 png = "0.18"
 # native-tls is the TLS of Windows. It respects company proxies and needs no C compiler.
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "json", "multipart", "stream", "query", "charset", "system-proxy"] }
