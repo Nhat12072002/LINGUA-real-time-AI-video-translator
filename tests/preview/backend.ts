@@ -13,6 +13,7 @@ import type {
   VoiceRef,
 } from "@/types";
 import { exampleStatus } from "@/test/app";
+import { fold } from "@/lib/text";
 import { appError, defaultSettings, mockBackend } from "@/test/backend";
 import * as data from "./data";
 import { type Scenario, usedBootstrap } from "./scenarios";
@@ -85,7 +86,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
   let settings: Settings = first.settings;
   let status: EngineStatus = first.status;
   const connections = [...first.connections];
-  const sessions = scenario.unused ? [] : [...data.sessions];
+  const sessions = scenario.unused ? [] : [...(scenario.sessions ?? data.sessions)];
   const glossary = [...(scenario.glossary ?? data.glossary)];
   const stored = new Map(data.stateLines.map((line) => [line.id, line]));
   const addedSpeakers: SpeakerProfile[] = [];
@@ -333,12 +334,17 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
 
     list_sessions: (args) => {
       const query = object(args, "query");
-      const wanted = text(query, "text").toLowerCase();
-      const found = sessions.filter((session) => session.title.toLowerCase().includes(wanted));
+      const wanted = fold(text(query, "text"));
+      const inDialogue = data.DIALOGUE.some((texts) => fold(texts.join("\n")).includes(wanted));
+      const found = sessions.filter((session) => inDialogue || fold(session.title).includes(wanted));
       const offset = Number(query["offset"] ?? 0);
       return { sessions: found.slice(offset, offset + Number(query["limit"] ?? 50)), total: found.length };
     },
     get_session: (args) => {
+      if (text(args, "id") === data.LIVE_SESSION) {
+        const session = { ...data.sessions[0]!, id: data.LIVE_SESSION, segmentCount: first.segments.length };
+        return { session, segments: first.segments, speakers: first.speakers };
+      }
       const session = find(sessions, text(args, "id"));
       const speakers = [
         ...data.speakers.map((speaker) => ({ ...speaker, sessionId: session.id })),

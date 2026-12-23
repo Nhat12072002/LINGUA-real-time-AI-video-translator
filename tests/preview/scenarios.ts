@@ -1,7 +1,7 @@
 /** Named states of the application. Add one here, and it appears in the preview and in `scripts/screenshots.mjs`. */
 import { exampleStatus } from "@/test/app";
 import { appError, emptyBootstrap } from "@/test/backend";
-import type { AppEvent, Bootstrap, EngineStatus, GlossaryEntry, SetupStatus, Voice } from "@/types";
+import type { AppEvent, Bootstrap, EngineStatus, GlossaryEntry, Session, SetupStatus, Voice } from "@/types";
 import * as data from "./data";
 
 export interface Scenario {
@@ -15,6 +15,7 @@ export interface Scenario {
   installed?: string[];
   /** Nothing was ever translated or starred. */
   unused?: boolean;
+  sessions?: Session[];
   /** Sent once after the start. */
   events?: AppEvent[];
   /** Commands that fail, with their error. */
@@ -224,6 +225,20 @@ export const SCENARIOS = {
     failing: { list_glossary: appError("database", "The glossary could not be read.", "Close other copies of LINGUA and try again.") },
   },
   "glossary-loading": { description: "The glossary takes long.", silent: ["list_glossary"] },
+  "history-many": { description: "Thousands of stored sessions.", sessions: data.manySessions },
+  "history-none": { description: "Nothing was translated yet.", sessions: [] },
+  "history-off": {
+    description: "The history is switched off, and the last session is only in memory.",
+    state: ({ settings }) => ({
+      settings: { ...settings, privacy: { ...settings.privacy, saveHistory: false } },
+      segments: data.liveLines.slice(0, 10),
+      speakers: data.speakers,
+    }),
+  },
+  "history-failed": {
+    description: "The history cannot be read.",
+    failing: { list_sessions: appError("database", "The history could not be read.", "Restart LINGUA and try again.") },
+  },
   failed: {
     description: "The audio device disappeared during the session.",
     state: () => ({
