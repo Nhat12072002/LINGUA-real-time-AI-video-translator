@@ -2,7 +2,7 @@
 //!
 //! A quick translator reads the words so far again and again. Its text is a draft: the next words
 //! change it, and the translator that the user has chosen replaces it when the line is complete.
-//! When both are the same, the draft of the complete line is its translation.
+//! When that one would use the same models, the draft of the complete line is its translation.
 
 use super::{Book, Session, recognize, translate};
 use crate::ports::Service;
@@ -37,15 +37,15 @@ impl Sketch {
         }
     }
 
-    /// Whether its translation of a complete line is as good as the one of the chosen translator.
-    pub fn is_final(&self, session: &Session) -> bool {
-        session.translation().on().is_some_and(|t| t.service.info == self.service.info)
-    }
-
     fn has_refused(&self, line: &TranscriptSegment, settings: &Settings) -> bool {
         let languages = (line.source_language.clone(), settings.translation.target_language.clone());
         self.refused.lock().unwrap_or_else(|e| e.into_inner()).contains(&languages)
     }
+}
+
+/// Whether the draft of a complete line is what the chosen translator would write.
+pub(super) fn is_final(session: &Session, request: &TranslationRequest) -> bool {
+    session.sketch().is_some() && session.translation().on().is_some_and(|t| t.service.worker.accepts_drafts(request))
 }
 
 /// The quick translator for these settings, if somebody wants to see what it writes.
@@ -67,7 +67,7 @@ pub(super) async fn run(session: Arc<Session>) {
                 result = sketch.service.worker.translate(&request, &session.cancel) => result,
             };
             match result {
-                Ok(text) => write(&session, &sketch, sequence, &request, &text, started),
+                Ok(text) => write(&session, sequence, &request, &text, started),
                 Err(error) => {
                     tracing::info!(%error, source = ?request.source_language, "no quick translation");
                     let languages = (request.source_language, request.target_language);
@@ -89,19 +89,12 @@ fn next(session: &Session) -> Option<(Arc<Sketch>, i64, TranslationRequest)> {
             && recognize::needs_translation(l.source_language.as_deref(), &settings)
             && !sketch.has_refused(l, &settings)
     };
-    let line = book.lines.values().rev().take(NEWEST_LINES).filter(can_help).last()?;
+    let line = book.lines.values().rev().take(NEWEST_LINES).filter(can_help).next_back()?;
     let request = translate::request(&book, line, &settings);
     Some((sketch, line.sequence, request))
 }
 
-fn write(
-    session: &Session,
-    sketch: &Sketch,
-    sequence: i64,
-    request: &TranslationRequest,
-    translated: &str,
-    started: Instant,
-) {
+fn write(session: &Session, sequence: i64, request: &TranslationRequest, translated: &str, started: Instant) {
     let translated = text::draft_of(&request.text, translated);
     let mut book = session.book();
     let Some(line) = book.line(sequence).filter(|l| book.wants_draft(l)) else { return };
@@ -112,7 +105,7 @@ fn write(
     let is_open = line.transcription_status == TranscriptionStatus::Partial;
     let is_complete = line.original_text == request.text;
     let is_free = line.translation_status != TranslationStatus::Translating;
-    let is_done = is_complete && is_free && !translated.is_empty() && sketch.is_final(session);
+    let is_done = is_complete && is_free && !translated.is_empty() && is_final(session, request);
     let delay_ms = (session.clock.now_ms() - line.end_ms).max(0) as u32;
 
     book.drafts.insert(sequence, request.text.clone());
