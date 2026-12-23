@@ -15,10 +15,10 @@ pub struct ScheduleConfig {
     pub catch_up: bool,
 }
 
-/// Lag that is normal for live translation and needs no hurry.
-const RELAXED_LAG_MS: f32 = 3_500.0;
+/// Hearing, translating and speaking take about this long. A voice that starts later has fallen behind.
+const RELAXED_LAG_MS: f32 = 1_500.0;
 /// Lag at which the voice speaks at full catch-up speed.
-const URGENT_LAG_MS: f32 = 9_000.0;
+const URGENT_LAG_MS: f32 = 5_000.0;
 /// Faster than this sounds rushed.
 const MAX_CATCH_UP: f32 = 1.35;
 
@@ -215,8 +215,8 @@ mod tests {
     #[test]
     fn hurries_only_when_behind() {
         let mut s = scheduler();
-        assert_eq!(s.speed_for(2_000), 1.0);
-        let medium = s.speed_for(6_000);
+        assert_eq!(s.speed_for(1_500), 1.0);
+        let medium = s.speed_for(3_000);
         assert!(medium > 1.05 && medium < MAX_CATCH_UP);
         assert_eq!(s.speed_for(60_000), MAX_CATCH_UP);
         s.config.catch_up = false;
