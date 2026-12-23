@@ -30,6 +30,7 @@ import { showError, showSuccess } from "@/lib/notify";
 import { followTheme } from "@/lib/theme";
 import { start } from "@/stores/start";
 import { appError } from "@/test/backend";
+import { TranscriptGallery } from "./TranscriptGallery";
 
 const FONTS = ["Be Vietnam Pro", "Inter", "Segoe UI", "Arial", "Georgia"].map((name) => ({ value: name, label: name }));
 const missingKey = appError("missing_api_key", "OpenAI has no API key.", "Enter a key in the settings.");
@@ -261,8 +262,15 @@ function Messages() {
 }
 
 function Gallery() {
+  const [transcript, setTranscript] = useState(false);
+  if (transcript) return <TranscriptGallery />;
   return (
     <div className="h-full overflow-y-auto">
+      <div className="mx-auto max-w-300 px-8 pt-8">
+        <Button size="sm" onClick={() => setTranscript(true)}>
+          Transcript parts
+        </Button>
+      </div>
       <div className="mx-auto grid max-w-300 grid-cols-2 items-start gap-5 p-8">
         <div className="col-span-2 grid grid-cols-4 gap-4">
           <StatTile icon={Gauge} label="Average delay" value="1.4 s" hint="From speech to subtitle" />
