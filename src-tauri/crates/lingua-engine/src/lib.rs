@@ -11,6 +11,7 @@ pub mod language;
 pub mod metrics;
 mod network;
 pub mod ports;
+mod priority;
 pub mod queue;
 mod recordings;
 mod session;
