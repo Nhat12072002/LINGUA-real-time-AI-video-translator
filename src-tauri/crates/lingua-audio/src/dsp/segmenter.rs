@@ -26,15 +26,15 @@ impl SegmenterConfig {
         let common = Self {
             pause_ms: 450,
             short_pause_ms: 190,
-            long_ms: 6_000,
-            max_ms: 10_000,
+            long_ms: 4_500,
+            max_ms: 7_000,
             min_speech_ms: 160,
             pre_roll_ms: 260,
             preview_ms: 900,
         };
         match mode {
             LatencyMode::LowLatency => {
-                Self { pause_ms: 280, short_pause_ms: 130, long_ms: 3_500, max_ms: 6_000, preview_ms: 600, ..common }
+                Self { pause_ms: 280, short_pause_ms: 130, long_ms: 3_000, max_ms: 5_000, preview_ms: 600, ..common }
             }
             LatencyMode::Balanced => common,
             LatencyMode::Accuracy => Self {
@@ -341,21 +341,21 @@ mod tests {
 
     #[test]
     fn nonstop_speech_is_cut_at_its_quietest_moment_without_losing_audio() {
-        let events = run(LatencyMode::Balanced, &[(true, 8000, 0.2), (true, 64, 0.01), (true, 12_000, 0.2)]);
+        let events = run(LatencyMode::Balanced, &[(true, 6000, 0.2), (true, 64, 0.01), (true, 12_000, 0.2)]);
         let lines = finished(&events);
         assert!(lines.len() >= 2);
         assert_eq!(lines[0].2, SegmentEnd::MaxLength);
-        assert!((7950..=8150).contains(&lines[0].1), "cut at {}", lines[0].1);
+        assert!((5950..=6150).contains(&lines[0].1), "cut at {}", lines[0].1);
         for pair in lines.windows(2) {
             assert_eq!(pair[0].1, pair[1].0, "gap or overlap between cuts");
         }
-        assert!(lines.iter().all(|l| l.1 - l.0 <= 10_100));
+        assert!(lines.iter().all(|l| l.1 - l.0 <= 7_100));
     }
 
     #[test]
     fn a_cut_line_always_hears_whether_it_continues() {
         // The quietest moment is right before the end, so nearly nothing is left after the cut.
-        let events = run(LatencyMode::Balanced, &[(true, 9_900, 0.2), (true, 40, 0.01), (false, 1_000, 0.0)]);
+        let events = run(LatencyMode::Balanced, &[(true, 6_900, 0.2), (true, 40, 0.01), (false, 1_000, 0.0)]);
         assert_eq!(finished(&events).len(), 1);
         assert!(matches!(events.last(), Some(SegmentEvent::Discarded { index: 1 })));
     }

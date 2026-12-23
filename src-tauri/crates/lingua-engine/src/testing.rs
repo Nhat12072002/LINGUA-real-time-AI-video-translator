@@ -7,7 +7,7 @@ use lingua_audio::dsp::rms;
 use lingua_audio::playback::{PlayerEvent, VoiceLine};
 use lingua_audio::volume::VolumeTarget;
 use lingua_providers::{
-    Recognition, RecognitionRequest, SpeakerIdentifier, SpeechRecognizer, SpeechRequest, SpeechStream,
+    Recognition, RecognitionRequest, ShowDraft, SpeakerIdentifier, SpeechRecognizer, SpeechRequest, SpeechStream,
     SpeechSynthesizer, TranslationRequest, Translator, VoiceDetector,
 };
 use lingua_types::{
@@ -295,6 +295,8 @@ pub struct Script {
     pub is_cloud: AtomicBool,
     /// Translations wait as long as this is set.
     pub hold_translation: AtomicBool,
+    /// The translator shows half a translation before the whole one.
+    pub drafts: AtomicBool,
     pub prints: AtomicUsize,
     pub refuse_translator: Mutex<Option<AppError>>,
     pub released: AtomicUsize,
@@ -415,6 +417,18 @@ impl Translator for Worker {
             Some(error) => Err(error),
             None => Ok(format!("{}:{}: {}", self.1, request.target_language, request.text)),
         }
+    }
+    async fn translate_live(
+        &self,
+        request: &TranslationRequest,
+        cancel: &CancellationToken,
+        show: ShowDraft,
+    ) -> AppResult<String> {
+        if self.0.drafts.load(Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            show("half a");
+        }
+        self.translate(request, cancel).await
     }
 }
 

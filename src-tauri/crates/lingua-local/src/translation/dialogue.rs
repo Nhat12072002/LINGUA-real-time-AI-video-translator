@@ -61,14 +61,20 @@ impl DialogueTranslator {
     }
 
     /// Returns `None` when `stop` asked to give up. It is asked before every token.
-    pub fn translate(&mut self, request: &TranslationRequest, stop: &dyn Fn() -> bool) -> Result<Option<String>> {
+    /// `show` gets the unfinished translation after every token.
+    pub fn translate(
+        &mut self,
+        request: &TranslationRequest,
+        stop: &dyn Fn() -> bool,
+        show: &dyn Fn(&str),
+    ) -> Result<Option<String>> {
         let context: Vec<(&str, &str)> = known_lines(&request.context).collect();
-        let mut result = self.answer(request, &context, stop);
+        let mut result = self.answer(request, &context, stop, show);
         if let (Ok(Some(answer)), Some(last)) = (&result, context.last())
             && repeats(last, &one_line(&request.text), answer)
         {
             self.start_over()?;
-            result = self.answer(request, &[], stop);
+            result = self.answer(request, &[], stop, show);
         }
         if result.is_err() {
             self.start_over()?;
@@ -81,6 +87,7 @@ impl DialogueTranslator {
         request: &TranslationRequest,
         context: &[(&str, &str)],
         stop: &dyn Fn() -> bool,
+        show: &dyn Fn(&str),
     ) -> Result<Option<String>> {
         let instruction = instruction(&request.target_language);
         if self.target.as_ref() != Some(&request.target_language) || self.model.position() > MAX_POSITION {
@@ -118,6 +125,11 @@ impl DialogueTranslator {
                 return Ok(None);
             }
             answer.push(next as u32);
+            let text = one_line(&self.tokenizer.decode(&answer, &DecodeOptions::default())?);
+            // A letter can consist of several tokens. Until the last one it is a replacement sign.
+            if !text.is_empty() && !text.ends_with('\u{fffd}') {
+                show(&text);
+            }
             next = self.model.read(&[next])?;
         }
         let translation = one_line(&self.tokenizer.decode(&answer, &DecodeOptions::default())?);

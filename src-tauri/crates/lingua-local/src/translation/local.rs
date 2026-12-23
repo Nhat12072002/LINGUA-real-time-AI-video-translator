@@ -4,9 +4,10 @@ use super::DialogueTranslator;
 use crate::onnx::{Failure, Graph};
 use crate::worker::Worker;
 use async_trait::async_trait;
-use lingua_providers::{TranslationRequest, Translator};
+use lingua_providers::{ShowDraft, TranslationRequest, Translator};
 use lingua_types::{AppError, AppResult, Capabilities, ErrorCode, TranslationStyle};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 use tokio_util::sync::CancellationToken;
 
@@ -46,10 +47,19 @@ impl Translator for LocalTranslator {
             context: vec![],
             glossary: vec![],
         };
-        self.model.run(move |model| model.translate(&first, &|| false).map(drop).map_err(broken)).await
+        self.model.run(move |model| model.translate(&first, &|| false, &|_| ()).map(drop).map_err(broken)).await
     }
 
     async fn translate(&self, request: &TranslationRequest, cancel: &CancellationToken) -> AppResult<String> {
+        self.translate_live(request, cancel, Arc::new(|_| ())).await
+    }
+
+    async fn translate_live(
+        &self,
+        request: &TranslationRequest,
+        cancel: &CancellationToken,
+        show: ShowDraft,
+    ) -> AppResult<String> {
         if request.text.trim().is_empty() {
             return Ok(String::new());
         }
@@ -59,7 +69,7 @@ impl Translator for LocalTranslator {
         let request = request.clone();
         let work = self.model.run(move |model| {
             let started = Instant::now();
-            let answer = model.translate(&request, &|| stop.is_cancelled()).map_err(broken)?;
+            let answer = model.translate(&request, &|| stop.is_cancelled(), &*show).map_err(broken)?;
             tracing::debug!(
                 characters = request.text.chars().count(),
                 took_ms = started.elapsed().as_millis() as u64,
@@ -134,8 +144,18 @@ mod tests {
 
         line.context.push(ContextLine { speaker: None, original: line.text.clone(), translation: Some(first) });
         line.text = "It is behind the old church, but it is closed today.".into();
-        let second = translator.translate(&line, &never).await.unwrap();
+        let seen = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let show = {
+            let seen = seen.clone();
+            Arc::new(move |text: &str| seen.lock().unwrap().push(text.into()))
+        };
+        let second = translator.translate_live(&line, &never, show).await.unwrap();
         assert!(second.to_lowercase().contains("nhà thờ"), "{second}");
+        {
+            let seen = seen.lock().unwrap();
+            assert!(seen.len() > 5, "{seen:?}");
+            assert!(seen.iter().all(|text| second.starts_with(text.as_str())), "{seen:?}");
+        }
 
         let cancel = CancellationToken::new();
         let mut long = request("She said that nobody had ever asked her that before. ".repeat(6).trim(), "vi");

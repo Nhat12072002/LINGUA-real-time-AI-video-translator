@@ -1,13 +1,15 @@
 //! Translates finished lines.
 
-use super::{Breaker, Session, Slot};
+use super::{Breaker, Session, Slot, unix_ms};
 use crate::board::Work;
 use crate::context::matching_glossary;
 use crate::ports::Service;
 use lingua_providers::{TranslationRequest, Translator};
-use lingua_types::{AppError, AppResult, ErrorCode, TranscriptSegment, TranscriptionStatus, TranslationStatus};
-use std::sync::Arc;
-use std::time::Instant;
+use lingua_types::{
+    AppError, AppEvent, AppResult, ErrorCode, TranscriptSegment, TranscriptionStatus, TranslationStatus,
+};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// Requests that run at the same time. A local model works on one line at a
@@ -15,6 +17,8 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 const CLOUD_REQUESTS: usize = 3;
 /// When more lines than this wait behind a line, the line is given up.
 const MAX_WAITING: usize = 6;
+/// Time between two states of a translation that is being written.
+const DRAFT_PACE: Duration = Duration::from_millis(100);
 
 pub(crate) struct Translation {
     pub service: Service<dyn Translator>,
@@ -75,7 +79,15 @@ async fn translate(session: &Arc<Session>, sequence: i64) -> AppResult<()> {
     }
 
     let Some(request) = request(session, sequence) else { return Ok(()) };
-    session.change(sequence, |l| l.translation_status = TranslationStatus::Translating);
+    let before = session.change(sequence, |l| l.translation_status = TranslationStatus::Translating);
+    let draft = Arc::new(Draft {
+        session: session.clone(),
+        sequence,
+        original: request.text.clone(),
+        before: before.and_then(|l| l.translated_text),
+        shown: Mutex::new(Some(Instant::now())),
+    });
+    let _end_of_draft = EndOfDraft(draft.clone());
     let started = Instant::now();
     let line_end_ms = session.book().line(sequence).map_or(0, |l| l.end_ms);
     let translated = {
@@ -83,8 +95,8 @@ async fn translate(session: &Arc<Session>, sequence: i64) -> AppResult<()> {
         session
             .patiently(&stage.breaker, stage.service.info.is_local, line_end_ms, || {
                 let (worker, request) = (stage.service.worker.clone(), request.clone());
-                let cancel = session.cancel.clone();
-                async move { worker.translate(&request, &cancel).await }
+                let (cancel, draft) = (session.cancel.clone(), draft.clone());
+                async move { worker.translate_live(&request, &cancel, Arc::new(move |text| draft.show(text))).await }
             })
             .await?
     };
@@ -120,6 +132,55 @@ async fn translate(session: &Arc<Session>, sequence: i64) -> AppResult<()> {
         }
     }
     Ok(())
+}
+
+/// A translation that is still being written. The windows see it grow, but it is not stored.
+struct Draft {
+    session: Arc<Session>,
+    sequence: i64,
+    original: String,
+    /// The translation the line had before, when it is translated again.
+    before: Option<String>,
+    /// Time of the last state that was shown. `None` after the end.
+    shown: Mutex<Option<Instant>>,
+}
+
+impl Draft {
+    fn show(&self, text: &str) {
+        let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
+        if shown.is_none_or(|at| at.elapsed() < DRAFT_PACE) {
+            return;
+        }
+        *shown = Some(Instant::now());
+        self.write(Some(text.to_owned()));
+    }
+
+    /// Does nothing when somebody else has finished the line.
+    fn write(&self, text: Option<String>) {
+        let mut book = self.session.book();
+        let Some(line) = book.lines.get_mut(&self.sequence) else { return };
+        if line.translation_status != TranslationStatus::Translating
+            || line.original_text != self.original
+            || line.translated_text == text
+        {
+            return;
+        }
+        line.translated_text = text;
+        line.revision += 1;
+        line.updated_at = unix_ms();
+        self.session.ports.events.event(AppEvent::Segment { segment: line.clone() });
+    }
+}
+
+/// Takes half a translation back when the work ends without a result.
+struct EndOfDraft(Arc<Draft>);
+
+impl Drop for EndOfDraft {
+    fn drop(&mut self) {
+        // The model may still write for a moment.
+        *self.0.shown.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.0.write(self.0.before.clone());
+    }
 }
 
 fn request(session: &Session, sequence: i64) -> Option<TranslationRequest> {
