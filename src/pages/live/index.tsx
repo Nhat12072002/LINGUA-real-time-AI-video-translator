@@ -1,17 +1,15 @@
 import { AudioLines, Captions, Mic, Play, Square } from "lucide-react";
-import { memo, useEffect, useRef } from "react";
 import { LanguagePair } from "@/components/language-pair";
 import { Page } from "@/components/page";
 import { SessionClock } from "@/components/session-clock";
 import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Panel } from "@/components/ui/panel";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { SetupNeeds } from "@/components/setup-needs";
+import { LiveTranscript } from "@/components/transcript/live-transcript";
 import { Waveform } from "@/components/waveform";
-import { formatBytes, formatClock, formatLatency } from "@/lib/format";
+import { formatBytes, formatLatency } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
-import { speakerName, useLine, useLineIds, useSpeaker } from "@/stores/hooks";
 import { useSession } from "@/stores/session";
 import { updateSettings, useSettings } from "@/stores/settings";
 import { useSetup } from "@/stores/setup";
@@ -74,82 +72,13 @@ export default function LivePage() {
           </div>
         </Panel>
       )}
-      <Transcript />
+      <Panel padded={false} className="min-h-0 flex-1" contentClassName="min-h-0">
+        <LiveTranscript />
+      </Panel>
       <Delays />
     </Page>
   );
 }
-
-function Transcript() {
-  const ids = useLineIds();
-  const { running, starting } = useSession();
-  const list = useRef<HTMLDivElement>(null);
-  const follow = useRef(true);
-  const last = useLine(ids.at(-1) ?? "");
-  useEffect(() => {
-    if (follow.current) list.current?.scrollTo({ top: list.current.scrollHeight });
-  }, [ids.length, last]);
-  return (
-    <Panel padded={false} className="min-h-0 flex-1" contentClassName="min-h-0">
-      <div
-        ref={list}
-        onScroll={({ currentTarget: at }) => {
-          follow.current = at.scrollHeight - at.scrollTop - at.clientHeight < 60;
-        }}
-        className="h-full overflow-y-auto px-5 py-3"
-      >
-        {ids.length === 0 ? (
-          <EmptyState
-            icon={AudioLines}
-            title={running ? "Listening" : starting ? "Getting ready" : "Nothing translated yet"}
-            description={
-              running
-                ? "Play a video with speech. The first line appears a moment after somebody has spoken."
-                : "Choose the languages, press Start translating and play a video in any application."
-            }
-          />
-        ) : (
-          <ol className="flex flex-col gap-3">
-            {ids.map((id) => (
-              <Line key={id} id={id} />
-            ))}
-          </ol>
-        )}
-      </div>
-    </Panel>
-  );
-}
-
-const Line = memo(function Line({ id }: { id: string }) {
-  const line = useLine(id);
-  const speaker = useSpeaker(line?.speakerId ?? null);
-  if (!line) return null;
-  const waiting = line.translationStatus === "pending" || line.translationStatus === "translating";
-  return (
-    <li className="flex gap-4">
-      <span className="w-11 shrink-0 pt-0.5 text-right text-ink-3 text-xs tabular-nums">{formatClock(line.startMs)}</span>
-      <div className="min-w-0 flex-1">
-        {speaker && <p className="text-accent text-xs">{speakerName(speaker)}</p>}
-        {line.translatedText && (
-          <p lang={line.targetLanguage} dir="auto" className="select-text text-md">
-            {line.translatedText}
-          </p>
-        )}
-        <p
-          lang={line.sourceLanguage ?? undefined}
-          dir="auto"
-          className={line.translatedText ? "select-text text-ink-2" : "select-text text-md text-ink-2"}
-        >
-          {line.originalText}
-        </p>
-        {!line.translatedText && line.transcriptionStatus !== "partial" && waiting && (
-          <p className="text-ink-3 text-xs">Translating</p>
-        )}
-        {line.error && <p className="text-warning text-xs">{line.error}</p>}
-      </div>
-    </li>
-  );
-});
 
 function Delays() {
   const metrics = useBackend((backend) => backend.metrics);
