@@ -30,6 +30,7 @@ import { showError, showSuccess } from "@/lib/notify";
 import { followTheme } from "@/lib/theme";
 import { start } from "@/stores/start";
 import { appError } from "@/test/backend";
+import { ControlsGallery } from "./ControlsGallery";
 
 const FONTS = ["Be Vietnam Pro", "Inter", "Segoe UI", "Arial", "Georgia"].map((name) => ({ value: name, label: name }));
 const missingKey = appError("missing_api_key", "OpenAI has no API key.", "Enter a key in the settings.");
@@ -275,6 +276,7 @@ function Gallery() {
         <Buttons />
         <Messages />
       </div>
+      <ControlsGallery />
     </div>
   );
 }
