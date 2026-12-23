@@ -150,7 +150,7 @@ export function DownloadPanel({ modelIds, title, className }: DownloadPanelProps
           <li key={model.id} className="flex min-h-9 items-center gap-3 border-line border-t text-xs">
             <span className="min-w-0 truncate text-ink">{model.name}</span>
             <span className="min-w-0 flex-1 truncate text-ink-3">{MODEL_JOBS[model.kind]}</span>
-            <span className="shrink-0 tabular-nums">
+            <span className="flex shrink-0 tabular-nums">
               <State model={model} />
             </span>
           </li>
