@@ -89,7 +89,8 @@ export const SCENARIOS = {
   "provider-missing": {
     description: "No model is installed and a key is missing.",
     setup: data.setupWithoutModels,
-    state: () => ({
+    state: ({ settings }) => ({
+      settings: { ...settings, translation: { ...settings.translation, service: { connectionId: "openai", model: null } } },
       connections: data.connections.map((connection) =>
         connection.id === "openai" ? { ...connection, hasKey: false, status: "needs_setup", statusMessage: null } : connection,
       ),
@@ -118,9 +119,9 @@ export const SCENARIOS = {
     description: "Models are downloading, one failed.",
     setup: data.setupWithoutModels,
     events: [
-      download("supertonic-3", "downloading", 0.42, 265_000_000),
+      download("supertonic-3", "downloading", 0.42, 146_000_000),
       download("parakeet-tdt-0.6b-v3", "queued", 0, 670_000_000),
-      download("whisper-small", "failed", 0.7, 610_000_000),
+      download("whisper-small", "failed", 0.7, 376_000_000),
     ],
   },
   failed: {

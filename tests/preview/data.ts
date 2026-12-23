@@ -10,6 +10,7 @@ import type {
   EngineMetrics,
   GlossaryEntry,
   LocalModel,
+  ModelOption,
   ProviderDescriptor,
   ProviderKind,
   ServiceDescriptor,
@@ -115,49 +116,103 @@ function provider(
   };
 }
 
-const onThisComputer = { needsKey: false, keyUrl: null, isLocal: true, privacyNote: "Nothing leaves this computer." };
+const onThisComputer = { needsKey: false, keyUrl: null, isLocal: true, privacyNote: "Everything happens on this computer. Neither sound nor text leaves it." };
+const CORE = "vi en zh-Hans zh-Hant ja ko th fr de es pt it ru ar hi id ms".split(" ");
+const EVERY = [...CORE, ..."nl pl tr uk cs sv da fi no el hu ro bg sk hr sr lt lv et sl he fa ur bn ta te tl km lo my yue".split(" ")];
 
+/** The texts are the ones of the real providers, because their length matters. */
 export const providers: ProviderDescriptor[] = [
   provider(
     "local",
     "This computer",
-    "Models that run on your processor, without an account.",
+    "Models that run on your processor. They need a download, but no account and no internet connection.",
     [
-      service("recognition", { languageDetection: true, wordTimestamps: true }),
-      service("translation", { context: true, glossary: true, styles: true }),
-      service("speech", { speed: true }),
+      service("recognition", { languageDetection: true }),
+      service("translation", { context: true, glossary: true }),
+      service("speech", { streaming: true, speed: true }),
     ],
     onThisComputer,
   ),
-  provider("windows", "Windows voices", "The voices that are installed in Windows.", [service("speech", { speed: true })], onThisComputer),
-  provider("open_ai", "OpenAI", "Speech, translation and voices with one key.", [
-    service("recognition", { streaming: true, languageDetection: true }, ["gpt-4o-mini-transcribe", "gpt-4o-transcribe", "whisper-1"]),
-    service("translation", { context: true, glossary: true, styles: true }, ["gpt-4o-mini", "gpt-4o"]),
-    service("speech", { streaming: true, speakingStyle: true, speed: true }, ["gpt-4o-mini-tts", "tts-1"]),
-  ]),
+  provider("windows", "Windows voices", "The voices installed in Windows. They work at once, but sound less natural than others.", [service("speech", { speed: true })], {
+    ...onThisComputer,
+    privacyNote: "Windows creates the voice on this computer. Nothing is sent anywhere.",
+  }),
   provider(
-    "open_ai_compatible",
-    "Compatible server",
-    "Any server with the same interface as OpenAI, also on your own network.",
-    [service("recognition", { languageDetection: true }), service("translation", { context: true, glossary: true, styles: true })],
-    { customEndpoint: true, defaultEndpoint: "http://localhost:8000/v1", needsKey: false, keyUrl: null },
+    "open_ai",
+    "OpenAI",
+    "Recognition, translation and expressive AI voices with one paid account.",
+    [
+      service("recognition", { languageDetection: true }, ["gpt-transcribe"]),
+      service("translation", { context: true, glossary: true, styles: true }, ["gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol"], EVERY),
+      service("speech", { streaming: true, speakingStyle: true }, ["gpt-audio-1.5"], EVERY.filter((code) => !["bn", "te", "km", "lo", "my", "yue"].includes(code))),
+    ],
+    {
+      customEndpoint: true,
+      defaultEndpoint: "https://api.openai.com/v1",
+      privacyNote: "The audio of each spoken line, and the lines to translate or to speak, are sent to OpenAI.",
+    },
   ),
-  provider("deep_l", "DeepL", "Precise translation of 30 languages.", [
-    service("translation", { context: true, glossary: true, styles: true }, [], ["vi", "en", "zh-Hans", "ja", "ko", "fr", "de", "es", "pt", "it", "ru", "ar", "id"]),
-  ]),
-  provider("google_cloud", "Google Cloud", "Translation and voices in many languages.", [
-    service("translation", { glossary: true }),
-    service("speech", { speed: true }),
-  ]),
-  provider("eleven_labs", "ElevenLabs", "Very natural voices.", [
-    service("speech", { streaming: true, stability: true, similarity: true, speakingStyle: true, voiceCloning: true, speed: true }, ["eleven_flash_v2_5", "eleven_multilingual_v2"]),
-  ]),
+  provider(
+    "deep_l",
+    "DeepL",
+    "Natural translations that take the previous lines into account. There is a free plan with a monthly limit. Most styles have no effect in a few languages, for example Hindi and Malay.",
+    [service("translation", { context: true, glossary: true, styles: true }, ["automatic", "fast", "quality"], EVERY)],
+    {
+      customEndpoint: true,
+      defaultEndpoint: "https://api.deepl.com",
+      privacyNote: "The original text of each line and of a few lines before it is sent to DeepL, but no sound.",
+    },
+  ),
+  provider(
+    "google_cloud",
+    "Google Cloud",
+    "Fast translations and a large choice of voices with one key. The translation looks at each line on its own. Your Google Cloud project needs the Cloud Translation API, the Cloud Text-to-Speech API, or both.",
+    [service("translation", { glossary: true }, ["nmt"], EVERY), service("speech", { speed: true, speakingStyle: true }, [], EVERY.filter((code) => !["fa", "km", "lo", "my"].includes(code)))],
+    {
+      privacyNote:
+        "The original text of each line is sent to Google when it translates, and the translated text when it speaks, but no sound.",
+    },
+  ),
+  provider(
+    "eleven_labs",
+    "ElevenLabs",
+    "Very natural voices, including your own cloned voices, and accurate speech recognition. Needs an account; both services use up its credits.",
+    [
+      service("speech", { streaming: true, stability: true, similarity: true, speakingStyle: true, voiceCloning: true, speed: true }, ["eleven_v4", "eleven_flash_v2_5"]),
+      service("recognition", { languageDetection: true, wordTimestamps: true }, ["scribe_v3", "scribe_v2"], EVERY),
+    ],
+    {
+      customEndpoint: true,
+      defaultEndpoint: "https://api.elevenlabs.io",
+      privacyNote: "The text of each line that is spoken, and the audio of each line that is recognised, is sent to ElevenLabs.",
+    },
+  ),
   provider(
     "azure_speech",
     "Azure Speech",
-    "Voices with regional accents and speaking styles.",
-    [service("recognition", { streaming: true }), service("speech", { streaming: true, speakingStyle: true, speed: true })],
-    { needsRegion: true },
+    "Several hundred clear voices of Microsoft in nearly every language, with speaking styles for some of them. Needs an Azure account with a Speech resource.",
+    [service("speech", { streaming: true, speakingStyle: true, speed: true }, [], EVERY)],
+    {
+      needsRegion: true,
+      customEndpoint: true,
+      privacyNote: "The text of each line that is spoken is sent to Microsoft Azure, to the region of your resource.",
+    },
+  ),
+  provider(
+    "open_ai_compatible",
+    "OpenAI-compatible server",
+    "Your own server or another service with the OpenAI interface, for example Groq, Ollama, LM Studio, speaches, Kokoro-FastAPI or LocalAI.",
+    [
+      service("recognition", { languageDetection: true, wordTimestamps: true }),
+      service("translation", { context: true, glossary: true, styles: true }, [], EVERY),
+      service("speech", { streaming: true, speed: true }),
+    ],
+    {
+      needsKey: false,
+      keyUrl: null,
+      customEndpoint: true,
+      privacyNote: "Audio and text are sent to the server whose address you enter, which can be this computer.",
+    },
   ),
 ];
 
@@ -189,6 +244,11 @@ export const connections: Connection[] = [
     statusMessage: "ElevenLabs rejected the API key.",
   }),
 ];
+
+/** What a server at home lists. */
+export const serverModels: ModelOption[] = ["gemma3:12b", "qwen3:8b", "hf.co/Systran/faster-distil-whisper-large-v3.5-ct2-int8_float16"].map(
+  (id) => ({ id, name: id, description: "" }),
+);
 
 export const speakers: SpeakerProfile[] = [
   { number: 1, name: "Mara", voiceType: "female" as const, voiceId: "F1", speechMs: 94_000 },
@@ -358,8 +418,8 @@ const model = (id: string, kind: LocalModel["kind"], name: string, description: 
   description,
   languages: [],
   downloadBytes: megabytes * 1_000_000,
-  license: "Apache 2.0",
-  licenseUrl: null,
+  license: "Apache-2.0",
+  licenseUrl: "https://example.com/license",
   sourceUrl: "https://example.com/model",
   speed: 4,
   quality: 4,
@@ -369,17 +429,22 @@ const model = (id: string, kind: LocalModel["kind"], name: string, description: 
 });
 
 export const localModels: LocalModel[] = [
-  model("cohere-transcribe-2-nano", "recognition", "Cohere Transcribe 2 Nano", "Fast and accurate in 14 languages, with Vietnamese, Chinese and Japanese.", 243, {
+  model("cohere-transcribe-2-nano", "recognition", "Cohere Transcribe 2 Nano", "Recognises speech in 14 languages, Vietnamese included. The best choice for most people: accurate, and several times faster than the speaker even on a laptop.", 955, {
     languages: ["vi", "en", "zh-Hans", "ja", "ko", "fr", "de", "es", "pt", "it", "ar", "nl", "pl", "el"],
     recommended: true,
     installed: true,
     speed: 5,
     quality: 5,
   }),
-  model("parakeet-tdt-0.6b-v3", "recognition", "Parakeet TDT 0.6B v3", "25 European languages with exact word times.", 670, { license: "CC BY 4.0", speed: 5 }),
-  model("whisper-small", "recognition", "Whisper small", "99 languages. Slower, and weak in Vietnamese.", 610, { license: "MIT", speed: 2, quality: 3 }),
-  model("hy-mt3-1.8b", "translation", "Hy-MT3 1.8B", "Natural translation with the context of the dialogue.", 1130, { recommended: true, installed: true, speed: 3 }),
-  model("supertonic-3", "voice", "Supertonic 3", "Ten voices for 31 languages.", 265, { recommended: true, license: "OpenRAIL-M" }),
+  model("parakeet-tdt-0.6b-v3", "recognition", "Parakeet TDT 0.6B v3", "Recognises speech in 25 European languages and knows the time of every word. Does not know Vietnamese, Chinese, Japanese or Korean.", 670, { languages: "en es fr de bg hr cs da nl et fi el hu it lv lt pl pt ro sk sl sv ru uk".split(" "), license: "CC-BY-4.0", speed: 5 }),
+  model("qwen3-asr-0.6b", "recognition", "Qwen3-ASR 0.6B", "Recognises speech in 30 languages, among them Thai, Hindi, Indonesian, Malay and Cantonese. Keeps up with the speaker on a laptop, but subtitles appear later than with the smaller models.", 987, {
+    languages: "zh-Hans zh-Hant en yue ar de fr es pt id it ko ru th vi ja tr hi ms nl sv da fi pl cs tl fa el hu ro".split(" "),
+    speed: 3,
+  }),
+  model("whisper-small", "recognition", "Whisper small", "Recognises speech in 99 languages and detects the language by itself. For languages that the other models do not know. Slow on a laptop, and weak in Vietnamese.", 376, { languages: EVERY.filter((code) => code !== "yue"), license: "MIT", speed: 2, quality: 3 }),
+  model("hy-mt3-1.8b", "translation", "Hy-MT3 1.8B", "Translates between all languages of LINGUA and takes the conversation into account. A subtitle line takes one to two seconds on a laptop.", 1264, { recommended: true, installed: true, speed: 3 }),
+  model("supertonic-3", "voice", "Supertonic 3", "Ten natural voices, five female and five male, that speak 31 languages, Vietnamese included. Does not speak Chinese, Thai or Malay.", 146, { languages: "en ko ja ar bg cs da de el es et fi fr hi hr hu id it lt lv nl pl pt ro ru sk sl sv tr uk vi".split(" "), recommended: true, license: "OpenRAIL-M" }),
+  model("piper-vi-vais1000", "voice", "Piper Vietnamese", "One female voice with a northern accent that speaks only Vietnamese. Small and quick, but it sounds plainer than Supertonic.", 64, { languages: ["vi"], license: "CC-BY-4.0", speed: 5, quality: 3 }),
   model("campplus", "speaker_identification", "CAM++", "Tells speakers apart by their voice.", 28, { recommended: true, installed: true, speed: 5 }),
 ];
 
