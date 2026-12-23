@@ -159,6 +159,28 @@ fn sentence_ends(text: &str) -> Vec<usize> {
     ends
 }
 
+/// True when another word has begun after `at`.
+fn goes_on(text: &str, at: usize) -> bool {
+    text[at..].chars().any(char::is_alphanumeric)
+}
+
+/// End of the first sentence in a text that goes on, in bytes. Very short sentences are taken
+/// together with the next one.
+pub fn first_sentence(text: &str) -> Option<usize> {
+    sentence_ends(text).into_iter().find(|at| weight(&text[..*at]) >= SHORT_PIECE && goes_on(text, *at))
+}
+
+/// The same for the last part that ends with a comma.
+pub fn last_clause(text: &str) -> Option<usize> {
+    let spaced = |at: usize| text[at..].starts_with(' ');
+    let end = |(at, c): (usize, char)| {
+        let at = at + c.len_utf8();
+        let closes = matches!(c, '、' | '，' | '；' | '،' | '؛') || matches!(c, ',' | ';' | ':') && spaced(at);
+        (closes && weight(&text[..at]) >= SHORT_PIECE && goes_on(text, at)).then_some(at)
+    };
+    text.char_indices().rev().find_map(end)
+}
+
 /// Splits a long line at sentence ends, close to its middle, until every piece
 /// is comfortable to read. The time is shared out by reading effort.
 pub fn split_long(text: &str, start_ms: i64, end_ms: i64) -> Vec<Piece> {
@@ -279,6 +301,25 @@ mod tests {
         assert_eq!(count("何してるの？早く来て。"), 2);
         assert_eq!(count("Wait... what?"), 1);
         assert_eq!(count("no end"), 0);
+    }
+
+    #[test]
+    fn a_text_that_goes_on_can_be_cut_after_a_sentence_or_a_comma() {
+        let sentence = |t: &'static str| first_sentence(t).map(|at| &t[..at]);
+        assert_eq!(sentence("Where have you been? I was"), Some("Where have you been?"));
+        assert_eq!(sentence("Where have you been?"), None, "nothing follows yet");
+        assert_eq!(sentence("Yes. I know. But that is not all. We"), Some("Yes. I know. But that is not all."));
+        assert_eq!(sentence("Yes. I know. We"), None, "too short for a line");
+        assert_eq!(sentence("昨日はどこに行っていたの？ずっと"), Some("昨日はどこに行っていたの？"));
+
+        let clause = |t: &'static str| last_clause(t).map(|at| &t[..at]);
+        assert_eq!(
+            clause("If I had known that, I would not have come, but"),
+            Some("If I had known that, I would not have come,")
+        );
+        assert_eq!(clause("If I had known that,"), None);
+        assert_eq!(clause("They paid us 10,000 dollars for"), None);
+        assert_eq!(clause("昨日は雨が降っていたので、家に"), Some("昨日は雨が降っていたので、"));
     }
 
     #[test]

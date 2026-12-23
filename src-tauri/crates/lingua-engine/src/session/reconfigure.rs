@@ -1,7 +1,6 @@
 //! Carries changed settings into the running session.
 
 use super::{Breaker, Recognition, Session, Slot, Translation, Voice, listen, listening_source, wants_translation};
-use lingua_audio::dsp::segmenter::SegmenterConfig;
 use lingua_types::{ActiveService, AppResult, Settings};
 use std::sync::Arc;
 
@@ -50,7 +49,11 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, stale: &[
     let general = general(old) != general(new);
     let is_stale = |service: &ActiveService| stale.contains(&service.connection_id);
 
-    let recognition = |s: &Settings| (s.recognition.service.clone(), s.recognition.source_language.clone());
+    // The mode decides which model writes along.
+    let recognition = |s: &Settings| {
+        let r = &s.recognition;
+        (r.service.clone(), r.source_language.clone(), r.latency_mode)
+    };
     if general || recognition(old) != recognition(new) || is_stale(&session.recognition().service.info) {
         change_recognition(session, new).await;
     }
@@ -101,12 +104,14 @@ async fn change_recognition(session: &Session, settings: &Settings) {
     let opened = async {
         let service = session.ports.services.recognizer(settings)?;
         service.worker.prepare().await?;
-        AppResult::Ok(service)
+        let live = service.worker.listen().await?;
+        AppResult::Ok((service, live))
     };
     match opened.await {
-        Ok(service) => {
+        Ok((service, live)) => {
             session.board.update(|s| s.recognition = Some(service.info.clone()));
             session.stages_mut().recognition = Arc::new(Recognition { service, breaker: Breaker::default() });
+            session.tell_ears(listen::Command::Write(live));
         }
         // The old provider may go on, unless the user has just forbidden it.
         Err(error) if settings.privacy.local_only && !session.recognition().service.info.is_local => {
@@ -119,8 +124,8 @@ async fn change_recognition(session: &Session, settings: &Settings) {
 fn tune(session: &Session, settings: &Settings) {
     match session.ports.services.voice_detector(settings) {
         Ok(detector) => {
-            let config = SegmenterConfig::for_mode(settings.recognition.latency_mode);
-            session.tell_ears(listen::Command::Tune { detector, config });
+            let mode = settings.recognition.latency_mode;
+            session.tell_ears(listen::Command::Tune { detector, mode });
         }
         Err(error) => session.board.problem("The voice detector was not changed", &error),
     }

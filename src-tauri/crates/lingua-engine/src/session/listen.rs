@@ -3,13 +3,14 @@
 //! Runs on a thread of its own, because audio must never wait for anything.
 
 use super::Session;
+use super::write::{Speech, Writer};
 use crate::queue::{Heard, HeardKind};
 use lingua_audio::capture::{CaptureEvent, CaptureStream};
 use lingua_audio::dsp::level::{LevelControl, Meter};
 use lingua_audio::dsp::segmenter::{SegmentEnd, SegmentEvent, Segmenter, SegmenterConfig};
 use lingua_audio::dsp::{FRAME_LEN, SPEECH_RATE, rms};
-use lingua_providers::VoiceDetector;
-use lingua_types::{AppError, AudioLevels, CaptureSource, ErrorCode, NoticeLevel};
+use lingua_providers::{Live, VoiceDetector};
+use lingua_types::{AppError, AudioLevels, CaptureSource, ErrorCode, LatencyMode, NoticeLevel};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::Duration;
@@ -19,8 +20,10 @@ pub(super) enum Command {
     Source(CaptureStream),
     Tune {
         detector: Box<dyn VoiceDetector>,
-        config: SegmenterConfig,
+        mode: LatencyMode,
     },
+    /// Another recogniser writes along, or none.
+    Write(Option<Live>),
 }
 
 /// Audio behind one update of the meters, 50 ms.
@@ -28,13 +31,19 @@ const METER_UPDATE: usize = SPEECH_RATE as usize / 20;
 /// Audio behind one bar, 10 ms.
 const METER_BAR: usize = SPEECH_RATE as usize / 100;
 
-pub(super) fn spawn(session: Arc<Session>, stream: CaptureStream, detector: Box<dyn VoiceDetector>) {
+pub(super) fn spawn(
+    session: Arc<Session>,
+    stream: CaptureStream,
+    detector: Box<dyn VoiceDetector>,
+    live: Option<Live>,
+) {
     let (sender, commands) = channel();
     *session.ears.lock().unwrap_or_else(|e| e.into_inner()) = Some(sender);
-    let config = SegmenterConfig::for_mode(session.settings().recognition.latency_mode);
+    let mode = session.settings().recognition.latency_mode;
     let shared = session.clone();
     let spawned = std::thread::Builder::new().name("lingua-listen".into()).spawn(move || {
-        let mut ears = Ears::new(detector, config);
+        let mut ears = Ears::new(detector, mode);
+        ears.write_with(&shared, live);
         run(&shared, stream, &commands, &mut ears);
         ears.finish(&shared);
         shared.heard.close();
@@ -45,7 +54,7 @@ pub(super) fn spawn(session: Arc<Session>, stream: CaptureStream, detector: Box<
     }
 }
 
-fn run(session: &Session, mut stream: CaptureStream, commands: &Receiver<Command>, ears: &mut Ears) {
+fn run(session: &Arc<Session>, mut stream: CaptureStream, commands: &Receiver<Command>, ears: &mut Ears) {
     while !session.hush.is_cancelled() {
         while let Ok(command) = commands.try_recv() {
             match command {
@@ -56,9 +65,14 @@ fn run(session: &Session, mut stream: CaptureStream, commands: &Receiver<Command
                     session.capture_changed(next.info.clone(), next.control.clone());
                     stream = next;
                 }
-                Command::Tune { detector, config } => {
+                Command::Tune { detector, mode } => {
                     ears.interrupt(session);
-                    ears.tune(detector, config);
+                    (ears.detector, ears.mode) = (detector, mode);
+                    ears.configure();
+                }
+                Command::Write(live) => {
+                    ears.interrupt(session);
+                    ears.write_with(session, live);
                 }
             }
         }
@@ -90,7 +104,9 @@ fn ended(session: &Session, error: Option<AppError>) {
 
 struct Ears {
     detector: Box<dyn VoiceDetector>,
+    mode: LatencyMode,
     segmenter: Segmenter,
+    writer: Option<Writer>,
     level: LevelControl,
     meter: Meter,
     metered: usize,
@@ -103,10 +119,12 @@ struct Ears {
 }
 
 impl Ears {
-    fn new(detector: Box<dyn VoiceDetector>, config: SegmenterConfig) -> Self {
+    fn new(detector: Box<dyn VoiceDetector>, mode: LatencyMode) -> Self {
         Self {
             detector,
-            segmenter: Segmenter::new(config),
+            mode,
+            segmenter: Segmenter::new(SegmenterConfig::for_mode(mode)),
+            writer: None,
             level: LevelControl::default(),
             meter: Meter::new(METER_BAR),
             metered: 0,
@@ -134,6 +152,13 @@ impl Ears {
                 self.loudest = self.loudest.max(loudness);
             }
             self.segmenter.push(&frame, self.speech, &mut self.events);
+            if let Some(writer) = &self.writer {
+                // What ends a line must come before the sound of the next one.
+                self.events.drain(..).for_each(|event| writer.line(heard(event, &mut self.loudest)));
+                if let Some((index, start_ms, samples)) = self.segmenter.fresh() {
+                    writer.hear(Speech { index, start_ms, samples: samples.to_vec(), level: self.loudest });
+                }
+            }
         }
         session.clock.heard(self.segmenter.now_ms());
         self.hand_over(session);
@@ -156,41 +181,11 @@ impl Ears {
 
     fn hand_over(&mut self, session: &Session) {
         for event in self.events.drain(..) {
-            let heard = match event {
-                SegmentEvent::Preview { index, start_ms, speech_end_ms, samples, settled } => Heard {
-                    index,
-                    start_ms,
-                    speech_end_ms,
-                    end_ms: start_ms + (samples.len() as i64 * 1000 / SPEECH_RATE as i64),
-                    samples: samples.into(),
-                    level: self.loudest,
-                    kind: HeardKind::Preview { settled },
-                },
-                SegmentEvent::Finished { index, start_ms, speech_end_ms, end_ms, samples, end } => Heard {
-                    index,
-                    start_ms,
-                    speech_end_ms,
-                    end_ms,
-                    samples: samples.into(),
-                    level: std::mem::take(&mut self.loudest),
-                    kind: HeardKind::Final { cut: end == SegmentEnd::MaxLength },
-                },
-                SegmentEvent::Discarded { index } => {
-                    self.loudest = 0.0;
-                    let now = self.segmenter.now_ms();
-                    Heard {
-                        index,
-                        start_ms: now,
-                        speech_end_ms: now,
-                        end_ms: now,
-                        samples: Arc::from([]),
-                        level: 0.0,
-                        kind: HeardKind::Discarded,
-                    }
-                }
-            };
-            let lost = session.heard.push(heard);
-            session.overloaded(&lost);
+            let heard = heard(event, &mut self.loudest);
+            match &self.writer {
+                Some(writer) => writer.line(heard),
+                None => session.hand_over(heard),
+            }
         }
     }
 
@@ -204,13 +199,68 @@ impl Ears {
         session.board.activity(|a| a.hearing_speech = false);
     }
 
-    fn tune(&mut self, detector: Box<dyn VoiceDetector>, config: SegmenterConfig) {
-        self.detector = detector;
-        self.segmenter.set_config(config);
+    /// Lets another recogniser write along. The one before finishes its lines first.
+    fn write_with(&mut self, session: &Arc<Session>, live: Option<Live>) {
+        if let Some(writer) = self.writer.take() {
+            writer.finish();
+        }
+        match live.map(|live| Writer::spawn(session, live)).transpose() {
+            Ok(writer) => self.writer = writer,
+            Err(error) => session.fail(error),
+        }
+        self.configure();
+    }
+
+    fn configure(&mut self) {
+        let finds_sentences = self.writer.as_ref().is_some_and(|w| !w.is_draft);
+        let config = if finds_sentences { SegmenterConfig::for_live } else { SegmenterConfig::for_mode };
+        self.segmenter.set_config(config(self.mode));
     }
 
     fn finish(&mut self, session: &Session) {
         self.interrupt(session);
+        if let Some(writer) = self.writer.take() {
+            writer.finish();
+        }
         session.ports.events.levels(AudioLevels { peak: 0.0, rms: 0.0, speech: false, bars: vec![] });
+    }
+}
+
+/// `loudest` is the loudest frame of the open line.
+fn heard(event: SegmentEvent, loudest: &mut f32) -> Heard {
+    match event {
+        SegmentEvent::Preview { index, start_ms, speech_end_ms, samples, settled } => Heard {
+            index,
+            start_ms,
+            speech_end_ms,
+            end_ms: start_ms + (samples.len() as i64 * 1000 / SPEECH_RATE as i64),
+            samples: samples.into(),
+            level: *loudest,
+            kind: HeardKind::Preview { settled },
+            written: None,
+        },
+        SegmentEvent::Finished { index, start_ms, speech_end_ms, end_ms, samples, end } => Heard {
+            index,
+            start_ms,
+            speech_end_ms,
+            end_ms,
+            samples: samples.into(),
+            level: std::mem::take(loudest),
+            kind: HeardKind::Final { cut: end == SegmentEnd::MaxLength },
+            written: None,
+        },
+        SegmentEvent::Discarded { index } => {
+            *loudest = 0.0;
+            Heard {
+                index,
+                start_ms: 0,
+                speech_end_ms: 0,
+                end_ms: 0,
+                samples: Arc::from([]),
+                level: 0.0,
+                kind: HeardKind::Discarded,
+                written: None,
+            }
+        }
     }
 }
