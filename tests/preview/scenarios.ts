@@ -78,7 +78,14 @@ export const SCENARIOS = {
           warning: null,
         },
       });
-      return { ...running, status, settings: { ...first.settings, features } };
+      const { translation, dubbing } = first.settings;
+      const settings = {
+        ...first.settings,
+        features,
+        translation: { ...translation, service: { connectionId: "openai", model: null } },
+        dubbing: { ...dubbing, service: { connectionId: "elevenlabs", model: null } },
+      };
+      return { ...running, status, settings };
     },
     events: [
       { type: "activity", activity: { hearingSpeech: false, transcribing: 0, translating: 1, generatingVoice: 1, playingVoice: true } },

@@ -1,7 +1,8 @@
 /** Toasts. Every error that is not shown in place goes through `showError`. */
 import { toast } from "sonner";
 import { toAppError } from "@/lib/ipc";
-import { navigate, type Route } from "@/stores/router";
+import { appStore } from "@/stores/backend";
+import { navigate, type Route, type SettingsSection } from "@/stores/router";
 import type { AppError, ErrorCode, Notice } from "@/types";
 
 export interface NoticeAction {
@@ -11,13 +12,48 @@ export interface NoticeAction {
 
 const open = (label: string, route: Route): NoticeAction => ({ label, onClick: () => navigate(route) });
 
-/** The place where the user can solve a problem, when there is one. */
-export function solutionFor(code: ErrorCode | null): NoticeAction | undefined {
+/**
+ * The settings section where the provider of the failed job is chosen. An error does not say which job
+ * failed, but its text names the connection. A provider without a job is found in the general list.
+ */
+function providerSection(text: string): SettingsSection {
+  const { backend } = appStore.getState();
+  if (!backend) return "general";
+  const { settings, connections, setup } = backend;
+  const { translatedSubtitles, voice } = settings.features;
+  const ownVoice = settings.dubbing.voices[settings.translation.targetLanguage]?.connectionId;
+  const jobs = [
+    { section: "recognition", needed: true, used: [settings.recognition.service.connectionId] },
+    { section: "translation", needed: translatedSubtitles || voice, used: [settings.translation.service.connectionId] },
+    // A chosen voice speaks through its own provider.
+    { section: "speech", needed: voice, used: [ownVoice ?? settings.dubbing.service.connectionId] },
+  ] as const;
+  const needed = jobs.filter((job) => job.needed);
+
+  const reported = needed.find(({ section }) => {
+    const problem = setup.status?.[section].problem;
+    return problem && text.includes(problem.message);
+  });
+  if (reported) return reported.section;
+
+  const named = connections
+    .filter(({ name }) => text.includes(name))
+    // "OpenAI" is also a part of "OpenAI at work".
+    .toSorted((a, b) => b.name.length - a.name.length)[0];
+  const suspects = named ? [named] : connections.filter(({ builtin }) => !builtin);
+  return needed.find(({ used }) => suspects.some(({ id }) => used.includes(id)))?.section ?? "general";
+}
+
+/** The place where the user can solve a problem, when there is one. `text` is what the error says. */
+export function solutionFor(code: ErrorCode | null, text = ""): NoticeAction | undefined {
   switch (code) {
     case "missing_api_key":
     case "invalid_api_key":
     case "quota_exceeded":
-      return open("Check providers", { page: "settings", section: "translation" });
+      return {
+        label: "Check providers",
+        onClick: () => navigate({ page: "settings", section: providerSection(text) }),
+      };
     case "provider_not_configured":
     case "model_not_installed":
       return open("Open setup", { page: "setup" });
@@ -35,7 +71,10 @@ export function solutionFor(code: ErrorCode | null): NoticeAction | undefined {
 
 const READ_MS = { info: 5000, success: 4000, warning: 8000, error: 10_000 };
 
-export function showNotice({ level, title, message, code }: Notice, action = solutionFor(code)) {
+export function showNotice(
+  { level, title, message, code }: Notice,
+  action = solutionFor(code, `${title} ${message ?? ""}`),
+) {
   // One toast per problem. The same failure for ten lines in a row must not fill the screen.
   const id = code ?? `${level}:${title}`;
   toast[level](title, { id, description: message ?? undefined, duration: READ_MS[level], action });

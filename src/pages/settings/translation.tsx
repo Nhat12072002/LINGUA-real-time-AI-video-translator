@@ -1,0 +1,57 @@
+import { ContextLinesSetting, TranslationStyleSetting } from "@/components/controls/translation";
+import { CapabilityMatrix } from "@/components/providers/capability-matrix";
+import { ServiceChoice } from "@/components/providers/service-choice";
+import { describeService, useConnection, useProvider } from "@/components/providers/services";
+import { Button } from "@/components/ui/button";
+import { Panel, SettingRow } from "@/components/ui/panel";
+import { Switch } from "@/components/ui/switch";
+import { navigate } from "@/stores/router";
+import { useSection } from "@/stores/settings";
+import { Column } from "./column";
+import { SeeAlso } from "./see-also";
+
+function GlossarySetting() {
+  const [{ useGlossary, service }, setTranslation] = useSection("translation");
+  const provider = useProvider(useConnection(service.connectionId)?.kind);
+  const supported = describeService(provider, "translation")?.capabilities.glossary ?? true;
+  return (
+    <SettingRow
+      label="Use my glossary"
+      description={
+        supported
+          ? "Names and terms are translated the way you have written them down."
+          : `${provider?.name ?? "The chosen provider"} cannot use a glossary.`
+      }
+    >
+      <div className="flex items-center gap-4">
+        <Button size="sm" variant="ghost" onClick={() => navigate({ page: "glossary" })}>
+          Open glossary
+        </Button>
+        {supported ? (
+          <Switch checked={useGlossary} onChange={(on) => void setTranslation({ useGlossary: on })} />
+        ) : (
+          <span className="text-ink-3">Not available</span>
+        )}
+      </div>
+    </SettingRow>
+  );
+}
+
+export function TranslationSection() {
+  return (
+    <Column>
+      <Panel title="Who translates" padded={false}>
+        <ServiceChoice service="translation" />
+      </Panel>
+      <Panel title="How it translates" padded={false}>
+        <TranslationStyleSetting />
+        <ContextLinesSetting />
+        <GlossarySetting />
+      </Panel>
+      <SeeAlso labels={["Languages", "Models on this computer", "Providers"]} />
+      <Panel title="Compare translation providers">
+        <CapabilityMatrix service="translation" />
+      </Panel>
+    </Column>
+  );
+}

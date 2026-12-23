@@ -1,0 +1,178 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { getBackend } from "@/stores/backend";
+import { resetRouter, SETTINGS_SECTIONS, type SettingsSection, useRoute } from "@/stores/router";
+import { settingsSaved } from "@/stores/settings";
+import { disconnect } from "@/stores/start";
+import { exampleStatus, startApp } from "@/test/app";
+import { defaultSettings } from "@/test/backend";
+import type { Bootstrap, Settings } from "@/types";
+// The real descriptions of the providers, so that the sections show what the application shows.
+import * as data from "../../../tests/preview/data";
+import { ENTRIES } from "./entries";
+import SettingsPage from "./index";
+import { findLabel } from "./jump";
+
+beforeEach(() => {
+  // jsdom has neither a canvas nor animations.
+  Object.defineProperty(HTMLCanvasElement.prototype, "getContext", { configurable: true, value: () => null });
+  Object.defineProperty(Element.prototype, "animate", { configurable: true, value: () => undefined });
+});
+afterEach(disconnect);
+
+function CurrentSection() {
+  const route = useRoute();
+  return route.page === "settings" ? <SettingsPage section={route.section} /> : null;
+}
+
+/** Shows one section. `sessions` is the number of saved sessions. */
+async function openSection(
+  section: SettingsSection,
+  { change, state, sessions = 5 }: { change?: (settings: Settings) => void; state?: Partial<Bootstrap>; sessions?: number } = {},
+) {
+  const settings = defaultSettings();
+  settings.general.setupDone = true;
+  change?.(settings);
+  let total = sessions;
+  const backend = await startApp({
+    state: { settings, providers: data.providers, connections: data.connections, ...state },
+    commands: {
+      list_local_models: () => data.localModels,
+      list_voices: () => data.voices,
+      list_audio_devices: () => data.devices,
+      list_audio_apps: () => data.audioApps,
+      list_service_models: () => [],
+      list_sessions: () => ({ sessions: [], total }),
+      delete_all_sessions: () => {
+        total = 0;
+      },
+      reset_settings: () => defaultSettings(),
+      open_folder: () => null,
+    },
+  });
+  resetRouter({ page: "settings", section });
+  render(
+    <TooltipProvider>
+      <CurrentSection />
+    </TooltipProvider>,
+  );
+  return backend;
+}
+
+const settings = () => getBackend().settings;
+
+it("has every setting that the search can find in the section it names", async () => {
+  await openSection("general");
+  for (const section of SETTINGS_SECTIONS) {
+    act(() => resetRouter({ page: "settings", section }));
+    const labels = ENTRIES.filter((entry) => entry.section === section).map(({ label }) => label);
+    expect(labels).not.toHaveLength(0);
+    // Some parts wait for a list from the backend.
+    await waitFor(() =>
+      expect(labels.filter((label) => !findLabel(screen.getByRole("tabpanel"), label))).toEqual([]),
+    );
+  }
+});
+
+it("jumps from the search to a setting of another section", async () => {
+  await openSection("general");
+  await userEvent.keyboard("{Control>}f{/Control}tray");
+  expect(screen.getByRole("option")).toHaveTextContent("Keep running when the window is closed");
+  await userEvent.clear(screen.getByRole("combobox", { name: "Search settings" }));
+  await userEvent.keyboard("ram start{Enter}");
+  expect(screen.getByRole("tab", { name: "Performance" })).toHaveAttribute("aria-selected", "true");
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Keep models in memory" })).toHaveFocus());
+  expect(screen.queryByRole("option")).not.toBeInTheDocument();
+});
+
+it("asks before a shorter time deletes sessions", async () => {
+  await openSection("privacy", { change: ({ privacy }) => (privacy.historyDays = 90) });
+  await screen.findByText("5 sessions are saved.");
+  const choose = async (name: string) => {
+    await userEvent.click(screen.getByRole("combobox", { name: "Delete old sessions" }));
+    await userEvent.click(await screen.findByRole("option", { name }));
+  };
+  await choose("After 7 days");
+  const question = await screen.findByRole("alertdialog", { name: "Delete sessions after 7 days?" });
+  await userEvent.click(within(question).getByRole("button", { name: "Cancel" }));
+  await settingsSaved();
+  expect(settings().privacy.historyDays).toBe(90);
+
+  await choose("After 7 days");
+  await userEvent.click(await screen.findByRole("button", { name: "Delete old sessions" }));
+  await waitFor(() => expect(settings().privacy.historyDays).toBe(7));
+
+  // A longer time deletes nothing.
+  await choose("After a year");
+  await waitFor(() => expect(settings().privacy.historyDays).toBe(365));
+  expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+});
+
+it("deletes the whole history only after a question, and not during a session", async () => {
+  const backend = await openSection("privacy", { state: { status: exampleStatus("listening") } });
+  const button = screen.getByRole("button", { name: "Delete history" });
+  expect(await screen.findByText("Stop the running session first.")).toBeInTheDocument();
+  expect(button).toBeDisabled();
+
+  await act(() => backend.emit({ type: "status", status: exampleStatus("idle") }));
+  await waitFor(() => expect(button).toBeEnabled());
+  await userEvent.click(button);
+  expect(backend.argsOf("delete_all_sessions")).toHaveLength(0);
+  const question = await screen.findByRole("alertdialog");
+  await userEvent.click(within(question).getByRole("button", { name: "Delete history" }));
+  expect(await screen.findByText("Nothing is saved.")).toBeInTheDocument();
+  expect(backend.argsOf("delete_all_sessions")).toHaveLength(1);
+});
+
+it("names the providers that get data, and moves their jobs to this computer", async () => {
+  await openSection("privacy", {
+    change: ({ features, recognition, translation, dubbing }) => {
+      features.voice = true;
+      recognition.service = { connectionId: "local", model: null };
+      translation.service = { connectionId: "openai", model: null };
+      dubbing.service = { connectionId: "elevenlabs", model: null };
+    },
+  });
+  expect(screen.getByText("While a session runs, OpenAI and ElevenLabs get data from you.")).toBeInTheDocument();
+  expect(screen.getAllByText("For you it does no recognition, so it gets text but no sound.")).toHaveLength(2);
+  await userEvent.click(screen.getByRole("switch", { name: "Keep everything on this computer" }));
+  expect(await screen.findByText("Nothing leaves this computer.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Use this computer" }));
+  await waitFor(() => expect(settings().translation.service.connectionId).toBe("local"));
+  expect(settings().dubbing.service.connectionId).toBe("local");
+  expect(screen.queryByRole("button", { name: "Use this computer" })).not.toBeInTheDocument();
+});
+
+it("resets the settings after a question that says what stays", async () => {
+  const backend = await openSection("advanced", { change: ({ general }) => (general.theme = "light") });
+  await userEvent.click(screen.getByRole("button", { name: "Reset settings" }));
+  const question = await screen.findByRole("alertdialog", { name: "Reset all settings?" });
+  expect(question).toHaveTextContent("Your accounts, keys, models, history, glossary and favourite voices stay.");
+  expect(backend.argsOf("reset_settings")).toHaveLength(0);
+  await userEvent.click(within(question).getByRole("button", { name: "Reset settings" }));
+  await waitFor(() => expect(settings().general.theme).toBe("dark"));
+});
+
+it("never lets the wait before speaking reach the limit for late lines", async () => {
+  await openSection("speech", {
+    change: ({ dubbing }) => {
+      dubbing.delayMs = 1000;
+      dubbing.maxLagMs = 3000;
+    },
+  });
+  act(() => screen.getByRole("slider", { name: "Wait before speaking" }).focus());
+  await userEvent.keyboard("{End}");
+  await waitFor(() => expect(settings().dubbing.delayMs).toBe(10_000));
+  expect(settings().dubbing.maxLagMs).toBe(12_000);
+});
+
+it("shows the measured numbers during a session", async () => {
+  const backend = await openSection("performance");
+  expect(screen.getByText("Nothing is running")).toBeInTheDocument();
+  await act(() => backend.emit({ type: "status", status: exampleStatus("listening") }));
+  await act(() => backend.emit({ type: "metrics", metrics: { ...data.metrics, cpuPercent: 23 } }));
+  expect(await screen.findByText("23%")).toBeInTheDocument();
+  expect(screen.queryByText("Nothing is running")).not.toBeInTheDocument();
+});
