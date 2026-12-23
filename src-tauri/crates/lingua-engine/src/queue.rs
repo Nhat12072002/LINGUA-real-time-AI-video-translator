@@ -11,6 +11,8 @@ use tokio::sync::Notify;
 pub struct Heard {
     pub index: u64,
     pub start_ms: i64,
+    /// Two pieces of the same line with the same end of speech contain the same words.
+    pub speech_end_ms: i64,
     pub end_ms: i64,
     pub samples: Arc<[f32]>,
     /// Loudness of the original sound, before it was brought to an even level.
@@ -18,13 +20,21 @@ pub struct Heard {
     pub kind: HeardKind,
 }
 
+impl Heard {
+    /// True for a settled preview of a line that is finished now, without another word.
+    pub fn has_words_of(&self, finished: &Self) -> bool {
+        self.kind == HeardKind::Preview { settled: true }
+            && matches!(finished.kind, HeardKind::Final { .. })
+            && (self.index, self.speech_end_ms) == (finished.index, finished.speech_end_ms)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeardKind {
-    Preview,
+    /// The line so far. `settled` means that it may be complete.
+    Preview { settled: bool },
     /// `cut` means that the speaker had not finished.
-    Final {
-        cut: bool,
-    },
+    Final { cut: bool },
     /// A line that had previews, or that continued a cut line, was only noise.
     Discarded,
 }
@@ -59,7 +69,7 @@ impl HeardQueue {
                 return dropped;
             }
             // Anything newer makes a waiting preview pointless.
-            state.items.retain(|i| i.kind != HeardKind::Preview);
+            state.items.retain(|i| !matches!(i.kind, HeardKind::Preview { .. }));
             state.items.push_back(item);
             while state.items.iter().filter(|i| matches!(i.kind, HeardKind::Final { .. })).count() > MAX_WAITING {
                 let oldest = state.items.iter().position(|i| matches!(i.kind, HeardKind::Final { .. }));
@@ -86,12 +96,19 @@ impl HeardQueue {
         }
     }
 
-    /// Completes when something waits that makes a running preview pointless.
-    pub async fn overtaken(&self) {
+    /// Completes when something waits that makes the `running` preview pointless.
+    pub async fn overtaken(&self, running: &Heard) {
+        let is_better = |waiting: &Heard| match waiting.kind {
+            // A new look at the middle of a line is no reason to throw work away.
+            HeardKind::Preview { settled } => settled,
+            HeardKind::Final { .. } => !running.has_words_of(waiting),
+            HeardKind::Discarded => true,
+        };
         loop {
             {
                 let state = self.lock();
-                if state.closed || state.items.iter().any(|i| i.kind != HeardKind::Preview) {
+                let same_line_is_over = state.items.iter().any(|i| running.has_words_of(i));
+                if state.items.iter().any(is_better) || state.closed && !same_line_is_over {
                     return;
                 }
             }
@@ -120,17 +137,19 @@ mod tests {
     use super::*;
 
     fn item(index: u64, kind: HeardKind) -> Heard {
-        Heard { index, start_ms: 0, end_ms: 1000, samples: Arc::from([]), level: 0.1, kind }
+        Heard { index, start_ms: 0, speech_end_ms: 900, end_ms: 1000, samples: Arc::from([]), level: 0.1, kind }
     }
     const FINAL: HeardKind = HeardKind::Final { cut: false };
+    const PREVIEW: HeardKind = HeardKind::Preview { settled: false };
+    const SETTLED: HeardKind = HeardKind::Preview { settled: true };
 
     #[tokio::test]
     async fn a_newer_line_replaces_a_waiting_preview() {
         let q = HeardQueue::default();
-        q.push(item(1, HeardKind::Preview));
-        q.push(item(1, HeardKind::Preview));
+        q.push(item(1, PREVIEW));
+        q.push(item(1, PREVIEW));
         q.push(item(1, FINAL));
-        q.push(item(2, HeardKind::Preview));
+        q.push(item(2, PREVIEW));
         assert_eq!(q.next().await.unwrap().kind, FINAL);
         assert_eq!(q.next().await.unwrap().index, 2);
         q.close();
@@ -162,18 +181,34 @@ mod tests {
     #[tokio::test]
     async fn a_running_preview_learns_about_the_finished_line() {
         let q = Arc::new(HeardQueue::default());
-        q.push(item(1, HeardKind::Preview));
-        q.next().await;
+        q.push(item(1, PREVIEW));
+        let running = q.next().await.unwrap();
         let overtaken = tokio::spawn({
             let q = q.clone();
-            async move { q.overtaken().await }
+            async move { q.overtaken(&running).await }
         });
-        q.push(item(1, HeardKind::Preview));
+        q.push(item(1, PREVIEW));
         tokio::task::yield_now().await;
         assert!(!overtaken.is_finished(), "a newer preview is no reason to stop");
         q.push(item(1, FINAL));
         overtaken.await.unwrap();
         assert_eq!(q.next().await.unwrap().kind, FINAL);
+    }
+
+    #[tokio::test]
+    async fn work_on_a_settled_line_goes_on_when_the_line_ends_without_another_word() {
+        let settled = item(1, SETTLED);
+        let is_overtaken = async |waiting: Heard| {
+            let q = HeardQueue::default();
+            q.push(waiting);
+            q.close();
+            tokio::time::timeout(std::time::Duration::from_millis(5), q.overtaken(&settled)).await.is_ok()
+        };
+        assert!(!is_overtaken(item(1, FINAL)).await);
+        assert!(is_overtaken(Heard { speech_end_ms: 1_900, ..item(1, FINAL) }).await, "there were more words");
+        assert!(is_overtaken(Heard { speech_end_ms: 1_900, ..item(1, SETTLED) }).await);
+        assert!(is_overtaken(item(1, HeardKind::Discarded)).await);
+        assert!(is_overtaken(item(2, FINAL)).await);
     }
 
     #[tokio::test]
