@@ -1,5 +1,5 @@
 import { RotateCcw, X } from "lucide-react";
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useEffect, useState } from "react";
 import { IconButton } from "@/components/ui/button";
 import { useFieldProps } from "@/components/ui/field";
 import { controlLook } from "@/components/ui/input";
@@ -91,6 +91,12 @@ function ShortcutField({ keys, saving, onChange, onProblem }: FieldProps) {
   // The modifiers that are held down while recording, `null` otherwise.
   const [held, setHeld] = useState<string[] | null>(null);
   const recording = held !== null;
+  useEffect(() => {
+    if (!recording) return;
+    const pause = (paused: boolean) => void ipc.pauseShortcuts(paused).catch(() => undefined);
+    pause(true);
+    return () => pause(false);
+  }, [recording]);
 
   const stop = () => setHeld(null);
 

@@ -71,6 +71,7 @@ pub fn run() {
             commands::list_glossary,
             commands::save_glossary_entry,
             commands::delete_glossary_entry,
+            commands::pause_shortcuts,
             commands::reset_overlay_position,
             commands::set_overlay_locked,
             commands::hide_overlay,

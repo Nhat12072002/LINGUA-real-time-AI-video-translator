@@ -256,6 +256,11 @@ pub async fn delete_glossary_entry(app: State<'_, App>, id: String) -> AppResult
 }
 
 #[tauri::command]
+pub fn pause_shortcuts(handle: AppHandle, paused: bool) {
+    shortcuts::pause(&handle, paused);
+}
+
+#[tauri::command]
 pub async fn reset_overlay_position(app: State<'_, App>) -> AppResult<()> {
     let reset = |settings: &mut Settings| {
         let overlay = &mut settings.overlay;

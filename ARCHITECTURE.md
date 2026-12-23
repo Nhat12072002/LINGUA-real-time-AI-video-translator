@@ -174,12 +174,14 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 | `list_glossary` | | `GlossaryEntry[]` |
 | `save_glossary_entry` | `input: GlossaryInput` | `GlossaryEntry` |
 | `delete_glossary_entry` | `id` | |
+| `pause_shortcuts` | `paused` | |
 | `reset_overlay_position` | | |
 | `open_folder` | `folder: "data" \| "models" \| "logs"` | |
 | `open_url` | `url` | |
 
 - `test_connection` works before a connection is saved. With an `id` and without a key it uses the stored key.
 - `preview_voice` and `speak_segment` play through their own small player. While a session runs, its voice waits until the sample is over.
+- `pause_shortcuts` is for the field that records new keys: known ones would do their work instead of reaching the page.
 - `open_url` accepts only the addresses that LINGUA itself shows: pages of the providers and the models.
 - The overlay window may call only `bootstrap`, `update_settings` (only the section `subtitles`), `set_overlay_locked` (`locked`) and `hide_overlay`.
 

@@ -36,6 +36,7 @@ const COMMANDS: &[&str] = &[
     "list_glossary",
     "save_glossary_entry",
     "delete_glossary_entry",
+    "pause_shortcuts",
     "reset_overlay_position",
     "set_overlay_locked",
     "hide_overlay",
