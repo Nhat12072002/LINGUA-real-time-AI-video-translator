@@ -104,6 +104,25 @@ describe("a translation that is still being written", () => {
   });
 });
 
+describe("a translation of words that are still being spoken", () => {
+  const draft = (translatedText: string, revision: number, change: Partial<TranscriptSegment> = {}) =>
+    segment(1, { revision, translatedText, translationStatus: "draft", transcriptionStatus: "partial", ...change });
+
+  it("follows the words", () => {
+    const schedule = play([0, draft("Bản", 1)], [300, draft("Bản dịch", 2)]);
+    const line = { translation: { text: "Bản dịch" }, speaking: true, writing: true };
+    expect(look(schedule, TRANSLATION, 300).lines).toMatchObject([line]);
+  });
+
+  it("is complete for a reader when the line is, although a better one may replace it", () => {
+    const whole = draft("Bản dịch", 2, { transcriptionStatus: "final" });
+    const schedule = play([0, draft("Bản", 1)], [2000, whole], [4000, translated(1, { revision: 3 })]);
+    expect(look(play([0, whole]), TRANSLATION, 0).lines[0]).toMatchObject({ speaking: false, writing: false });
+    expect(shown(schedule, TRANSLATION, 4000)).toEqual(["Bản dịch 1"]);
+    expect(look(schedule, TRANSLATION, 4000).next).toBe(7000);
+  });
+});
+
 describe("the order of the lines", () => {
   it("updates a line that is still being spoken", () => {
     const schedule = play([0, speaking(1, "What", 1)], [200, speaking(1, "What are", 2)]);

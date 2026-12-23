@@ -300,6 +300,17 @@ it("lets a translation grow without calling it a repetition", async () => {
   expect(row()).toHaveTextContent(/Anh làm gì ở đây\?$/);
 });
 
+it("shows a draft of the words so far, and of the whole line until a better translation is there", async () => {
+  const { say } = await openLive([]);
+  const open = { transcriptionStatus: "partial", translationStatus: "draft" } as const;
+  await say(exampleLine({ ...open, originalText: "What are you", translatedText: "Anh" }));
+  expect(row()).toHaveTextContent("What are you…Anh…");
+  await say(exampleLine({ revision: 2, translationStatus: "draft", translatedText: "Anh đang làm gì?" }));
+  expect(row()).toHaveTextContent(/Anh đang làm gì\?$/);
+  await say(translated({ revision: 3 }));
+  expect(row()).toHaveTextContent(/Anh làm gì ở đây\?$/);
+});
+
 it("counts the lines that arrive while the user reads further up", async () => {
   const { say } = await openLive([translated()]);
   const feed = screen.getByRole("feed");

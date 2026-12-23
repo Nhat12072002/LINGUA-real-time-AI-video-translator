@@ -8,7 +8,7 @@ import type { SpeakerProfile, TranscriptSegment } from "@/types";
 import { type Density, useControls, useListState } from "./controls";
 import { copyText } from "./copy";
 import { Highlight } from "./highlight";
-import { canRetranslate, canSpeak, isBeingTranslated, isBeingWritten, isSpeaking, isTargetLanguage } from "./line";
+import { canRetranslate, canSpeak, goesOn, isBeingTranslated, isBeingWritten, isSpeaking, isTargetLanguage } from "./line";
 import { LineActions } from "./line-actions";
 import { LineEditor } from "./line-editor";
 import { LineMarks, TranslationState, usePreview } from "./line-state";
@@ -227,7 +227,7 @@ function Texts({ line, busy, comfortable, onRetry }: TextsProps) {
           className={cn(second, "select-text", line.translatedText || speaking ? "text-ink-2" : "text-ink")}
         >
           {original}
-          {speaking && <span aria-hidden>…</span>}
+          {speaking && goesOn(line.originalText) && <span aria-hidden>…</span>}
         </p>
       )}
       {line.translatedText ? (
@@ -239,7 +239,7 @@ function Texts({ line, busy, comfortable, onRetry }: TextsProps) {
           className={cn(main, "select-text transition-opacity duration-150", redoing && "opacity-55")}
         >
           <Highlight text={line.translatedText} lineId={line.id} />
-          {writing && !redoing && <span aria-hidden>…</span>}
+          {writing && !redoing && goesOn(line.translatedText) && <span aria-hidden>…</span>}
         </p>
       ) : (
         // As high as one row of the translation, so that the row does not grow when it arrives.

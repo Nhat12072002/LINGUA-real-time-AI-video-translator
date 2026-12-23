@@ -57,7 +57,7 @@ export function TranslationState({ line, busy, onRetry }: TranslationStateProps)
   if (isSpeaking(line)) return <SpeakingState />;
   if (line.transcriptionStatus === "failed") return <Problem text="Not recognised" reason={line.error} />;
   if (busy || line.translationStatus === "translating") return <Waiting mark={<Spinner />}>Translating</Waiting>;
-  if (line.translationStatus === "pending") return <Waiting mark={<Clock aria-hidden />}>Waiting for translation</Waiting>;
+  if (isBeingTranslated(line)) return <Waiting mark={<Clock aria-hidden />}>Waiting for translation</Waiting>;
   return (
     <Problem
       text="Translation unavailable"
