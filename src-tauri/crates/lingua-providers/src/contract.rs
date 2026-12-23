@@ -47,8 +47,49 @@ pub trait SpeechRecognizer: Send + Sync {
 
     async fn transcribe(&self, request: RecognitionRequest, cancel: &CancellationToken) -> AppResult<Recognition>;
 
+    /// Writes along while somebody speaks. `None` when the service needs the whole line first.
+    async fn listen(&self) -> AppResult<Option<Live>> {
+        Ok(None)
+    }
+
     /// Frees memory. The next call to `prepare` or `transcribe` loads again.
     async fn release(&self) {}
+}
+
+/// A recogniser that writes along, see [`SpeechRecognizer::listen`].
+pub struct Live {
+    pub writer: Box<dyn LiveRecognizer>,
+    /// The text is only for the eyes while somebody speaks. [`SpeechRecognizer::transcribe`]
+    /// understands more and writes the finished line.
+    pub is_draft: bool,
+}
+
+/// Takes the sound as it comes. The calls block while the model works.
+pub trait LiveRecognizer: Send {
+    /// Forgets everything and starts anew. `language` is the spoken one, when it is known.
+    fn begin(&mut self, language: Option<&str>);
+
+    /// The next sound, 16 kHz mono and of any length.
+    fn hear(&mut self, samples: &[f32]) -> AppResult<()>;
+
+    /// Writes the last words, which a model holds back until it knows what follows them.
+    fn finish(&mut self) -> AppResult<()>;
+
+    /// Everything that was written since `begin`. New text comes at the end, the rest stays as it is.
+    fn written(&self) -> &[Token];
+
+    /// The language, when the model can tell.
+    fn language(&self) -> Option<LanguageGuess> {
+        None
+    }
+}
+
+/// A piece of text as a model writes it: a word or a part of one, with the space before it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Token {
+    pub text: String,
+    /// When it was said, counted from [`LiveRecognizer::begin`].
+    pub at_ms: i64,
 }
 
 /// Tells speech from everything else, frame by frame.
