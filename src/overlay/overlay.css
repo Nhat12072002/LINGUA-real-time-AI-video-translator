@@ -43,6 +43,41 @@ body {
   opacity: 1;
 }
 
+/* Drawn like the tools and not like a subtitle, so that nobody takes it for a part of the film. */
+.overlay-problem {
+  position: absolute;
+  right: 0;
+  bottom: 8px;
+  left: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(560px, calc(100% - 28px));
+  margin: 0 auto;
+  padding: 9px 14px;
+  border: 1px solid #272e3b;
+  border-radius: 10px;
+  background: rgb(18 22 32 / 0.94);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.35);
+  color: #f5f6fa;
+  font:
+    500 14px/20px "Be Vietnam Pro",
+    "Segoe UI",
+    sans-serif;
+  text-wrap: pretty;
+  animation: overlay-appear 140ms ease-out;
+}
+
+.overlay-problem svg {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin-top: 1.5px;
+  color: #f1757d;
+}
+
 .overlay-tools {
   position: absolute;
   top: 10px;
@@ -128,7 +163,7 @@ body {
 .overlay-edge[data-edge="West"],
 .overlay-edge[data-edge="East"] {
   top: 14px;
-  bottom: 14px;
+  bottom: 8px;
   width: 7px;
   cursor: ew-resize;
 }

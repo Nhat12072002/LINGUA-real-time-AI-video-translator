@@ -6,6 +6,12 @@ import { sampleLine } from "./samples";
 import { linesAt } from "./schedule";
 import { initialState, reduce } from "./state";
 
+/**
+ * The window stays for about 2.5 seconds after a session. During that time it still belongs to the session: no sample
+ * takes the place of the last line. This is a little longer, so that nothing changes before the window is gone.
+ */
+export const ENDING_MS = 4000;
+
 /** Connects the overlay with the backend. Returns `null` as long as there is nothing to draw. */
 export function useOverlay() {
   const [state, dispatch] = useReducer(reduce, initialState);
@@ -20,22 +26,26 @@ export function useOverlay() {
     return stop;
   }, []);
 
-  const { settings, running, speakers, schedule, now } = state;
+  const { settings, running, ended, speakers, schedule, now } = state;
   const moment = settings && linesAt(schedule, settings.features, settings.subtitles, speakers, now);
-  const next = moment?.next ?? null;
+  const endingUntil = ended && now < ended.at + ENDING_MS ? ended.at + ENDING_MS : null;
+  const next = Math.min(moment?.next ?? Infinity, endingUntil ?? Infinity);
 
   useEffect(() => {
-    if (next === null) return;
+    if (next === Infinity) return;
     // A timer may fire a moment too early. The time that was asked for is always reached.
     const timer = setTimeout(() => dispatch({ type: "tick", now: Math.max(Date.now(), next) }), next - Date.now());
     return () => clearTimeout(timer);
   }, [next]);
 
   if (!settings || !moment) return null;
-  const sample = moment.lines.length === 0 && !running && !settings.overlay.locked ? sampleLine(settings) : null;
+  const isFree = moment.lines.length === 0 && !running && endingUntil === null;
+  const sample = isFree && !settings.overlay.locked ? sampleLine(settings) : null;
   return {
     settings,
     lines: sample ? [sample] : moment.lines,
+    /** Why the session has just broken off. */
+    problem: endingUntil === null ? null : (ended?.error?.message ?? null),
     applySettings: (saved: Settings) =>
       dispatch({ type: "event", event: { type: "settings", settings: saved }, now: Date.now() }),
   };
