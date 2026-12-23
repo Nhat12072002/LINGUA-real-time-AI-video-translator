@@ -43,6 +43,11 @@ function useReturnFocus() {
       opener.current = document.activeElement;
     },
     onCloseAutoFocus: (event: Event) => {
+      // Another dialog has already taken over, and the opener is behind it.
+      if (document.activeElement?.closest("[role='dialog'], [role='alertdialog']")) {
+        event.preventDefault();
+        return;
+      }
       if (!(opener.current instanceof HTMLElement) || !opener.current.isConnected) return;
       event.preventDefault();
       opener.current.focus();

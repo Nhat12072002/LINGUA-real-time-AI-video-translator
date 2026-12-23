@@ -245,6 +245,9 @@ export const connections: Connection[] = [
   }),
 ];
 
+/** The ones that exist without an account. */
+export const builtinConnections = connections.filter((entry) => entry.builtin);
+
 /** What a server at home lists. */
 export const serverModels: ModelOption[] = ["gemma3:12b", "qwen3:8b", "hf.co/Systran/faster-distil-whisper-large-v3.5-ct2-int8_float16"].map(
   (id) => ({ id, name: id, description: "" }),
@@ -425,6 +428,16 @@ export const statistics: UsageStatistics = {
     const date = [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((n) => String(n).padStart(2, "0")).join("-");
     return { date, listeningMs: minutes * MINUTE, lines: minutes * 7 };
   }),
+};
+
+export const noStatistics: UsageStatistics = {
+  sessions: 0,
+  listeningMs: 0,
+  lines: 0,
+  words: 0,
+  voicedLines: 0,
+  averageSubtitleDelayMs: null,
+  daily: statistics.daily.map(({ date }) => ({ date, listeningMs: 0, lines: 0 })),
 };
 
 export const devices: AudioDevice[] = [

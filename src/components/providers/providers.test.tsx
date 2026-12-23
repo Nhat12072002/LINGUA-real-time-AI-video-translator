@@ -289,6 +289,14 @@ it("blames the address only when the user has entered one", () => {
   expect(fieldOf(offline, { ...draft, endpoint: "https://proxy.example.com" }, OPENAI)).toBe("endpoint");
 });
 
+it("keeps the focus in the form after a provider was chosen", async () => {
+  await open(<ConnectionList />);
+  await addProvider(/^DeepL/);
+  // The list of providers closes a moment later and must not take the focus with it.
+  await act(() => new Promise((done) => setTimeout(done, 50)));
+  expect(screen.getByLabelText("API key")).toHaveFocus();
+});
+
 it("gives the focus back to the button that opened the dialog", async () => {
   await open(<ConnectionList />);
   await addProvider(/^DeepL/);

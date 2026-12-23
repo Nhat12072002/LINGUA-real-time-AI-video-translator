@@ -68,5 +68,9 @@
       scroll-behavior: auto !important;
     }
   }
-}
 
+  /* WebView2 adds an eye of its own to password fields. LINGUA has a button for that. */
+  ::-ms-reveal {
+    display: none;
+  }
+}
