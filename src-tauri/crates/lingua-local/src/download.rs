@@ -108,7 +108,7 @@ struct Job {
 impl ModelStore {
     /// `client` comes from [`download_client`].
     pub fn new(root: PathBuf, client: reqwest::Client) -> Arc<Self> {
-        Self::with_rules(root, client, CATALOG, Rules::default())
+        Self::with_rules(root, client, &CATALOG, Rules::default())
     }
 
     fn with_rules(root: PathBuf, client: reqwest::Client, catalog: &'static [CatalogEntry], rules: Rules) -> Arc<Self> {

@@ -1,6 +1,9 @@
 //! The models that LINGUA can download. Every file is pinned to one revision, size and hash.
 
+mod quick;
+
 use lingua_types::{LocalModel, LocalModelKind};
+use std::sync::LazyLock;
 
 /// One file of a model.
 #[derive(Debug, Clone, Copy)]
@@ -71,7 +74,9 @@ macro_rules! hugging_face {
     };
 }
 
-pub static CATALOG: &[CatalogEntry] = &[
+pub static CATALOG: LazyLock<Vec<CatalogEntry>> = LazyLock::new(|| [MODELS, quick::PACKS].concat());
+
+const MODELS: &[CatalogEntry] = &[
     CatalogEntry {
         id: "cohere-transcribe-2-nano",
         kind: LocalModelKind::Recognition,
@@ -351,7 +356,7 @@ mod tests {
     fn ids_and_languages_are_known_and_unique() {
         let ids: HashSet<_> = CATALOG.iter().map(|e| e.id).collect();
         assert_eq!(ids.len(), CATALOG.len());
-        for entry in CATALOG {
+        for entry in CATALOG.iter() {
             let languages: HashSet<_> = entry.languages.iter().collect();
             assert_eq!(languages.len(), entry.languages.len(), "{}", entry.id);
             assert!(entry.languages.iter().all(|l| find_language(l).is_some_and(|k| k.code == *l)), "{}", entry.id);
@@ -361,12 +366,14 @@ mod tests {
 
     #[test]
     fn every_file_is_pinned_and_stays_inside_its_folder() {
-        for entry in CATALOG {
+        for entry in CATALOG.iter() {
             let paths: HashSet<_> = entry.files.iter().map(|f| f.path).collect();
             assert_eq!(paths.len(), entry.files.len());
             for file in entry.files {
                 assert!(file.url.starts_with("https://") && file.size > 0, "{}", file.url);
-                assert!(!file.url.contains("huggingface.co") || file.url.contains(entry.revision), "{}", file.url);
+                // A Mozilla pack has two trainings, one for each direction.
+                let pinned = entry.revision.split_whitespace().any(|revision| file.url.contains(revision));
+                assert!(pinned || file.url.contains("github.com"), "{}", file.url);
                 assert!(file.sha256.len() == 64 && file.sha256.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')));
                 assert!(file.path.split('/').all(|p| !p.is_empty() && p != ".." && !p.contains(['\\', ':'])));
                 assert!(file.url.ends_with(file.path), "{}", file.url);
@@ -383,6 +390,21 @@ mod tests {
             LocalModelKind::SpeakerIdentification,
         ] {
             assert_eq!(CATALOG.iter().filter(|e| e.kind == kind && e.recommended).count(), 1, "{kind:?}");
+        }
+    }
+
+    #[test]
+    fn a_quick_pack_translates_in_both_directions() {
+        let packs: Vec<_> = CATALOG.iter().filter(|e| e.kind == LocalModelKind::QuickTranslation).collect();
+        assert_eq!(packs.len(), 15);
+        for pack in packs {
+            assert_eq!(pack.id.strip_prefix("quick-"), Some(pack.languages[0]));
+            assert_eq!(pack.languages[1], "en");
+            let count = |start: &str| pack.files.iter().filter(|f| f.path.starts_with(start)).count();
+            assert_eq!((count("model."), count("lex.")), (2, 2), "{}", pack.id);
+            // One vocabulary for both languages, or two.
+            assert_eq!(count("vocab.") + count("srcvocab."), 2, "{}", pack.id);
+            assert_eq!(count("srcvocab."), count("trgvocab."), "{}", pack.id);
         }
     }
 }

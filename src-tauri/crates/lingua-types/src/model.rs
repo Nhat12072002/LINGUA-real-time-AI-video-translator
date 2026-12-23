@@ -7,7 +7,10 @@ use ts_rs::TS;
 #[ts(export)]
 pub enum LocalModelKind {
     Recognition,
+    /// One model for all languages. It knows the conversation.
     Translation,
+    /// Small models for English and one other language.
+    QuickTranslation,
     Voice,
     SpeakerIdentification,
 }
