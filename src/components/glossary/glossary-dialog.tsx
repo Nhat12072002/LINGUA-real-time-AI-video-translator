@@ -34,7 +34,8 @@ const EMPTY: GlossaryInput = {
   enabled: true,
 };
 
-function toInput(entry: GlossaryEntry): GlossaryInput {
+/** What the backend takes to save an entry again. */
+export function toInput(entry: GlossaryEntry): GlossaryInput {
   const { createdAt: _, updatedAt: __, ...input } = entry;
   return input;
 }

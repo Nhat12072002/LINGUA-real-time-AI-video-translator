@@ -38,8 +38,11 @@ const READ_MS = { info: 5000, success: 4000, warning: 8000, error: 10_000 };
 export function showNotice({ level, title, message, code }: Notice, action = solutionFor(code)) {
   // One toast per problem. The same failure for ten lines in a row must not fill the screen.
   const id = code ?? `${level}:${title}`;
-  toast[level](title, { id, description: message ?? undefined, duration: READ_MS[level], action });
+  return toast[level](title, { id, description: message ?? undefined, duration: READ_MS[level], action });
 }
+
+/** Takes a toast away that is not true any more. `showNotice` returns its id. */
+export const closeNotice = (id: ReturnType<typeof showNotice>) => void toast.dismiss(id);
 
 export const showSuccess = (title: string, message: string | null = null) =>
   showNotice({ level: "success", title, message, code: null });
