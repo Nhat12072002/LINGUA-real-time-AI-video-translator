@@ -30,3 +30,15 @@ pub struct SpeakerPatch {
     pub name: Option<String>,
     pub voice: Option<VoiceRef>,
 }
+
+impl SpeakerPatch {
+    /// An empty name takes the name away again. A chosen voice is never changed automatically.
+    pub fn apply(&self, speaker: &mut SpeakerProfile) {
+        if let Some(name) = &self.name {
+            speaker.name = Some(name.trim().to_owned()).filter(|n| !n.is_empty());
+        }
+        if let Some(voice) = &self.voice {
+            (speaker.voice, speaker.voice_locked) = (Some(voice.clone()), true);
+        }
+    }
+}

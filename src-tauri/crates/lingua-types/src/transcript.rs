@@ -112,3 +112,23 @@ pub struct SegmentPatch {
     pub translated_text: Option<String>,
     pub speaker_id: Option<String>,
 }
+
+impl SegmentPatch {
+    /// Carries the correction into a line. Counting the revision is up to the caller.
+    pub fn apply(&self, line: &mut TranscriptSegment) {
+        if let Some(text) = self.original_text.as_ref().filter(|t| **t != line.original_text) {
+            line.original_text = text.clone();
+            line.transcription_status = TranscriptionStatus::Edited;
+            // The times belong to the old words.
+            line.words.clear();
+        }
+        if let Some(text) = self.translated_text.as_ref().filter(|t| line.translated_text.as_ref() != Some(*t)) {
+            line.translated_text = Some(text.clone());
+            line.translation_status = TranslationStatus::Edited;
+            line.error = None;
+        }
+        if let Some(speaker) = &self.speaker_id {
+            line.speaker_id = Some(speaker.clone());
+        }
+    }
+}

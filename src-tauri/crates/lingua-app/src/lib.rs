@@ -1,1 +1,256 @@
 //! Application services of LINGUA, independent of the window toolkit.
+//!
+//! [`App`] has one method for each command of the windows. It connects the engine with the
+//! database, the keys, the providers and the models on this computer. Its surroundings are
+//! handed in, so everything here is tested without a window, a sound card or a network.
+
+mod connections;
+mod desk;
+mod history;
+mod journal;
+pub mod logging;
+mod models;
+mod outbox;
+mod preview;
+mod settings;
+mod voices;
+
+use desk::Desk;
+use journal::Journal;
+use lingua_audio::{devices, sessions, volume};
+use lingua_engine::Engine;
+use lingua_engine::ports::{Events, Ports, Sound, WindowsSound};
+use lingua_local::catalog::CATALOG;
+use lingua_local::download::{ModelStore, download_client};
+use lingua_local::runtime::LocalRuntime;
+use lingua_providers::http::shared_client;
+use lingua_store::{KeyStore, Opened, Store, WindowsKeyStore};
+use lingua_types::{
+    AppError, AppEvent, AppResult, AudioApp, AudioDevice, Bootstrap, EngineState, EngineStatus, LANGUAGES, Notice,
+    NoticeLevel, Settings,
+};
+use outbox::Outbox;
+pub use outbox::Windows;
+use preview::Stage;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+/// The folders of LINGUA.
+#[derive(Debug, Clone)]
+pub struct Paths {
+    /// Settings and history.
+    pub data: PathBuf,
+    /// Models and log files, which can be large and belong to this computer only.
+    pub local: PathBuf,
+}
+
+impl Paths {
+    pub fn database(&self) -> PathBuf {
+        self.data.join("lingua.db")
+    }
+
+    pub fn models(&self) -> PathBuf {
+        self.local.join("models")
+    }
+
+    pub fn logs(&self) -> PathBuf {
+        self.local.join("logs")
+    }
+
+    /// Remembers changed volumes until they are restored, see [`lingua_audio::volume`].
+    fn volumes(&self) -> PathBuf {
+        self.local.join("volumes.json")
+    }
+}
+
+/// Everything outside of LINGUA that it touches.
+pub struct Surroundings {
+    pub paths: Paths,
+    pub keys: Arc<dyn KeyStore>,
+    pub sound: Arc<dyn Sound>,
+    pub windows: Arc<dyn Windows>,
+}
+
+impl Surroundings {
+    pub fn of_this_computer(paths: Paths, windows: Arc<dyn Windows>) -> Self {
+        let sound = Arc::new(WindowsSound { volume_journal: paths.volumes() });
+        Self { paths, keys: Arc::new(WindowsKeyStore), sound, windows }
+    }
+}
+
+/// All methods need a Tokio runtime, except [`App::open`].
+#[derive(Clone)]
+pub struct App(Arc<Inner>);
+
+struct Inner {
+    paths: Paths,
+    store: Arc<Store>,
+    keys: Arc<dyn KeyStore>,
+    sound: Arc<dyn Sound>,
+    outbox: Arc<Outbox>,
+    journal: Arc<Journal>,
+    desk: Arc<Desk>,
+    engine: Engine,
+    settings: Mutex<Settings>,
+    /// Held while settings or connections change, so that two changes never mix.
+    changes: tokio::sync::Mutex<()>,
+    stage: Stage,
+    /// What happened before a window could show it.
+    news: Mutex<Vec<Notice>>,
+}
+
+impl App {
+    /// Opens the database and gets everything ready. Works on the disk, but not on the network.
+    pub fn open(around: Surroundings) -> AppResult<Self> {
+        let Surroundings { paths, keys, sound, windows } = around;
+        let mut news = vec![];
+        // Before anything else: a crash may have left other applications silent.
+        volume::restore_leftovers(&paths.volumes());
+
+        let Opened { store, moved_aside } = Store::open(&paths.database())?;
+        if let Some(file) = moved_aside {
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            let message = format!("The old one was damaged. It is still in the data folder, as {name}.");
+            news.push(Notice {
+                message: Some(message),
+                ..Notice::new(NoticeLevel::Warning, "LINGUA started with a new database")
+            });
+        }
+        store.close_unfinished_sessions()?;
+        let (accounts, problem) = connections::load(&store, keys.as_ref())?;
+        news.extend(problem.map(|error| Notice::from_error("A stored key could not be read", &error)));
+
+        let mut settings = store.settings()?;
+        connections::release_unknown(&mut settings, &accounts);
+        let known = accounts.iter().map(|a| a.connection.id.clone()).collect();
+        if let Err(error) = settings::tidy(&mut settings, &known) {
+            tracing::warn!(code = ?error.code, "the stored settings make no sense and start again");
+            let general = settings.general;
+            settings = Settings { general, ..Default::default() };
+            let message = "They were not valid any more. Your history, glossary and providers are still there.";
+            news.push(Notice {
+                message: Some(message.into()),
+                ..Notice::new(NoticeLevel::Warning, "The settings were reset")
+            });
+        }
+
+        let store = Arc::new(store);
+        let outbox = Arc::new(Outbox::new(windows)?);
+        let journal = Arc::new(Journal::new(store.clone(), outbox.clone(), settings.privacy.clone())?);
+        let runtime = LocalRuntime::new(ModelStore::new(paths.models(), download_client()?));
+        let desk = Arc::new(Desk::new(accounts, shared_client()?, runtime, store.clone()));
+        let ports =
+            Ports { services: desk.clone(), events: outbox.clone(), journal: journal.clone(), sound: sound.clone() };
+        let engine = Engine::new(ports, settings.clone(), store.glossary()?);
+        let app = Self(Arc::new(Inner {
+            paths,
+            store,
+            keys,
+            sound,
+            outbox,
+            journal,
+            desk,
+            engine,
+            settings: Mutex::new(settings.clone()),
+            changes: tokio::sync::Mutex::default(),
+            stage: Stage::default(),
+            news: Mutex::new(news),
+        }));
+        app.configure_models(&settings);
+        Ok(app)
+    }
+
+    /// Everything a window needs to draw its first frame.
+    pub fn bootstrap(&self) -> Bootstrap {
+        Bootstrap {
+            version: env!("CARGO_PKG_VERSION").into(),
+            settings: self.settings(),
+            languages: LANGUAGES.to_vec(),
+            providers: desk::descriptors(),
+            connections: self.0.desk.connections(),
+            status: self.0.engine.status(),
+            segments: self.0.engine.segments(),
+            speakers: self.0.engine.speakers(),
+        }
+    }
+
+    /// Tells the main window what happened before it was there: messages from the start and running downloads.
+    pub fn catch_up(&self) {
+        let news = std::mem::take(&mut *self.0.news.lock().unwrap_or_else(|e| e.into_inner()));
+        news.into_iter().for_each(|notice| self.0.outbox.event(AppEvent::Notice { notice }));
+        for progress in self.0.desk.runtime.models().active() {
+            self.0.outbox.event(AppEvent::Download { progress });
+        }
+    }
+
+    /// Adds a message that is shown as soon as there is a window for it.
+    pub fn tell_later(&self, notice: Notice) {
+        self.0.news.lock().unwrap_or_else(|e| e.into_inner()).push(notice);
+    }
+
+    pub fn status(&self) -> EngineStatus {
+        self.0.engine.status()
+    }
+
+    pub async fn start_session(&self) -> AppResult<EngineStatus> {
+        self.stop_preview();
+        self.0.engine.start().await
+    }
+
+    pub async fn stop_session(&self) -> EngineStatus {
+        self.0.engine.stop().await
+    }
+
+    pub async fn toggle_session(&self) -> AppResult<EngineStatus> {
+        match self.status().state {
+            EngineState::Idle | EngineState::Failed => self.start_session().await,
+            EngineState::Starting | EngineState::Listening | EngineState::Stopping => Ok(self.stop_session().await),
+        }
+    }
+
+    /// Stops everything and stores what is left, because LINGUA is being closed.
+    pub async fn close(&self) {
+        self.stop_preview();
+        self.0.engine.shut_down().await;
+        self.0.journal.flush().await;
+    }
+
+    pub async fn list_audio_devices(&self) -> AppResult<Vec<AudioDevice>> {
+        blocking(devices::list).await
+    }
+
+    pub async fn list_audio_apps(&self) -> AppResult<Vec<AudioApp>> {
+        blocking(sessions::list_apps).await
+    }
+
+    pub fn paths(&self) -> &Paths {
+        &self.0.paths
+    }
+
+    /// Shows a problem in the main window.
+    pub fn report(&self, title: &str, error: &AppError) {
+        self.0.outbox.problem(title, error);
+    }
+
+    /// Only pages that LINGUA itself links to may be opened, whatever a window asks for.
+    pub fn is_known_page(&self, url: &str) -> bool {
+        let providers = desk::descriptors();
+        providers.iter().any(|p| p.key_url.as_deref() == Some(url))
+            || CATALOG.iter().any(|m| m.license_url == url || m.source_url == url)
+    }
+
+    async fn with_store<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Store) -> AppResult<T> + Send + 'static,
+    ) -> AppResult<T> {
+        let store = self.0.store.clone();
+        blocking(move || work(&store)).await
+    }
+}
+
+/// For everything that waits for the disk, Windows or a device.
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|_| Err(AppError::internal("LINGUA ran into a problem. The log file says more about it.")))
+}
