@@ -28,6 +28,18 @@ impl App {
         self.adopt(settings).await
     }
 
+    /// The settings after a change, or why it is not possible. Nothing is stored.
+    pub fn check_settings(&self, edit: impl FnOnce(&mut Settings)) -> AppResult<Settings> {
+        let mut settings = self.settings();
+        edit(&mut settings);
+        self.tidy(&mut settings)?;
+        Ok(settings)
+    }
+
+    fn tidy(&self, settings: &mut Settings) -> AppResult<()> {
+        tidy(settings, &self.0.desk.connections().into_iter().map(|c| c.id).collect())
+    }
+
     /// Back to the beginning, but the user does not have to go through the setup again.
     pub async fn reset_settings(&self) -> AppResult<Settings> {
         self.change_settings(|settings| {
@@ -40,8 +52,7 @@ impl App {
 
     /// Checks, stores and applies new settings. The caller holds `changes`.
     pub(crate) async fn adopt(&self, mut settings: Settings) -> AppResult<Settings> {
-        let known: HashSet<String> = self.0.desk.connections().into_iter().map(|c| c.id).collect();
-        tidy(&mut settings, &known)?;
+        self.tidy(&mut settings)?;
         let old = self.settings();
         if settings == old {
             return Ok(settings);
