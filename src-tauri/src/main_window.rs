@@ -1,0 +1,141 @@
+//! The window of the application, and how LINGUA ends.
+
+use crate::overlay::Overlay;
+use lingua_app::App;
+use lingua_types::Theme;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
+use tauri::window::Color;
+use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+
+pub const MAIN: &str = "main";
+
+const SIZE: (f64, f64) = (1_280.0, 800.0);
+const SMALLEST: (f64, f64) = (960.0, 640.0);
+/// The window is shown when its page is ready. When that never happens, an empty window is better than none.
+const PATIENCE: Duration = Duration::from_secs(6);
+/// The user has already closed the window, so the rest has to be quick.
+const GOODBYE: Duration = Duration::from_secs(6);
+
+type Builder<'a> = WebviewWindowBuilder<'a, tauri::Wry, AppHandle>;
+
+/// The rules for every page of LINGUA: it shows only the files that belong to LINGUA, and remembers nothing.
+pub fn prepare<'a>(handle: &AppHandle, builder: Builder<'a>) -> Builder<'a> {
+    let builder = builder
+        .on_navigation(is_own_page)
+        .on_new_window(|_, _| NewWindowResponse::Deny)
+        .general_autofill_enabled(false)
+        .browser_accelerator_keys(cfg!(debug_assertions));
+    match crate::own_folder() {
+        // Two copies of LINGUA cannot share the memory of the web view.
+        Some(_) => builder.data_directory(handle.state::<App>().paths().local.join("webview")),
+        None => builder,
+    }
+}
+
+fn is_own_page(url: &Url) -> bool {
+    let host = url.host_str().unwrap_or_default();
+    host == "tauri.localhost" || (cfg!(debug_assertions) && host == "localhost")
+}
+
+pub fn open(handle: &AppHandle) -> tauri::Result<()> {
+    let theme = handle.state::<App>().settings().general.theme;
+    // The same colours as in `src/styles/tokens.css`. They are visible until the page has drawn itself.
+    let background = if theme == Theme::Light { Color(247, 248, 251, 255) } else { Color(11, 13, 18, 255) };
+    let builder = WebviewWindowBuilder::new(handle, MAIN, WebviewUrl::App("index.html".into()));
+    let window = prepare(handle, builder)
+        .title("LINGUA")
+        .inner_size(SIZE.0, SIZE.1)
+        .min_inner_size(SMALLEST.0, SMALLEST.1)
+        .prevent_overflow()
+        .center()
+        .decorations(false)
+        .background_color(background)
+        .visible(false)
+        .on_page_load(|window, page| {
+            if page.event() == PageLoadEvent::Finished {
+                show(window.app_handle());
+            }
+        })
+        .build()?;
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(PATIENCE).await;
+        if !window.is_visible().unwrap_or(true) {
+            tracing::warn!("the page of the main window did not load in time");
+            show(window.app_handle());
+        }
+    });
+    Ok(())
+}
+
+/// Brings the window to the front, wherever it is.
+pub fn show(handle: &AppHandle) {
+    let Some(window) = handle.get_webview_window(MAIN).filter(|_| !is_quitting()) else { return };
+    let shown = window.show().and_then(|()| window.unminimize()).and_then(|()| window.set_focus());
+    if let Err(error) = shown {
+        tracing::warn!(%error, "the main window could not be shown");
+    }
+}
+
+/// The user has closed the window. LINGUA goes on in the notification area when the user wants that.
+pub fn close(handle: &AppHandle) {
+    let stays = handle.state::<App>().settings().general.close_to_tray;
+    match handle.get_webview_window(MAIN) {
+        Some(window) if stays => drop(window.hide()),
+        _ => quit(handle),
+    }
+}
+
+static QUITTING: AtomicBool = AtomicBool::new(false);
+static FINISHED: AtomicBool = AtomicBool::new(false);
+
+fn is_quitting() -> bool {
+    QUITTING.load(Ordering::Relaxed)
+}
+
+/// Stops a running session, stores its last lines and ends the program.
+pub fn quit(handle: &AppHandle) {
+    if QUITTING.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    handle.state::<Overlay>().quit();
+    if let Some(window) = handle.get_webview_window(MAIN) {
+        let _ = window.hide();
+    }
+    let handle = handle.clone();
+    tauri::async_runtime::spawn(async move {
+        finish(&handle, GOODBYE).await;
+        handle.exit(0);
+    });
+}
+
+/// Windows is shutting down and waits only for a moment. After a normal end there is nothing left to do.
+pub fn finish_now(handle: &AppHandle) {
+    tauri::async_runtime::block_on(finish(handle, Duration::from_secs(3)));
+}
+
+async fn finish(handle: &AppHandle, limit: Duration) {
+    if FINISHED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    let Some(app) = handle.try_state::<App>() else { return };
+    if tokio::time::timeout(limit, app.close()).await.is_err() {
+        tracing::warn!("the last session did not end in time");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_cannot_leave_the_application() {
+        let is_own = |url: &str| is_own_page(&url.parse().unwrap());
+        assert!(is_own("http://tauri.localhost/index.html"));
+        assert!(!is_own("https://example.com/"));
+        assert!(!is_own("https://tauri.localhost.example.com/"));
+        assert!(!is_own("file:///C:/secret.txt"));
+        assert!(!is_own("data:text/html,hello"));
+    }
+}

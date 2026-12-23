@@ -1,0 +1,19 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "overlay",
+  "description": "What the subtitle window may do.",
+  "windows": [
+    "overlay"
+  ],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-start-dragging",
+    "core:window:allow-start-resize-dragging",
+    "allow-bootstrap",
+    "allow-update-settings",
+    "allow-set-overlay-locked",
+    "allow-hide-overlay",
+    "allow-set-overlay-mouse-area"
+  ]
+}
