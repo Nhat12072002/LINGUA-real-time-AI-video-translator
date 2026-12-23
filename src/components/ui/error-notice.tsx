@@ -19,7 +19,7 @@ export interface ErrorNoticeProps {
 export function ErrorNotice({
   error,
   onRetry,
-  action = solutionFor(error.code),
+  action = solutionFor(error.code, error.message),
   compact,
   className,
 }: ErrorNoticeProps) {
