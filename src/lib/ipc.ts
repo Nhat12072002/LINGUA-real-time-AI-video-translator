@@ -52,6 +52,14 @@ async function call<T = void>(command: string, args?: Record<string, unknown>): 
 
 export type Folder = "data" | "models" | "logs";
 
+/** Physical pixels, measured from the corner of the window. */
+export interface MouseArea {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export const ipc = {
   bootstrap: () => call<Bootstrap>("bootstrap"),
 
@@ -115,6 +123,8 @@ export const ipc = {
   resetOverlayPosition: () => call("reset_overlay_position"),
   setOverlayLocked: (locked: boolean) => call("set_overlay_locked", { locked }),
   hideOverlay: () => call("hide_overlay"),
+  /** Where the overlay needs the mouse. `null` lets it through everywhere. */
+  setOverlayMouseArea: (area: MouseArea | null) => call("set_overlay_mouse_area", { area }),
   openFolder: (folder: Folder) => call("open_folder", { folder }),
   /** Opens a page of a provider or a model in the browser. The backend refuses every other address. */
   openUrl: (url: string) => call("open_url", { url }),

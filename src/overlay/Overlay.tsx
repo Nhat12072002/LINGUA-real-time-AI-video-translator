@@ -3,6 +3,7 @@ import { AArrowDown, AArrowUp, EyeOff, Lock, LockOpen } from "lucide-react";
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { SubtitleView } from "@/components/subtitles/SubtitleView";
 import { ipc } from "@/lib/ipc";
+import { useMouseArea } from "./useMouseArea";
 import { useFontSize, useOverlay } from "./useOverlay";
 import "./overlay.css";
 
@@ -17,6 +18,9 @@ function OverlayWindow({ settings, lines, applySettings }: Model) {
   const { locked, clickThrough } = settings.overlay;
   const size = useFontSize(settings, applySettings);
   const mouse = useMouseActivity();
+  const overlay = useRef<HTMLDivElement>(null);
+  // The frame and its corners reach to the edge of the window.
+  useMouseArea(overlay, mouse.active && !locked);
   const subtitles = { ...settings.subtitles, fontSize: size.fontSize };
   const { fontFamily, fontWeight } = subtitles;
 
@@ -34,6 +38,7 @@ function OverlayWindow({ settings, lines, applySettings }: Model) {
 
   return (
     <div
+      ref={overlay}
       className="overlay"
       data-testid="overlay"
       data-locked={locked || undefined}
