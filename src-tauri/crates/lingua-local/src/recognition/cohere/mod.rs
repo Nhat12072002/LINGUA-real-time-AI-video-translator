@@ -3,6 +3,8 @@
 //! The model consists of two graphs. The encoder turns features into keys and
 //! values for the decoder, which then writes the text token by token.
 
+mod graph;
+
 use crate::mel::LogMel;
 use crate::onnx::{Graph, Result, failed};
 use ort::session::Session;
@@ -33,12 +35,14 @@ const BANDS: usize = 128;
 const LAYERS: usize = 4;
 const HEADS: usize = 4;
 const HEAD_SIZE: usize = 128;
-/// Length of the decoder cache, fixed by the export.
+/// Places in the cache of the decoder, as the file declares them. The prompt and the text go into it.
 const MAX_TOKENS: usize = 1024;
 
 pub struct Cohere {
     encoder: Session,
     decoder: Session,
+    /// Whether the decoder takes a cache that is only as long as the line needs it.
+    short_cache: bool,
     mel: LogMel,
     tokens: Vec<String>,
     ids: HashMap<String, i64>,
@@ -58,13 +62,10 @@ impl Cohere {
             tokens[id] = token.to_owned();
             ids.insert(token.to_owned(), id as i64);
         }
-        Ok(Self {
-            encoder: graph.open(&dir.join("cohere-encoder.int8.onnx"))?,
-            decoder: graph.open(&dir.join("cohere-decoder.int8.onnx"))?,
-            mel: LogMel::new(BANDS),
-            tokens,
-            ids,
-        })
+        // The decoder comes first, because the bytes of its file are only needed until it is open.
+        let (decoder, short_cache) = open_decoder(&dir.join("cohere-decoder.int8.onnx"), graph)?;
+        let encoder = graph.open(&dir.join("cohere-encoder.int8.onnx"))?;
+        Ok(Self { encoder, decoder, short_cache, mel: LogMel::new(BANDS), tokens, ids })
     }
 
     fn id(&self, token: &str) -> Result<i64> {
@@ -92,7 +93,8 @@ impl Cohere {
         let cross_v = encoded.remove("n_layer_cross_v").ok_or_else(missing)?;
         drop(encoded);
 
-        let shape = [LAYERS, 1, HEADS, MAX_TOKENS, HEAD_SIZE];
+        let places = if self.short_cache { prompt.len() + budget } else { MAX_TOKENS };
+        let shape = [LAYERS, 1, HEADS, places, HEAD_SIZE];
         let empty = || Tensor::from_array((shape, vec![0f32; shape.iter().product()]));
         let (mut keys, mut values) = (empty()?.into_dyn(), empty()?.into_dyn());
         let (mut input, mut offset, mut written) = (prompt, 0usize, vec![]);
@@ -122,6 +124,16 @@ impl Cohere {
         }
         Ok(to_text(written.iter().filter_map(|id| self.tokens.get(*id)).map(String::as_str)))
     }
+}
+
+/// Opens the decoder and tells whether its cache may have any length.
+fn open_decoder(file: &Path, graph: &Graph) -> Result<(Session, bool)> {
+    let mut bytes = std::fs::read(file).map_err(failed)?;
+    let short_cache = graph::free_cache_length(&mut bytes);
+    if !short_cache {
+        tracing::warn!("the decoder of Cohere is not the known one, so it keeps its long cache and is slower");
+    }
+    Ok((graph.open_bytes(&bytes)?, short_cache))
 }
 
 /// Joins tokens. `▁` stands for a space, `<0xE4>` for one byte of a character
