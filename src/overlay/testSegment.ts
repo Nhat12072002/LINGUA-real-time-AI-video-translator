@@ -36,5 +36,9 @@ export function segment(sequence: number, change: Partial<TranscriptSegment> = {
 export const translated = (sequence: number, change: Partial<TranscriptSegment> = {}) =>
   segment(sequence, { revision: 2, translatedText: `Bản dịch ${sequence}`, translationStatus: "done", ...change });
 
+/** The first words of a translation that a model on this computer is still writing. */
+export const writing = (sequence: number, translatedText: string, revision = 2) =>
+  segment(sequence, { revision, translatedText, translationStatus: "translating" });
+
 export const speaking = (sequence: number, originalText: string, revision = 0) =>
   segment(sequence, { revision, originalText, transcriptionStatus: "partial" });

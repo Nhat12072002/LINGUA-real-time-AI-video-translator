@@ -21,7 +21,9 @@ interface Entry {
   readonly heardAt: number | null;
   /** The last word was spoken. */
   readonly endedAt: number | null;
-  /** The translation was there, or it was clear that there will be none. */
+  /** The first words of the translation were there. A model on this computer shows them while it writes the rest. */
+  readonly writtenAt: number | null;
+  /** The whole translation was there, or it was clear that there will be none. */
   readonly translatedAt: number | null;
 }
 
@@ -51,6 +53,7 @@ export function putSegment(schedule: Schedule, segment: TranscriptSegment, now: 
     // The first time counts. A later correction must not bring an old line back to the screen.
     heardAt: known?.heardAt ?? (hasText(segment.originalText) ? now : null),
     endedAt: known?.endedAt ?? (segment.transcriptionStatus === "partial" ? null : now),
+    writtenAt: known?.writtenAt ?? (isTranslationSettled(segment) || hasText(segment.translatedText) ? now : null),
     translatedAt: known?.translatedAt ?? (isTranslationSettled(segment) ? now : null),
   };
   const entries = [...schedule.entries.filter((other) => other !== known), entry].sort(
@@ -87,7 +90,7 @@ export function linesAt(
 
   for (const entry of schedule.entries.toReversed()) {
     const line = toLine(entry, features, speakers);
-    const readyAt = features.originalSubtitles ? (entry.heardAt ?? entry.translatedAt) : entry.translatedAt;
+    const readyAt = features.originalSubtitles ? (entry.heardAt ?? entry.writtenAt) : entry.writtenAt;
     if (!line || readyAt === null) {
       // Somebody is speaking, but there is nothing to show yet. The line before it stays until then.
       const givenUpAt = entry.endedAt === null ? Infinity : entry.endedAt + LONGEST_WAIT_MS;
@@ -108,8 +111,10 @@ export function linesAt(
 
     let leavesAt = Infinity;
     if (entry.endedAt !== null) {
-      const completeAt = Math.max(appearsAt, entry.endedAt, line.translation ? (entry.translatedAt ?? 0) : 0);
-      const needed = line.missing === "waiting" ? LONGEST_WAIT_MS : readingTimeMs(line);
+      const translatedAt = entry.translatedAt ?? entry.writtenAt ?? 0;
+      const completeAt = Math.max(appearsAt, entry.endedAt, line.translation ? translatedAt : 0);
+      const isIncomplete = line.missing === "waiting" || line.writing;
+      const needed = isIncomplete ? LONGEST_WAIT_MS : readingTimeMs(line);
       if (laterIsVisible) leavesAt = completeAt + needed;
       else if (!laterIsComing) leavesAt = completeAt + Math.max(needed, holdMs);
     }
@@ -126,17 +131,18 @@ const hasText = (text: string | null): text is string => text !== null && text.t
 
 /** The translation stage has nothing more to say about this line. */
 function isTranslationSettled({ translatedText, translationStatus }: TranscriptSegment): boolean {
+  if (translationStatus === "translating") return false;
   return hasText(translatedText) || translationStatus === "failed" || translationStatus === "skipped";
 }
 
 /** What the current settings make of a line. `null` means there is nothing to show. */
 function toLine(
-  { segment, endedAt }: Entry,
+  { segment, endedAt, translatedAt }: Entry,
   features: OutputFeatures,
   speakers: readonly SpeakerProfile[],
 ): SubtitleLine | null {
   const { originalText, translatedText, translationStatus } = segment;
-  const base = { id: segment.id, speaker: nameOf(segment.speakerId, speakers), speaking: endedAt === null };
+  const base = { id: segment.id, speaker: nameOf(segment.speakerId, speakers), speaking: endedAt === null, writing: false };
   const original = hasText(originalText) ? { text: originalText.trim(), language: segment.sourceLanguage } : null;
   const translation = hasText(translatedText)
     ? { text: translatedText.trim(), language: segment.targetLanguage }
@@ -147,7 +153,9 @@ function toLine(
     return { ...base, original, translation: null, missing: null };
   }
   if (translation) {
-    return { ...base, original: features.originalSubtitles ? original : null, translation, missing: null };
+    // A line that is translated once more was complete before, and stays so for a viewer.
+    const writing = translationStatus === "translating" && translatedAt === null;
+    return { ...base, original: features.originalSubtitles ? original : null, translation, missing: null, writing };
   }
   if (!original) return null;
   // The original is already in the language that the user wants to read.

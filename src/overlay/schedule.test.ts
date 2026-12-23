@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { OutputFeatures, SpeakerProfile, TranscriptSegment } from "@/types";
 import { endSession, linesAt, newSchedule, putSegment, readingTimeMs, removeSegment, type Schedule } from "./schedule";
-import { segment, speaking, translated } from "./testSegment";
+import { segment, speaking, translated, writing } from "./testSegment";
 
 const DUAL: OutputFeatures = { originalSubtitles: true, translatedSubtitles: true, voice: false };
 const TRANSLATION: OutputFeatures = { ...DUAL, originalSubtitles: false };
@@ -70,6 +70,37 @@ describe("which texts are shown", () => {
     expect(look(schedule, DUAL, 0, {}, [speaker]).lines[0]?.speaker).toBe("Speaker 2");
     expect(look(schedule, DUAL, 0, {}, [{ ...speaker, name: "Anna" }]).lines[0]?.speaker).toBe("Anna");
     expect(look(schedule, DUAL, 0).lines[0]?.speaker).toBeNull();
+  });
+});
+
+describe("a translation that is still being written", () => {
+  it("is shown from its first words on, also when only the translation is wanted", () => {
+    const schedule = play([0, segment(1)], [500, writing(1, "Bản")]);
+    expect(shown(schedule, DUAL, 500)).toEqual(["Bản / Original 1"]);
+    expect(shown(schedule, TRANSLATION, 500)).toEqual(["Bản"]);
+    expect(look(schedule, TRANSLATION, 500).lines[0]?.writing).toBe(true);
+    const complete = putSegment(schedule, translated(1, { revision: 3 }), 900);
+    expect(look(complete, TRANSLATION, 900).lines[0]).toMatchObject({ writing: false });
+  });
+
+  it("can be read for its whole time once it is complete", () => {
+    const schedule = play([0, segment(1)], [500, writing(1, "Bản")], [4000, translated(1, { revision: 3 })]);
+    expect(look(schedule, DUAL, 4000).next).toBe(9000);
+  });
+
+  it("does not leave in the middle of a sentence when the next line is there", () => {
+    const schedule = play([0, segment(1)], [500, writing(1, "Bản")], [600, segment(2)]);
+    expect(shown(schedule, DUAL, 3000)).toEqual(["Bản / Original 1", "Original 2 / *waiting"]);
+  });
+
+  it("gives way to the original when it is taken back", () => {
+    const schedule = play([0, segment(1)], [500, writing(1, "Bản")], [900, segment(1, { revision: 3, translationStatus: "failed" })]);
+    expect(shown(schedule, TRANSLATION, 900)).toEqual(["Original 1 / *unavailable"]);
+  });
+
+  it("does not bring a line back that is translated once more", () => {
+    const schedule = play([0, translated(1)], [60_000, writing(1, "Bản", 9)]);
+    expect(shown(schedule, DUAL, 60_000)).toEqual([]);
   });
 });
 

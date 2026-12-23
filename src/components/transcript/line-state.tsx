@@ -6,7 +6,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/cn";
 import { useBackend } from "@/stores/backend";
 import type { PreviewState, TranscriptSegment } from "@/types";
-import { canRetranslate, isBeingTranslated, isCorrected, isSpeaking } from "./line";
+import { canRetranslate, isBeingTranslated, isBeingWritten, isCorrected, isSpeaking } from "./line";
 
 /** The replay of this line, which the user has asked for. */
 export const usePreview = (id: string): Exclude<PreviewState, "stopped"> | null =>
@@ -123,7 +123,8 @@ function voiceMark(line: TranscriptSegment, preview: ReturnType<typeof usePrevie
 /** Details at the edge of a row: a new translation on its way, a correction, the voice. */
 export function LineMarks({ line, busy, className }: { line: TranscriptSegment; busy: boolean; className?: string }) {
   const voice = voiceMark(line, usePreview(line.id));
-  const again = line.translatedText && (busy || isBeingTranslated(line)) && !isSpeaking(line);
+  const waits = isBeingTranslated(line) && !isBeingWritten(line);
+  const again = line.translatedText && (busy || waits) && !isSpeaking(line);
   const failedAgain = line.translatedText && line.translationStatus === "failed";
   return (
     <span className={cn("flex min-w-0 items-center justify-end gap-3 whitespace-nowrap text-2xs", className)}>

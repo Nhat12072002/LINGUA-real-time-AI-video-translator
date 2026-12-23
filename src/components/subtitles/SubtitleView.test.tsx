@@ -14,6 +14,7 @@ function line(id: string, change: Partial<SubtitleLine> = {}): SubtitleLine {
     original: { text: "Hello", language: "en" },
     missing: null,
     speaking: false,
+    writing: false,
     ...change,
   };
 }
@@ -96,6 +97,16 @@ describe("the texts", () => {
     expect(queryByText("Translation unavailable")).toBeNull();
   });
 
+  it("leaves the rows alone when a translation that grew word by word is complete", () => {
+    const { root, rerender } = draw([line("a", { writing: true })]);
+    const slot = () => root.querySelector("[data-role=translation]");
+    expect(slot()).toHaveAttribute("data-writing");
+    rerender(<SubtitleView lines={[line("a"), line("b")]} settings={settingsWith()} />);
+    expect(slot()).not.toHaveAttribute("data-writing");
+    expect(slot()).toHaveAttribute("data-steady");
+    expect(root.querySelector("[data-line=b] [data-steady]")).toBeNull();
+  });
+
   it("keeps the size of the original when the translation arrives", () => {
     const { root, rerender } = draw([waiting("a", "Hello")]);
     const small = () => root.querySelector('[data-role="original"]')?.hasAttribute("data-small");
@@ -157,8 +168,11 @@ describe("when there is not enough room", () => {
   it("lets a new original wait until the translation before it was read", () => {
     height = 39;
     expect(visible(draw([line("a"), waiting("b", "And then", true)]).root)).toEqual(["a", "b"]);
+    expect(visible(draw([line("a"), line("b", { writing: true, original: null })]).root)).toEqual(["a", "b"]);
     height = 29;
     expect(visible(draw([line("a"), waiting("b", "And then", true)]).root)).toEqual(["a"]);
+    expect(visible(draw([line("a"), line("b", { writing: true })]).root)).toEqual(["a"]);
+    expect(visible(draw([line("a"), line("b")]).root)).toEqual(["b"]);
   });
 
   it("does not bring a line back when the next one gets shorter", () => {

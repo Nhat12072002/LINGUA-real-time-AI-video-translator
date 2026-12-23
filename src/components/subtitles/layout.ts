@@ -39,10 +39,10 @@ export function layout(view: HTMLElement, maxRows: number, settingsKey: string, 
   const visible = () => lines.filter((line) => !line.hidden);
   const tooTall = () => visible().reduce((sum, line) => sum + line.offsetHeight, 0) > height;
 
-  // A line that waits for its translation gives way to the lines before it. Otherwise nobody would ever
+  // A line without its whole translation gives way to the lines before it. Otherwise nobody would ever
   // read a translation while people keep talking, because the next original always arrives first.
   for (const line of lines.toReversed()) {
-    if (!tooTall() || visible().length < 2 || !isWaiting(line)) break;
+    if (!tooTall() || visible().length < 2 || !(isWaiting(line) || isWriting(line))) break;
     fitLine(line, 1, 1, memory, false);
     if (tooTall()) line.hidden = true;
   }
@@ -65,6 +65,7 @@ export function layout(view: HTMLElement, maxRows: number, settingsKey: string, 
 
 const idOf = (line: HTMLElement) => line.dataset.line ?? "";
 const isWaiting = (line: HTMLElement) => line.dataset.waiting !== undefined;
+const isWriting = (line: HTMLElement) => line.querySelector("[data-writing]") !== null;
 
 function forgetOthers(lines: HTMLElement[], memory: LayoutMemory) {
   const ids = new Set(lines.map(idOf));
@@ -75,13 +76,13 @@ function forgetOthers(lines: HTMLElement[], memory: LayoutMemory) {
 /** `factor` makes everything smaller. It is 1 unless the window is too low for a single row. */
 function fitLine(line: HTMLElement, maxRows: number, factor: number, memory: LayoutMemory, reserve = true) {
   line.style.setProperty("--factor", String(factor));
-  const speaking = line.dataset.speaking !== undefined;
   for (const element of line.querySelectorAll<HTMLElement>("[data-text]")) {
+    const isGrowing = element.closest("[data-speaking], [data-writing]") !== null;
     const show = (text: string, size: number) => {
       if (element.textContent !== text) element.textContent = text;
       element.style.setProperty("--fit", String(size));
     };
-    const fitted = fitText(element.dataset.text ?? "", maxRows, speaking, (text, size) => {
+    const fitted = fitText(element.dataset.text ?? "", maxRows, isGrowing, (text, size) => {
       show(text, size);
       return Math.round(element.offsetHeight / parseFloat(getComputedStyle(element).lineHeight)) || 0;
     });
@@ -92,7 +93,7 @@ function fitLine(line: HTMLElement, maxRows: number, factor: number, memory: Lay
     memory.reserved.set(id, Math.max(memory.reserved.get(id) ?? 1, expectedRows(line)));
   }
   // The space stays when the translation is shorter than expected, until the next line moves everything anyway.
-  const keep = reserve && (isWaiting(line) || line.nextElementSibling === null);
+  const keep = reserve && (isWaiting(line) || isWriting(line) || line.nextElementSibling === null);
   line.style.setProperty("--reserved", String(keep ? Math.min(memory.reserved.get(id) ?? 0, maxRows) : 0));
 }
 
