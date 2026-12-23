@@ -209,12 +209,13 @@ impl App {
         let is_here = |info: &ActiveService| info.connection_id == LOCAL_CONNECTION_ID;
         let recognizer = self.0.desk.recognizer(&settings).ok().filter(|s| is_here(&s.info));
         let translator = self.0.desk.translator(&settings).ok().filter(|s| is_here(&s.info));
+        let quick = self.0.desk.quick_translator(&settings);
         // One after the other, because the user may be doing something else. A session that starts
         // meanwhile waits for the same models, and tells the user when one is broken.
         if let Some(service) = recognizer {
             let _ = service.worker.prepare().await;
         }
-        if let Some(service) = translator {
+        for service in quick.into_iter().chain(translator) {
             let _ = service.worker.prepare().await;
         }
     }

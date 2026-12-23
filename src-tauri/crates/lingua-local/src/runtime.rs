@@ -7,22 +7,27 @@ use crate::catalog::{CATALOG, CatalogEntry};
 use crate::download::ModelStore;
 use crate::recognition::{AutomaticRecognizer, LocalRecognizer, RecognitionModel};
 use crate::speech::{self, LocalVoices};
-use crate::translation::LocalTranslator;
+use crate::translation::{
+    AutomaticTranslator, LocalTranslator, QuickTranslator, Students, connects, quick_is_good_enough,
+};
 use crate::vad::SileroDetector;
 use crate::voice_print::VoicePrints;
 use lingua_providers::{SpeakerIdentifier, SpeechRecognizer, SpeechSynthesizer, Translator, VoiceDetector};
 use lingua_types::{
-    AppError, AppResult, Capabilities, ErrorCode, LANGUAGES, LocalModelKind, ModelOption, ProviderDescriptor,
-    ProviderKind, ServiceDescriptor, ServiceKind, find_language,
+    AppError, AppResult, Capabilities, ErrorCode, LANGUAGES, LatencyMode, LocalModelKind, ModelOption,
+    ProviderDescriptor, ProviderKind, ServiceDescriptor, ServiceKind, find_language,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Name of this computer among the providers.
 pub const NAME: &str = "This computer";
-/// Uses the best installed model for the language of every line.
+/// Uses the best installed model for every line.
 pub const AUTOMATIC: &str = "automatic";
 const TRANSLATION_MODEL: &str = "hy-mt3-1.8b";
+/// All packs of the quick translation together, as one choice.
+const QUICK: &str = "quick";
+const QUICK_NAME: &str = "Quick translation";
 const SPEAKER_MODEL: &str = "campplus";
 const SPEAKER_FILE: &str = "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx";
 
@@ -37,6 +42,7 @@ struct Kept {
     threads: usize,
     recognizers: HashMap<RecognitionModel, Arc<LocalRecognizer>>,
     translator: Option<Arc<LocalTranslator>>,
+    students: Option<Arc<Students>>,
     voices: Option<Arc<LocalVoices>>,
     voice_prints: Option<Arc<VoicePrints>>,
 }
@@ -52,6 +58,19 @@ pub struct Local<T: ?Sized> {
 pub struct Obstacle {
     pub error: AppError,
     pub models: Vec<String>,
+}
+
+/// What a translation has to do.
+#[derive(Debug, Clone, Copy)]
+pub struct TranslationJob<'a> {
+    /// The choice of the user, an id from [`descriptor`].
+    pub model: Option<&'a str>,
+    /// `None` when the language is detected.
+    pub source: Option<&'a str>,
+    pub target: &'a str,
+    pub mode: LatencyMode,
+    /// Whether the user has a glossary for the target language.
+    pub terms: bool,
 }
 
 /// Half of the processor for each model, minus a core for the video. Recognition and translation
@@ -85,7 +104,7 @@ impl LocalRuntime {
 
     /// `model` is an id from the catalogue. `language` is the spoken one, when it is known.
     pub fn recognizer(&self, model: Option<&str>, language: Option<&str>) -> AppResult<Local<dyn SpeechRecognizer>> {
-        self.obstacle(ServiceKind::Recognition, model, language).map_or(Ok(()), |o| Err(o.error))?;
+        self.recognition_obstacle(model, language).map_or(Ok(()), |o| Err(o.error))?;
         let chosen = chosen_recognizer(model)?;
         let candidates: Vec<_> = match chosen {
             Some(model) => vec![model],
@@ -107,12 +126,59 @@ impl LocalRuntime {
         Ok(Local { model: automatic.model()?.name().into(), worker: Arc::new(automatic) })
     }
 
-    pub fn translator(&self) -> AppResult<Local<dyn Translator>> {
-        let folder = self.models.folder(TRANSLATION_MODEL).map_err(|_| missing_translation().error)?;
+    pub fn translator(&self, job: &TranslationJob) -> AppResult<Local<dyn Translator>> {
+        self.translation_obstacle(job).map_or(Ok(()), |o| Err(o.error))?;
+        let chosen = chosen_translator(job.model)?;
+        let students = self.students().filter(|s| chosen != Some(TRANSLATION_MODEL) && reaches(s.packs(), job));
+        let large = if chosen == Some(QUICK) { None } else { self.large_translator() };
+        let name = name_of(TRANSLATION_MODEL);
+        let quick = |students| Arc::new(QuickTranslator::new(students, job.source, job.target));
+        Ok(match (students, large) {
+            (Some(students), Some(large)) => {
+                let automatic = AutomaticTranslator {
+                    packs: students.packs().to_vec(),
+                    quick: quick(students),
+                    large,
+                    mode: job.mode,
+                    source: job.source.map(Into::into),
+                    target: job.target.into(),
+                    terms: job.terms,
+                };
+                let model = match (automatic.starts_quickly(), job.source) {
+                    (true, Some(_)) => QUICK_NAME.into(),
+                    (true, None) => format!("{QUICK_NAME} and {name}"),
+                    (false, _) => name.into(),
+                };
+                Local { worker: Arc::new(automatic), model }
+            }
+            (Some(students), None) => Local { worker: quick(students), model: QUICK_NAME.into() },
+            (None, Some(large)) => Local { worker: large, model: name.into() },
+            (None, None) => return Err(missing("Translation", &[TRANSLATION_MODEL]).error),
+        })
+    }
+
+    /// Translates while somebody is still speaking. `None` until a model for these languages is installed.
+    pub fn quick_translator(&self, job: &TranslationJob) -> Option<Local<dyn Translator>> {
+        let students = self.students().filter(|students| reaches(students.packs(), job))?;
+        let worker = Arc::new(QuickTranslator::new(students, job.source, job.target));
+        Some(Local { worker, model: QUICK_NAME.into() })
+    }
+
+    fn large_translator(&self) -> Option<Arc<LocalTranslator>> {
+        let folder = self.models.folder(TRANSLATION_MODEL).ok()?;
         let mut kept = self.kept();
         let threads = kept.threads;
-        let worker = kept.translator.get_or_insert_with(|| Arc::new(LocalTranslator::new(folder, threads))).clone();
-        Ok(Local { worker, model: name_of(TRANSLATION_MODEL).into() })
+        Some(kept.translator.get_or_insert_with(|| Arc::new(LocalTranslator::new(folder, threads))).clone())
+    }
+
+    fn students(&self) -> Option<Arc<Students>> {
+        let packs = || quick_packs().filter_map(|pack| Some((pack.languages[0], self.models.folder(pack.id).ok()?)));
+        let mut kept = self.kept();
+        // Packs come and go while LINGUA is running.
+        if kept.students.as_ref().is_none_or(|s| !packs().map(|(language, _)| language).eq(s.packs().iter().copied())) {
+            kept.students = Some(Arc::new(Students::new(packs())));
+        }
+        kept.students.clone().filter(|students| !students.packs().is_empty())
     }
 
     /// All local voices. The ones that are not installed say so in [`lingua_types::Voice::installed`].
@@ -135,14 +201,23 @@ impl LocalRuntime {
         Some(self.kept().voice_prints.get_or_insert_with(|| Arc::new(VoicePrints::new(file, 1))).clone())
     }
 
-    /// Says what is in the way of a job. `model` is the choice of the user, for voices the id of the voice.
-    pub fn obstacle(&self, job: ServiceKind, model: Option<&str>, language: Option<&str>) -> Option<Obstacle> {
-        let installed = |id: &str| self.models.is_installed(id);
-        match job {
-            ServiceKind::Recognition => recognition_obstacle(&installed, model, language),
-            ServiceKind::Translation => (!installed(TRANSLATION_MODEL)).then(missing_translation),
-            ServiceKind::Speech => speech_obstacle(&installed, model, language),
-        }
+    /// Says what is in the way of recognition. `model` is the choice of the user.
+    pub fn recognition_obstacle(&self, model: Option<&str>, language: Option<&str>) -> Option<Obstacle> {
+        recognition_obstacle(&|id| self.models.is_installed(id), model, language)
+    }
+
+    pub fn translation_obstacle(&self, job: &TranslationJob) -> Option<Obstacle> {
+        translation_obstacle(&|id| self.models.is_installed(id), job)
+    }
+
+    pub fn speech_obstacle(&self, voice_id: Option<&str>, language: Option<&str>) -> Option<Obstacle> {
+        speech_obstacle(&|id| self.models.is_installed(id), voice_id, language)
+    }
+
+    /// Ids of the packs that would show the translation while somebody is still speaking.
+    pub fn missing_quick_models(&self, job: &TranslationJob) -> Vec<&'static str> {
+        let packs = packs_for(job.source, job.target).unwrap_or_default();
+        packs.into_iter().filter(|id| !self.models.is_installed(id)).collect()
     }
 
     /// Id of the model that tells speakers apart, when it is not installed.
@@ -156,6 +231,7 @@ impl LocalRuntime {
         if !jobs.contains(&ServiceKind::Recognition) {
             kept.recognizers.clear();
         }
+        // The quick models are small, and they also help a translator that is somewhere else.
         if !jobs.contains(&ServiceKind::Translation) {
             kept.translator = None;
         }
@@ -166,13 +242,14 @@ impl LocalRuntime {
 
     /// Closes the files of a model, so that it can be deleted.
     pub async fn close(&self, model_id: &str) {
-        let (recognizer, translator, voices, prints) = {
+        let (recognizer, translator, students, voices, prints) = {
             let mut kept = self.kept();
             let recognizer = RecognitionModel::from_id(model_id).and_then(|m| kept.recognizers.remove(&m));
             let is = |kind| CATALOG.iter().any(|e| e.id == model_id && e.kind == kind);
             (
                 recognizer,
                 kept.translator.take_if(|_| is(LocalModelKind::Translation)),
+                kept.students.take_if(|_| is(LocalModelKind::QuickTranslation)),
                 kept.voices.take_if(|_| is(LocalModelKind::Voice)),
                 kept.voice_prints.take_if(|_| is(LocalModelKind::SpeakerIdentification)),
             )
@@ -182,6 +259,9 @@ impl LocalRuntime {
         }
         if let Some(t) = translator {
             t.release().await;
+        }
+        if let Some(s) = students {
+            s.release().await;
         }
         if let Some(v) = voices {
             v.release().await;
@@ -205,6 +285,17 @@ pub fn descriptor() -> ProviderDescriptor {
         description: "Uses the best installed model for the language that is spoken.".into(),
     }];
     recognizers.extend(RecognitionModel::ALL.iter().filter_map(|m| entry(m.id())).map(option));
+    let mut translators = vec![ModelOption {
+        id: AUTOMATIC.into(),
+        name: "Automatic".into(),
+        description: "Uses the quick models where they are good enough, and the large one for everything else.".into(),
+    }];
+    translators.extend(entry(TRANSLATION_MODEL).map(option));
+    translators.push(ModelOption {
+        id: QUICK.into(),
+        name: QUICK_NAME.into(),
+        description: "Small models that answer at once. They know neither the conversation nor the glossary.".into(),
+    });
     ProviderDescriptor {
         kind: ProviderKind::Local,
         name: NAME.into(),
@@ -221,8 +312,8 @@ pub fn descriptor() -> ProviderDescriptor {
             ServiceDescriptor {
                 service: ServiceKind::Translation,
                 capabilities: Capabilities { context: true, glossary: true, ..Default::default() },
-                models: entry(TRANSLATION_MODEL).map(option).into_iter().collect(),
-                default_model: Some(TRANSLATION_MODEL.into()),
+                models: translators,
+                default_model: Some(AUTOMATIC.into()),
                 languages: entry(TRANSLATION_MODEL).map_or(vec![], |e| known_to(&|code| e.languages.contains(&code))),
             },
             ServiceDescriptor {
@@ -299,7 +390,7 @@ fn recognition_obstacle(
             }
         },
     };
-    (!installed(wanted.id())).then(|| missing("Speech recognition", wanted.id()))
+    (!installed(wanted.id())).then(|| missing("Speech recognition", &[wanted.id()]))
 }
 
 fn speech_obstacle(
@@ -311,13 +402,13 @@ fn speech_obstacle(
     // The model of the chosen voice, as long as it speaks the language.
     let chosen = voice_id.and_then(speech::Model::of_voice).filter(speaks);
     if let Some(model) = chosen {
-        return (!installed(model.id())).then(|| missing("The voice", model.id()));
+        return (!installed(model.id())).then(|| missing("The voice", &[model.id()]));
     }
     if speech::Model::ALL.iter().any(|m| installed(m.id()) && speaks(m)) {
         return None;
     }
     Some(match speech::Model::ALL.iter().find(|m| speaks(m)) {
-        Some(model) => missing("The voice", model.id()),
+        Some(model) => missing("The voice", &[model.id()]),
         None => {
             let language = language_name(language.unwrap_or_default());
             let message = format!("No voice on this computer speaks {language}.");
@@ -328,18 +419,88 @@ fn speech_obstacle(
     })
 }
 
-fn missing_translation() -> Obstacle {
-    missing("Translation", TRANSLATION_MODEL)
+/// `None` is the automatic choice.
+fn chosen_translator(id: Option<&str>) -> AppResult<Option<&'static str>> {
+    match id {
+        None | Some(AUTOMATIC) => Ok(None),
+        Some(TRANSLATION_MODEL) => Ok(Some(TRANSLATION_MODEL)),
+        Some(QUICK) => Ok(Some(QUICK)),
+        Some(_) => Err(AppError::new(ErrorCode::NotFound, "The selected translation model does not exist any more.")
+            .with_hint("Choose another model in Settings, under Translation.")),
+    }
 }
 
-fn missing(job: &str, id: &str) -> Obstacle {
-    let megabytes = entry(id).map_or(0, |e| e.download_bytes() / 1_000_000);
+fn quick_packs() -> impl Iterator<Item = &'static CatalogEntry> {
+    CATALOG.iter().filter(|e| e.kind == LocalModelKind::QuickTranslation)
+}
+
+/// Whether the packs can do something for this job. When the language is detected, one language is enough.
+fn reaches(packs: &[&str], job: &TranslationJob) -> bool {
+    match job.source {
+        Some(source) => connects(packs, source, job.target),
+        None => packs.iter().chain(&["en"]).any(|source| connects(packs, source, job.target)),
+    }
+}
+
+/// Ids of the quick packs that these languages need, `None` when there is no pack for one of them.
+fn packs_for(source: Option<&str>, target: &str) -> Option<Vec<&'static str>> {
+    let all: Vec<_> = quick_packs().map(|pack| pack.languages[0]).collect();
+    // For a detected language, English is the best guess.
+    let source = source.unwrap_or(if target == "en" { return Some(vec![]) } else { "en" });
+    connects(&all, source, target)
+        .then(|| quick_packs().filter(|p| [source, target].contains(&p.languages[0])).map(|p| p.id).collect())
+}
+
+fn translation_obstacle(installed: &dyn Fn(&str) -> bool, job: &TranslationJob) -> Option<Obstacle> {
+    let chosen = match chosen_translator(job.model) {
+        Ok(chosen) => chosen,
+        Err(error) => return Some(Obstacle { error, models: vec![] }),
+    };
+    let have: Vec<_> = quick_packs().filter(|p| installed(p.id)).map(|p| p.languages[0]).collect();
+    let is_quick = reaches(&have, job);
+    let packs = || packs_for(job.source, job.target).filter(|packs| !packs.is_empty());
+    let missing_packs = |packs: Vec<&'static str>| {
+        let open: Vec<_> = packs.into_iter().filter(|id| !installed(id)).collect();
+        missing("Translation", &open)
+    };
+    match chosen {
+        Some(QUICK) if is_quick => None,
+        Some(QUICK) => Some(match packs() {
+            Some(packs) => missing_packs(packs),
+            None => {
+                let from = job.source.map_or("a detected language", language_name);
+                let message =
+                    format!("The quick translation cannot translate {from} into {}.", language_name(job.target));
+                let error = AppError::new(ErrorCode::UnsupportedLanguage, message)
+                    .with_hint("Let LINGUA choose the model automatically, or choose a cloud service.");
+                Obstacle { error, models: vec![] }
+            }
+        }),
+        Some(_) => (!installed(TRANSLATION_MODEL)).then(|| missing("Translation", &[TRANSLATION_MODEL])),
+        None if is_quick || installed(TRANSLATION_MODEL) => None,
+        None => {
+            // The large model is thirty times as large, so it is only asked for when it is needed.
+            let is_enough = job.mode == LatencyMode::LowLatency
+                || job.mode == LatencyMode::Balanced
+                    && job.source.is_some_and(|source| quick_is_good_enough(source, job.target));
+            Some(match packs().filter(|_| is_enough && job.source.is_some()) {
+                Some(packs) => missing_packs(packs),
+                None => missing("Translation", &[TRANSLATION_MODEL]),
+            })
+        }
+    }
+}
+
+fn missing(job: &str, ids: &[&str]) -> Obstacle {
+    let megabytes = ids.iter().filter_map(|id| entry(id)).map(|e| e.download_bytes()).sum::<u64>() / 1_000_000;
     let size =
         if megabytes >= 1000 { format!("{:.1} GB", megabytes as f32 / 1000.0) } else { format!("{megabytes} MB") };
-    let message = format!("{job} on this computer needs a model that is not installed yet.");
+    let (what, are) = if ids.len() == 1 { ("a model", "is") } else { ("models", "are") };
+    let names = ids.iter().map(|id| name_of(id)).collect::<Vec<_>>().join(" and ");
+    let message = format!("{job} on this computer needs {what} that {are} not installed yet.");
     let error = AppError::new(ErrorCode::ModelNotInstalled, message)
-        .with_hint(format!("Download {} ({size}), or choose a cloud service.", name_of(id)));
-    Obstacle { error, models: vec![id.into()] }
+        .with_hint(format!("Download {names} ({size}), or choose a cloud service."));
+    Obstacle { error, models: ids.iter().map(|id| (*id).into()).collect() }
 }
 
 #[cfg(test)]
@@ -358,21 +519,33 @@ mod tests {
         match job {
             ServiceKind::Recognition => recognition_obstacle(&installed, model, language),
             ServiceKind::Speech => speech_obstacle(&installed, model, language),
-            ServiceKind::Translation => unreachable!("does not depend on anything"),
+            ServiceKind::Translation => unreachable!("has its own tests"),
         }
+    }
+
+    fn job(source: Option<&'static str>, target: &'static str, mode: LatencyMode) -> TranslationJob<'static> {
+        TranslationJob { model: None, source, target, mode, terms: false }
+    }
+
+    /// The downloads that a translation asks for.
+    fn needed_for(have: &[&str], job: &TranslationJob) -> Vec<String> {
+        translation_obstacle(&|id| have.contains(&id), job).map(|obstacle| obstacle.models).unwrap_or_default()
     }
 
     #[test]
     fn without_models_every_job_names_its_download() {
         let runtime = runtime();
-        let models = |job, language| runtime.obstacle(job, None, language).unwrap().models;
-        assert_eq!(models(ServiceKind::Recognition, None), ["cohere-transcribe-2-nano"]);
-        assert_eq!(models(ServiceKind::Recognition, Some("th")), ["qwen3-asr-0.6b"]);
-        assert_eq!(models(ServiceKind::Translation, Some("vi")), ["hy-mt3-1.8b"]);
-        assert_eq!(models(ServiceKind::Speech, Some("vi")), ["supertonic-3"]);
+        let heard = |language| runtime.recognition_obstacle(None, language).unwrap().models;
+        assert_eq!(heard(None), ["cohere-transcribe-2-nano"]);
+        assert_eq!(heard(Some("th")), ["qwen3-asr-0.6b"]);
+        assert_eq!(runtime.speech_obstacle(None, Some("vi")).unwrap().models, ["supertonic-3"]);
         assert_eq!(runtime.missing_speaker_model(), Some("campplus"));
 
-        let error = runtime.translator().err().unwrap();
+        let detected = job(None, "vi", LatencyMode::Balanced);
+        assert_eq!(runtime.translation_obstacle(&detected).unwrap().models, ["hy-mt3-1.8b"]);
+        assert_eq!(runtime.missing_quick_models(&detected), ["quick-vi"]);
+        assert!(runtime.quick_translator(&detected).is_none());
+        let error = runtime.translator(&detected).err().unwrap();
         assert_eq!(error.code, ErrorCode::ModelNotInstalled);
         assert_eq!(error.hint.unwrap(), "Download Hy-MT3 1.8B (1.3 GB), or choose a cloud service.");
         assert_eq!(runtime.recognizer(None, None).err().unwrap().code, ErrorCode::ModelNotInstalled);
@@ -401,6 +574,49 @@ mod tests {
     }
 
     #[test]
+    fn a_small_download_is_enough_where_the_quick_models_are_good() {
+        use LatencyMode::{Accuracy, Balanced, LowLatency};
+        assert_eq!(needed_for(&[], &job(Some("en"), "vi", Balanced)), ["quick-vi"]);
+        assert_eq!(needed_for(&[], &job(Some("fr"), "vi", Balanced)), ["quick-vi", "quick-fr"]);
+        assert_eq!(needed_for(&[], &job(Some("ja"), "vi", Balanced)), ["hy-mt3-1.8b"]);
+        assert_eq!(needed_for(&[], &job(Some("ja"), "vi", LowLatency)), ["quick-vi", "quick-ja"]);
+        assert_eq!(needed_for(&["quick-vi"], &job(Some("ja"), "vi", LowLatency)), ["quick-ja"]);
+        assert_eq!(needed_for(&[], &job(Some("en"), "vi", Accuracy)), ["hy-mt3-1.8b"]);
+        // There is no pack for Malay.
+        assert_eq!(needed_for(&[], &job(Some("en"), "ms", LowLatency)), ["hy-mt3-1.8b"]);
+        let error = translation_obstacle(&|_| false, &job(Some("fr"), "vi", Balanced)).unwrap().error;
+        assert_eq!(error.message, "Translation on this computer needs models that are not installed yet.");
+        assert!(
+            error.hint.unwrap().starts_with("Download Quick Vietnamese translation and Quick French translation (")
+        );
+    }
+
+    #[test]
+    fn every_installed_translator_can_be_used() {
+        for mode in [LatencyMode::LowLatency, LatencyMode::Balanced, LatencyMode::Accuracy] {
+            assert!(needed_for(&["hy-mt3-1.8b"], &job(Some("ja"), "vi", mode)).is_empty());
+            assert!(needed_for(&["quick-vi"], &job(Some("en"), "vi", mode)).is_empty());
+            // A detected language may be one that the pack knows.
+            assert!(needed_for(&["quick-vi"], &job(None, "vi", mode)).is_empty());
+            assert!(needed_for(&["quick-vi"], &job(None, "en", mode)).is_empty());
+            assert_eq!(needed_for(&["quick-vi"], &job(None, "ja", mode)), ["hy-mt3-1.8b"]);
+        }
+    }
+
+    #[test]
+    fn a_chosen_translator_must_be_installed_and_know_the_languages() {
+        let choose =
+            |model, source, target| TranslationJob { model: Some(model), ..job(source, target, LatencyMode::Balanced) };
+        assert_eq!(needed_for(&["quick-vi"], &choose("hy-mt3-1.8b", Some("en"), "vi")), ["hy-mt3-1.8b"]);
+        assert_eq!(needed_for(&["hy-mt3-1.8b"], &choose("quick", Some("en"), "vi")), ["quick-vi"]);
+        assert_eq!(needed_for(&["hy-mt3-1.8b"], &choose("quick", None, "vi")), ["quick-vi"]);
+        let code = |job: &TranslationJob| translation_obstacle(&|_| false, job).unwrap().error.code;
+        assert_eq!(code(&choose("quick", Some("en"), "ms")), ErrorCode::UnsupportedLanguage);
+        assert_eq!(code(&choose("quick", None, "en")), ErrorCode::UnsupportedLanguage);
+        assert_eq!(code(&choose("gone", Some("en"), "vi")), ErrorCode::NotFound);
+    }
+
+    #[test]
     fn voices_depend_on_the_language_and_the_chosen_voice() {
         use ServiceKind::Speech;
         assert_eq!(needed(Speech, &["piper-vi-vais1000"], None, Some("vi")), None);
@@ -425,7 +641,8 @@ mod tests {
         assert_eq!(languages(ServiceKind::Translation).len(), LANGUAGES.len());
         assert!(!languages(ServiceKind::Speech).contains(&"th".to_owned()));
         assert_eq!(descriptor.services[0].models.len(), 1 + RecognitionModel::ALL.len());
-        assert_eq!(descriptor.services[1].models.len(), 1);
+        let translators: Vec<_> = descriptor.services[1].models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(translators, ["automatic", "hy-mt3-1.8b", "quick"]);
     }
 
     #[tokio::test]
