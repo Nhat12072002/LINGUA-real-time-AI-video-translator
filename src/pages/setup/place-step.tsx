@@ -1,0 +1,121 @@
+import { KeyRound, Laptop, Plus } from "lucide-react";
+import { useState } from "react";
+import { ChoiceCards } from "@/components/controls/choice-cards";
+import { ConnectionDialog } from "@/components/providers/connection-dialog";
+import { ServiceChoice } from "@/components/providers/service-choice";
+import { SetupNeed } from "@/components/providers/setup-need";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Panel } from "@/components/ui/panel";
+import { useBackend } from "@/stores/backend";
+import { updateSection, useSettings } from "@/stores/settings";
+import { useSetup } from "@/stores/setup";
+import { Downloads } from "./downloads";
+import { giveJobs, type PlaceControl } from "./place";
+
+export function PlaceStep({ control, models }: { control: PlaceControl; models: string[] }) {
+  const { place, setPlace } = control;
+  return (
+    <>
+      <ChoiceCards
+        label="Where LINGUA works"
+        value={place}
+        onChange={setPlace}
+        className="grid-cols-2"
+        options={[
+          {
+            value: "local",
+            label: "On this computer",
+            description:
+              "Free, without an account and without internet. Nothing you watch leaves this computer. Needs a download.",
+            picture: (
+              <span className="flex items-center justify-between">
+                <Laptop className="size-5" aria-hidden />
+                <Badge tone="accent">Recommended</Badge>
+              </span>
+            ),
+          },
+          {
+            value: "account",
+            label: "With your own account",
+            description:
+              "Less work for a slow computer. The provider receives what is said in the video, and may charge you for it.",
+            picture: <KeyRound className="size-5" aria-hidden />,
+          },
+        ]}
+      />
+      {place === "local" ? <OnThisComputer models={models} /> : <WithAccount accounts={control.accounts} />}
+    </>
+  );
+}
+
+function OnThisComputer({ models }: { models: string[] }) {
+  const { status, missing } = useSetup();
+  const problems = missing.filter((state) => state.service !== "speech" && state.missingModels.length === 0);
+  if (!status) return null;
+  return (
+    <>
+      {problems.map((state) => (
+        <SetupNeed key={state.service} state={state} offerChoice={false} />
+      ))}
+      <Downloads models={models} />
+      {models.length === 0 && problems.length === 0 && (
+        <p className="text-ink-2">Everything for this is already on your computer.</p>
+      )}
+    </>
+  );
+}
+
+function WithAccount({ accounts }: { accounts: PlaceControl["accounts"] }) {
+  const [adding, setAdding] = useState(false);
+  const localOnly = useSettings((settings) => settings.privacy.localOnly);
+  const providers = useBackend((backend) => backend.providers);
+  if (localOnly) {
+    return (
+      <Panel>
+        <p className="font-medium">Online services are switched off</p>
+        <p className="mt-0.5 text-pretty text-ink-2">
+          Your privacy settings keep everything on this computer. If you allow online services, the provider that you
+          choose receives the sound or the text of the video.
+        </p>
+        <Button className="mt-4" onClick={() => void updateSection("privacy", { localOnly: false })}>
+          Allow online services
+        </Button>
+      </Panel>
+    );
+  }
+  if (accounts.length === 0) {
+    return (
+      <Panel padded={false}>
+        <EmptyState
+          icon={KeyRound}
+          title="Add your account"
+          description="The provider gives you a key on its website. Paste it into LINGUA once, and Windows keeps it safe."
+          action={
+            <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>
+              Add an account
+            </Button>
+          }
+          className="py-8"
+        />
+        <ConnectionDialog
+          open={adding}
+          onOpenChange={setAdding}
+          service="translation"
+          onSaved={(connection) => void giveJobs(connection, providers.find(({ kind }) => kind === connection.kind))}
+        />
+      </Panel>
+    );
+  }
+  return (
+    <>
+      <Panel title="Who recognises the speech" padded={false}>
+        <ServiceChoice service="recognition" />
+      </Panel>
+      <Panel title="Who translates" padded={false}>
+        <ServiceChoice service="translation" />
+      </Panel>
+    </>
+  );
+}

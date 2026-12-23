@@ -1,34 +1,217 @@
-import { LanguagePair } from "@/components/language-pair";
+import { ArrowLeft, ArrowRight, Play } from "lucide-react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useModelSet } from "@/components/models/download-panel";
+import { joinWords } from "@/components/providers/services";
 import { Page } from "@/components/page";
-import { SetupNeeds } from "@/components/setup-needs";
 import { Button } from "@/components/ui/button";
-import { Panel } from "@/components/ui/panel";
-import { resetRouter } from "@/stores/router";
-import { updateSection } from "@/stores/settings";
+import { useBackend } from "@/stores/backend";
+import { useLanguage } from "@/stores/hooks";
+import { navigate, resetRouter, type Route } from "@/stores/router";
+import { useSession } from "@/stores/session";
+import { updateSection, useSettings } from "@/stores/settings";
 import { useSetup } from "@/stores/setup";
+import type { ServiceState } from "@/types";
+import { LanguagesStep } from "./languages-step";
+import { usePlace } from "./place";
+import { PlaceStep } from "./place-step";
+import { ReadyStep } from "./ready-step";
+import { Step } from "./step";
+import { DownloadNote, type StepEntry, StepList } from "./step-list";
+import { VoiceStep } from "./voice-step";
+import { useWantedModels } from "./wanted-models";
+
+const STEPS = ["languages", "place", "voice", "ready"] as const;
+type StepName = (typeof STEPS)[number];
+
+/** Whoever opens the setup again because something is missing should see that at once. */
+const firstStep = (setupDone: boolean, ready: boolean): StepName => (setupDone && !ready ? "place" : "languages");
 
 export default function SetupPage() {
-  const { ready } = useSetup();
+  const setupDone = useSettings((settings) => settings.general.setupDone);
+  const { ready, missing, status } = useSetup();
+  const { active, start } = useSession();
+  const [step, setStep] = useState<StepName>(() => firstStep(setupDone, status === null || ready));
+  const [moved, setMoved] = useState(false);
+  const place = usePlace();
+  const models = useWantedModels();
+  const { sum } = useModelSet(models);
+  const content = useRef<HTMLDivElement>(null);
+  const summaries = useSummaries();
 
-  async function finish() {
-    if (await updateSection("general", { setupDone: true })) resetRouter({ page: "live" });
+  useEffect(() => {
+    if (content.current) content.current.scrollTop = 0;
+  }, [step]);
+
+  function open(next: StepName) {
+    setMoved(true);
+    setStep(next);
   }
+
+  /** Nothing waits for the answer: every choice is saved already, and only this visit ends here. */
+  function leave(route: Route) {
+    if (setupDone) return navigate(route);
+    void updateSection("general", { setupDone: true });
+    resetRouter(route);
+  }
+
+  function translate() {
+    leave({ page: "live" });
+    void start();
+  }
+
+  const position = STEPS.indexOf(step);
+  const [back, next] = [STEPS[position - 1], STEPS[position + 1]];
+  const canStart = ready && !active;
+  const loading = sum.active > 0;
+  const showsDownload = step === "ready" || (step === "place" && place.place === "local");
+  const downloadWaits = !loading && sum.installed < models.length;
+  // Whatever makes LINGUA ready is the main action. "Continue" and "Go to the dashboard" then step back.
+  const hasMainAction =
+    step === "place"
+      ? place.place === "local"
+        ? downloadWaits
+        : place.accounts.length === 0
+      : step === "ready" && (canStart || downloadWaits);
+
+  const texts: Record<StepName, { title: string; description: ReactNode }> = {
+    languages: {
+      title: "What do you want to understand?",
+      description:
+        "LINGUA listens to the sound of this computer and shows the translation above the video, in every browser and every player.",
+    },
+    place: {
+      title: "Where should LINGUA work?",
+      description: "Most people start with this computer. You can change it at any time in the settings.",
+    },
+    voice: {
+      title: "Do you want to hear the translation?",
+      description: "Subtitles are enough for many people. The voice is an extra, and you can add it later.",
+    },
+    ready: readyTexts({ ready, active, loading, missing: missing.length }),
+  };
+
+  const entries: StepEntry<StepName>[] = [
+    { id: "languages", label: "Languages", summary: summaries.languages },
+    {
+      id: "place",
+      label: "Where it works",
+      ...summarize(missing.filter((state) => state.service !== "speech"), loading, summaries.providers),
+    },
+    {
+      id: "voice",
+      label: "Voice",
+      ...summarize(missing.filter((state) => state.service === "speech"), loading, summaries.voice),
+    },
+    { id: "ready", label: "Good to know", summary: "Shortcuts and privacy" },
+  ];
 
   return (
     <Page
-      title="Welcome to LINGUA"
-      description="It translates whatever your computer plays, while you watch."
-      className="flex max-w-3xl flex-col gap-5"
-      actions={
-        <Button variant={ready ? "primary" : "secondary"} onClick={() => void finish()}>
-          {ready ? "Continue" : "Set up later"}
-        </Button>
+      layout="fill"
+      title={setupDone ? "Setup" : "Welcome to LINGUA"}
+      description={
+        setupDone
+          ? "Every choice counts at once. You can leave whenever you want."
+          : "Four short steps, and you can skip each of them."
       }
+      actions={
+        !setupDone && next && (
+          <Button variant="ghost" onClick={() => leave({ page: "dashboard" })}>
+            {ready ? "Skip the rest" : "Set up later"}
+          </Button>
+        )
+      }
+      className="flex gap-8"
     >
-      <Panel title="Languages" description="What do you want to understand, and in which language?">
-        <LanguagePair />
-      </Panel>
-      <SetupNeeds />
+      <aside className="-ml-2.5 flex w-56 shrink-0 flex-col gap-6">
+        <StepList steps={entries} current={step} onChange={open} />
+        {!showsDownload && <DownloadNote key={models.join()} models={models} />}
+      </aside>
+      <div className="-mr-8 -mb-6 flex min-w-0 flex-1 flex-col">
+        <div ref={content} className="min-h-0 flex-1 overflow-y-auto pr-8 pb-6 pl-1">
+          <Step key={step} takesFocus={moved} {...texts[step]}>
+            {step === "languages" && <LanguagesStep />}
+            {step === "place" && <PlaceStep control={place} models={models} />}
+            {step === "voice" && <VoiceStep />}
+            {step === "ready" && <ReadyStep models={models} />}
+          </Step>
+        </div>
+        <footer className="flex shrink-0 items-center gap-2 border-line border-t py-4 pr-8 pl-1">
+          {back && (
+            <Button variant="ghost" icon={ArrowLeft} className="-ml-3.5" onClick={() => open(back)}>
+              Back
+            </Button>
+          )}
+          <span className="flex-1" />
+          {next ? (
+            <>
+              {canStart && (
+                <Button icon={Play} onClick={translate}>
+                  Start translating
+                </Button>
+              )}
+              <Button variant={hasMainAction ? "secondary" : "primary"} onClick={() => open(next)}>
+                Continue
+                <ArrowRight aria-hidden />
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant={hasMainAction ? "secondary" : "primary"} onClick={() => leave({ page: "dashboard" })}>
+                Go to the dashboard
+              </Button>
+              {canStart && (
+                <Button variant="primary" icon={Play} onClick={translate}>
+                  Start translating
+                </Button>
+              )}
+            </>
+          )}
+        </footer>
+      </div>
     </Page>
   );
+}
+
+function readyTexts({ ready, active, loading, missing }: { ready: boolean; active: boolean; loading: boolean; missing: number }) {
+  if (active) {
+    return { title: "LINGUA is translating", description: "Play a video. Your changes here count at once." };
+  }
+  if (ready) {
+    return { title: "Everything is ready", description: "Start LINGUA, then play a video in your browser or in a player." };
+  }
+  if (loading) {
+    return {
+      title: "Almost ready",
+      description: "You can start as soon as the download has finished. Look around meanwhile, it goes on in the background.",
+    };
+  }
+  if (missing > 0) {
+    return { title: "Something is still missing", description: "LINGUA cannot translate before this is done. You can also do it later." };
+  }
+  return { title: "Good to know", description: "What helps you while you watch." };
+}
+
+/** What is chosen in a step, or what it still needs. */
+function summarize(missing: readonly ServiceState[], loading: boolean, choice: string) {
+  if (missing.length === 0) return { summary: choice };
+  const onlyModels = missing.every((state) => state.missingModels.length > 0);
+  if (onlyModels && loading) return { summary: "Downloading" };
+  return { summary: onlyModels ? "Needs a download" : "Needs your attention", open: true };
+}
+
+/** The choices in a few words, for the list of steps. */
+function useSummaries() {
+  const source = useLanguage(useSettings((settings) => settings.recognition.sourceLanguage));
+  const target = useLanguage(useSettings((settings) => settings.translation.targetLanguage));
+  const voice = useSettings((settings) => settings.features.voice);
+  const recognizer = useSettings((settings) => settings.recognition.service.connectionId);
+  const translator = useSettings((settings) => settings.translation.service.connectionId);
+  const connections = useBackend((backend) => backend.connections);
+  const names = [recognizer, translator].flatMap((id) => connections.find((entry) => entry.id === id)?.name ?? []);
+  return {
+    languages: `${source?.name ?? "Any language"} to ${target?.name ?? "yours"}`,
+    providers: joinWords([...new Set(names)]),
+    voice: voice ? "On" : "Off",
+  };
 }
