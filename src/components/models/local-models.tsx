@@ -8,12 +8,18 @@ import { ipc } from "@/lib/ipc";
 import { showError } from "@/lib/notify";
 import type { LocalModel, LocalModelKind } from "@/types";
 import { MODEL_JOBS, totalSize } from "./describe";
+import { LanguagePacks } from "./language-packs";
 import { ModelRow } from "./model-row";
 import { useLocalModels } from "./store";
 
 const GROUPS: { kind: LocalModelKind; description: string }[] = [
   { kind: "recognition", description: "Turns what is said into text. With several models, LINGUA takes the best one for the language." },
-  { kind: "translation", description: "Turns the text into your language." },
+  { kind: "translation", description: "Turns the text into your language, with an eye on the whole conversation." },
+  {
+    kind: "quick_translation",
+    description:
+      "Small packs that translate while somebody is still speaking. Each one joins its language with English, and two of them translate between their languages.",
+  },
   { kind: "voice", description: "Speak the translation when dubbing is on." },
   { kind: "speaker_identification", description: "Lets every person in a film have a colour and a voice of their own." },
 ];
@@ -30,7 +36,7 @@ function Summary({ models }: { models: readonly LocalModel[] }) {
         <p className="font-medium">
           {installed.length === 0
             ? "No model is installed yet"
-            : `${installed.length} of ${models.length} models installed, ${formatBytes(totalSize(installed))} on your disk`}
+            : `${installed.length === 1 ? "1 model" : `${installed.length} models`} installed, ${formatBytes(totalSize(installed))} on your disk`}
         </p>
         <p className="text-ink-2 text-xs">
           Models work without an account and without internet. Speed and quality were compared on a 6-core laptop without
@@ -66,15 +72,19 @@ export function LocalModels() {
         if (group.length === 0) return null;
         return (
           <Panel key={kind} title={MODEL_JOBS[kind]} description={description} padded={false}>
-            <ul>
-              {group.map((model) => (
-                <ModelRow
-                  key={model.id}
-                  model={model}
-                  others={group.filter((other) => other.installed && other.id !== model.id)}
-                />
-              ))}
-            </ul>
+            {kind === "quick_translation" ? (
+              <LanguagePacks packs={group} others={models.filter((m) => m.kind === "translation" && m.installed)} />
+            ) : (
+              <ul>
+                {group.map((model) => (
+                  <ModelRow
+                    key={model.id}
+                    model={model}
+                    others={group.filter((other) => other.installed && other.id !== model.id)}
+                  />
+                ))}
+              </ul>
+            )}
           </Panel>
         );
       })}

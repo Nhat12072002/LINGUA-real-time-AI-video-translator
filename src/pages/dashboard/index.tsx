@@ -1,3 +1,4 @@
+import { QuickOffer } from "@/components/models/quick-offer";
 import { Page } from "@/components/page";
 import { ipc } from "@/lib/ipc";
 import { useAsync } from "@/lib/useAsync";
@@ -22,6 +23,7 @@ export default function DashboardPage() {
   return (
     <Page title="Dashboard" description="Start a translation, or go back to an earlier one.">
       {active ? <RunningCard /> : <StartCard sessions={ended ?? (sessions.error ? [] : undefined)} />}
+      {!active && <QuickOffer />}
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(270px,320px)] items-start gap-5">
         <div className="flex min-w-0 flex-col gap-5">
           <RecentSessions sessions={ended?.slice(0, SESSIONS - 1)} error={sessions.error} onRetry={sessions.reload} />

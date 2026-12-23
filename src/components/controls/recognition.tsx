@@ -1,4 +1,5 @@
 /** How LINGUA listens: where it cuts, what it takes for speech, and what it shows meanwhile. */
+import { useLocalTranslation } from "@/components/models/local-translation";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
@@ -7,27 +8,42 @@ import { useSection } from "@/stores/settings";
 import type { LatencyMode } from "@/types";
 import { type CompactProps, Setting } from "./setting";
 
-const SPEEDS: { value: LatencyMode; label: string; meaning: string }[] = [
+interface Speed {
+  value: LatencyMode;
+  label: string;
+  meaning: string;
+  /** Who translates when this computer does it and may choose the model. */
+  local: string;
+}
+
+const SPEEDS: Speed[] = [
   {
     value: "low_latency",
     label: "Fast",
     meaning: "Translates short pieces. Subtitles come sooner, but long sentences are cut more often.",
+    local:
+      "The quick models translate every language. They get colloquial Vietnamese, Chinese, Japanese and Korean wrong more often.",
   },
   {
     value: "balanced",
     label: "Balanced",
     meaning: "Waits for a short pause, and cuts very long sentences.",
+    local: "The quick models translate the languages they are good at, and the large model writes the others.",
   },
   {
     value: "accuracy",
     label: "Accurate",
     meaning: "Waits for whole sentences. The translation is better, and it comes later.",
+    local: "The large model writes every line.",
   },
 ];
 
 export function LatencyModeSetting({ compact }: CompactProps) {
   const [{ latencyMode }, setRecognition] = useSection("recognition");
-  const meaning = SPEEDS.find(({ value }) => value === latencyMode)?.meaning;
+  const translation = useLocalTranslation();
+  const speed = SPEEDS.find(({ value }) => value === latencyMode);
+  // With only one kind of model there is no choice to explain.
+  const meaning = translation?.automatic && translation.large ? `${speed?.meaning} ${speed?.local}` : speed?.meaning;
   return (
     <Setting compact={compact} label="Speed or accuracy" description={meaning} note={compact && meaning}>
       <SegmentedControl
@@ -76,7 +92,7 @@ export function LivePreviewSetting({ compact }: CompactProps) {
       compact={compact}
       inline
       label="Live preview"
-      description="Shows the original text while a sentence is still being spoken."
+      description="Shows a sentence while it is still being spoken. With the quick translation you see its translation as well."
       note={cloud && `Only with recognition on this computer, because ${service.name} would charge for every attempt.`}
     >
       <Switch

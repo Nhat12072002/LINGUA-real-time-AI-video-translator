@@ -1,4 +1,5 @@
 /** How the translator works. Only what the chosen provider supports can be changed. */
+import { useLocalTranslation } from "@/components/models/local-translation";
 import { Button } from "@/components/ui/button";
 import { Select, type SelectOption } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
@@ -27,14 +28,22 @@ const currentProvider = ({ settings, connections, providers }: Backend) => {
 };
 
 /** Whether the chosen translator can do it, and the names of those that can. */
-function useCapability(capability: keyof Capabilities) {
+export function useCapability(capability: keyof Capabilities) {
   const provider = useBackend(currentProvider);
   const providers = useBackend((backend) => backend.providers);
+  const local = useLocalTranslation();
+  // The quick packs see one line at a time and know nothing else.
+  const onlyQuick = local !== null && local.large === null;
   return {
-    name: provider?.name ?? "The chosen provider",
+    name: onlyQuick ? "Quick translation" : (provider?.name ?? "The chosen provider"),
     // A provider that LINGUA does not know hides nothing.
-    supported: provider === undefined || supports(provider, capability),
-    others: providers.filter((other) => supports(other, capability)).map((other) => other.name),
+    supported: !onlyQuick && (provider === undefined || supports(provider, capability)),
+    others: [
+      ...(onlyQuick ? ["the large model"] : []),
+      ...providers.filter((other) => supports(other, capability)).map((other) => other.name),
+    ],
+    /** LINGUA chooses between the quick packs and the large model, and only the large one can do it. */
+    isSlower: local !== null && local.automatic && local.large !== null,
   };
 }
 
@@ -74,7 +83,7 @@ const lines = (count: number) => (count === 0 ? "None" : count === 1 ? "1 line" 
 
 export function ContextLinesSetting({ compact }: CompactProps) {
   const [{ contextLines }, setTranslation] = useSection("translation");
-  const { name, supported } = useCapability("context");
+  const { name, supported, isSlower } = useCapability("context");
   if (!supported) {
     return (
       <Setting compact={compact} label="Context" note={`${name} translates every line on its own.`}>
@@ -86,7 +95,11 @@ export function ContextLinesSetting({ compact }: CompactProps) {
     <Setting
       compact={compact}
       label="Context"
-      description="Earlier lines that the translator reads along. They help with names, pronouns and jokes. A cloud service gets more text with every line."
+      description={
+        isSlower
+          ? "Earlier lines that the large model reads along. They help with names, pronouns and jokes. The quick models see one line at a time."
+          : "Earlier lines that the translator reads along. They help with names, pronouns and jokes. A cloud service gets more text with every line."
+      }
     >
       <Slider
         value={contextLines}

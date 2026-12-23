@@ -241,7 +241,8 @@ function Stored() {
         them.
       </InfoRow>
       <InfoRow icon={Download} title="Downloads: only when you ask for them">
-        Models come from Hugging Face and GitHub. These servers see your internet address, as with every download.
+        Models come from Hugging Face and GitHub, and the quick translation from the store of Mozilla at Google. These
+        servers see your internet address, as with every download.
       </InfoRow>
       <InfoRow icon={ChartNoAxesColumn} title="Analytics: none">
         LINGUA does not count what you do and reports nothing to anybody. The numbers on the dashboard come from your own

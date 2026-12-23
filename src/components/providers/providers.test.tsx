@@ -388,6 +388,30 @@ it("names the providers and downloads that know a language which the chosen one 
   expect(findUnsupported(DEEPL, "translation", { source: null, target: "th" }, world)).toMatchObject([{ code: "th" }]);
 });
 
+it("counts the languages of all installed packs together", () => {
+  const pack = (language: string, installed: boolean) =>
+    localModel(`quick-${language}`, "quick_translation", [language, "en"], installed);
+  const world = { providers: [LOCAL], models: [pack("vi", true), pack("ja", true), pack("th", false)], model: null };
+  expect(findUnsupported(LOCAL, "translation", { source: "ja", target: "vi" }, world)).toEqual([]);
+  expect(findUnsupported(LOCAL, "translation", { source: "th", target: "vi" }, { ...world, model: "quick" })).toEqual([
+    { code: "th", others: [], downloads: ["Model quick-th"] },
+  ]);
+});
+
+it("offers the quick packs as one choice", async () => {
+  const packs = ["vi", "ja", "th"].map((language, index) =>
+    localModel(`quick-${language}`, "quick_translation", [language, "en"], index < 2),
+  );
+  await open(<ServiceChoice service="translation" />, { commands: { list_local_models: () => [...MODELS, ...packs] } });
+  (await screen.findByRole("combobox", { name: /^Model/ })).focus();
+  await userEvent.keyboard("{Enter}");
+  expect(screen.getAllByRole("option")).toHaveLength(3);
+  expect(screen.getByText("Always the small packs, 2 packs are installed")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("option", { name: "Quick translation" }));
+  await act(settingsSaved);
+  expect(getBackend().settings.translation.service).toEqual({ connectionId: "local", model: "quick" });
+});
+
 const notReady = (service: ServiceKind, problem: AppError, missingModels: string[] = []): ServiceState => ({
   service,
   ready: false,

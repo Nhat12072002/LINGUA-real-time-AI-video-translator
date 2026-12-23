@@ -1,22 +1,23 @@
 import { Check, Plus, TriangleAlert } from "lucide-react";
 import { RadioGroup } from "radix-ui";
 import { useState } from "react";
+import { QUICK_TRANSLATION } from "@/components/models/local-translation";
 import { useLocalModels } from "@/components/models/store";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Field } from "@/components/ui/field";
-import { Select } from "@/components/ui/select";
+import { Select, type SelectOption } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
 import { useSettings } from "@/stores/settings";
 import { useSetup } from "@/stores/setup";
-import type { Connection, ProviderDescriptor, ServiceDescriptor, ServiceKind } from "@/types";
+import type { Connection, LocalModel, ProviderDescriptor, ServiceDescriptor, ServiceKind } from "@/types";
 import { capabilitiesFor } from "./capabilities";
 import { ConnectionDialog } from "./connection-dialog";
 import { describeState } from "./connection-state";
-import { MODEL_KINDS, useLanguageWarnings } from "./language-support";
+import { modelsFor, useLanguageWarnings } from "./language-support";
 import { ModelInput } from "./model-field";
 import { PlaceBadge, PrivacyNote, ProviderMark } from "./provider-mark";
 import { chooseService, chosenService, describeService, hasModels, isLocal, SERVICE_WORDS } from "./services";
@@ -31,24 +32,46 @@ interface Option {
 
 type PartProps = Option & { service: ServiceKind };
 
+/** The packs of the quick translation belong together, so they are one choice. */
+function localChoices(models: readonly LocalModel[]): SelectOption<string>[] {
+  const packs = models.filter(({ kind }) => kind === "quick_translation");
+  const installed = packs.filter((pack) => pack.installed).length;
+  const choices = models
+    .filter((entry) => !packs.includes(entry))
+    .map((entry) => ({
+      value: entry.id,
+      label: entry.name,
+      description: entry.installed ? "Installed" : `Not installed, ${formatBytes(entry.downloadBytes)}`,
+    }));
+  if (packs.length === 0) return choices;
+  const amount = installed === 0 ? "no pack is" : installed === 1 ? "1 pack is" : `${installed} packs are`;
+  return [
+    ...choices,
+    { value: QUICK_TRANSLATION, label: "Quick translation", description: `Always the small packs, ${amount} installed` },
+  ];
+}
+
 /** One of the models on this computer. With only one there is nothing to choose. */
 function LocalModelField({ service, model }: { service: ServiceKind; model: string | null }) {
   const { models } = useLocalModels();
-  const own = models?.filter((entry) => entry.kind === MODEL_KINDS[service]) ?? [];
+  const choices = localChoices(modelsFor(service, models ?? []));
   // Every voice belongs to a model, so there the voice decides.
-  if (service === "speech" || own.length < 2) return null;
+  if (service === "speech" || choices.length < 2) return null;
   return (
     <Field label="Model">
       <Select
         value={model}
         onChange={(next) => void chooseService(service, { connectionId: "local", model: next })}
         options={[
-          { value: null, label: "Automatic", description: "The best installed model for the spoken language" },
-          ...own.map(({ id, name, installed, downloadBytes }) => ({
-            value: id,
-            label: name,
-            description: installed ? "Installed" : `Not installed, ${formatBytes(downloadBytes)}`,
-          })),
+          {
+            value: null,
+            label: "Automatic",
+            description:
+              service === "translation"
+                ? "The small packs where they are good enough, the large model for the rest"
+                : "The best installed model for the spoken language",
+          },
+          ...choices,
         ]}
       />
     </Field>
