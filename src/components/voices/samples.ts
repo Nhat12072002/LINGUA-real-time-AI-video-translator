@@ -1,0 +1,20 @@
+/** Sentences to compare voices with: a statement, a feeling and a question, the way people talk in a film. */
+export const SAMPLE_SENTENCES: Readonly<Record<string, string>> = {
+  vi: "Anh về rồi à? Cả nhà đợi anh từ chiều đến giờ. Thôi, vào ăn cơm đi, rồi kể em nghe chuyện gì đã xảy ra.",
+  en: "You're finally back. We've been waiting for you all afternoon. Come in, sit down, and tell me what happened, will you?",
+  "zh-Hans": "你终于回来了！我们等了你整整一个下午。快进来坐吧，跟我说说，到底发生了什么事？",
+  "zh-Hant": "你終於回來了！我們等了你整整一個下午。快進來坐吧，跟我說說，到底發生了什麼事？",
+  ja: "やっと帰ってきたね。みんな、昼からずっと待ってたんだよ。さあ、入って座って。いったい何があったの？",
+  ko: "드디어 왔구나. 다들 오후 내내 기다렸어. 어서 들어와서 앉아. 도대체 무슨 일이 있었던 거야?",
+  th: "กลับมาแล้วเหรอ ทุกคนรอเธอมาตั้งแต่บ่ายเลยนะ เข้ามานั่งก่อนสิ แล้วเล่าให้ฟังหน่อยว่าเกิดอะไรขึ้น",
+  fr: "Te voilà enfin ! On t'a attendu tout l'après-midi. Entre, assieds-toi et raconte-moi : qu'est-ce qui s'est passé ?",
+  de: "Da bist du ja endlich. Wir haben den ganzen Nachmittag auf dich gewartet. Komm rein, setz dich, und dann erzähl mal: Was ist passiert?",
+  es: "¡Por fin has vuelto! Te hemos esperado toda la tarde. Pasa, siéntate y cuéntame: ¿qué ha pasado?",
+  pt: "Até que enfim você voltou! Ficamos esperando a tarde inteira. Entra, senta aqui e me conta: o que aconteceu?",
+  it: "Finalmente sei tornato! Ti abbiamo aspettato tutto il pomeriggio. Entra, siediti e raccontami: che cosa è successo?",
+  ru: "Наконец-то ты вернулся! Мы ждали тебя весь день. Заходи, садись и рассказывай: что случилось?",
+  ar: "ها قد عدت أخيرًا! انتظرناك طوال فترة بعد الظهر. تفضّل، اجلس، وأخبرني: ماذا حدث؟",
+  hi: "आख़िर तुम आ ही गए! हम दोपहर से तुम्हारा इंतज़ार कर रहे हैं। अंदर आओ, बैठो, और बताओ, आख़िर हुआ क्या?",
+  id: "Akhirnya kamu pulang juga. Kami sudah menunggumu sejak siang. Ayo masuk, duduk dulu, lalu ceritakan, sebenarnya apa yang terjadi?",
+  ms: "Akhirnya awak balik juga. Kami tunggu awak sejak tengah hari tadi. Masuklah, duduk dulu, dan ceritakan, apa yang sebenarnya berlaku?",
+};
