@@ -30,7 +30,7 @@ pub struct SileroDetector {
 impl SileroDetector {
     /// `threshold` is the speech probability, 0 to 1, from which a frame counts as speech.
     pub fn new(threshold: f32) -> AppResult<Self> {
-        let session = Graph { threads: 1 }.open_bytes(MODEL).map_err(|Failure(reason)| {
+        let session = Graph::new(1).open_bytes(MODEL).map_err(|Failure(reason)| {
             AppError::new(ErrorCode::ModelLoadFailed, format!("The voice detector could not start: {reason}"))
                 .with_hint("Install LINGUA again to repair its files.")
         })?;

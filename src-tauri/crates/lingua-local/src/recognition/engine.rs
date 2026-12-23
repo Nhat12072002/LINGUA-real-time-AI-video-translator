@@ -49,7 +49,7 @@ impl RecognitionModel {
                 .with_hint("Delete the model in Settings, under Models, and download it again."));
         }
         let engine: Result<Box<dyn Engine>> = match self {
-            Self::Cohere => Cohere::load(folder, &Graph { threads }).map(|e| Box::new(e) as _),
+            Self::Cohere => Cohere::load(folder, &Graph::new(threads)).map(|e| Box::new(e) as _),
             _ => Sherpa::load(self, folder, threads).map(|e| Box::new(e) as _),
         };
         engine.map_err(|failure| {

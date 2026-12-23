@@ -22,7 +22,7 @@ impl LocalTranslator {
     pub fn new(folder: PathBuf, threads: usize) -> Self {
         let load = move || {
             let started = Instant::now();
-            let model = DialogueTranslator::load(&folder, &Graph { threads: threads.max(1) }).map_err(not_loaded)?;
+            let model = DialogueTranslator::load(&folder, &Graph::new(threads)).map_err(not_loaded)?;
             tracing::info!(took_ms = started.elapsed().as_millis() as u64, "loaded the translation model");
             Ok(model)
         };
