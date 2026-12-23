@@ -2,12 +2,13 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
-import { voiceKey } from "@/stores/voices";
-import type { Voice } from "@/types";
+import { sameVoice, voiceKey } from "@/stores/voices";
+import type { Voice, VoiceRef } from "@/types";
 import { VoiceCard, type VoiceCardProps } from "./voice-card";
 
 const GAP = 12;
-const CARD_WIDTH = 290;
+/** Two cards fit beside a sidebar in the smallest window. */
+const CARD_WIDTH = 262;
 const CARD_HEIGHT = 208;
 
 /** As many columns as fit, without a render for every pixel of a resized window. */
@@ -34,11 +35,13 @@ export interface VoiceGridProps {
   onCompare?: VoiceCardProps["onCompare"];
   /** The state of a card in the comparison. */
   comparison?: (voice: Voice) => Pick<VoiceCardProps, "compared" | "compareProblem">;
+  /** The voice that LINGUA takes by itself. */
+  automatic?: VoiceRef;
   className?: string;
 }
 
 /** Cards in columns. It scrolls by itself, so it needs a height, and only the visible rows exist. */
-export function VoiceGrid({ voices, language, onCompare, comparison, className }: VoiceGridProps) {
+export function VoiceGrid({ voices, language, onCompare, comparison, automatic, className }: VoiceGridProps) {
   const { ref: inner, columns } = useColumns();
   const scroller = useRef<HTMLDivElement>(null);
   const rows = useVirtualizer({
@@ -68,7 +71,14 @@ export function VoiceGrid({ voices, language, onCompare, comparison, className }
                 aria-posinset={row.index * columns + column + 1}
                 className="flex min-w-0"
               >
-                <VoiceCard voice={voice} language={language} onCompare={onCompare} {...comparison?.(voice)} className="w-full" />
+                <VoiceCard
+                  voice={voice}
+                  language={language}
+                  onCompare={onCompare}
+                  {...comparison?.(voice)}
+                  automatic={sameVoice(automatic, voice)}
+                  className="w-full"
+                />
               </div>
             ))}
           </div>
@@ -81,7 +91,7 @@ export function VoiceGrid({ voices, language, onCompare, comparison, className }
 /** Stands in for the cards. It appears only when the list takes longer than a moment. */
 export function VoiceGridSkeleton() {
   return (
-    <div role="status" className="fade-in fill-mode-backwards grid animate-in grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3 overflow-hidden delay-300">
+    <div role="status" className="fade-in fill-mode-backwards grid animate-in grid-cols-[repeat(auto-fill,minmax(262px,1fr))] gap-3 overflow-hidden delay-300">
       <span className="sr-only">Loading the voices</span>
       {Array.from({ length: 6 }, (_, index) => (
         <div key={index} className="flex h-52 flex-col rounded-lg border border-line bg-surface p-4">
