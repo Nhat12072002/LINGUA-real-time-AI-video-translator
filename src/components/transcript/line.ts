@@ -13,6 +13,10 @@ export const isTargetLanguage = (line: TranscriptSegment) =>
 export const isBeingTranslated = (line: TranscriptSegment) =>
   line.translationStatus === "pending" || line.translationStatus === "translating";
 
+/** The translation is still growing, and its first words are there already. */
+export const isBeingWritten = (line: TranscriptSegment) =>
+  line.translationStatus === "translating" && Boolean(line.translatedText?.trim());
+
 export const canRetranslate = (line: TranscriptSegment) =>
   !isSpeaking(line) && line.originalText.trim() !== "" && !isBeingTranslated(line) && !isTargetLanguage(line);
 

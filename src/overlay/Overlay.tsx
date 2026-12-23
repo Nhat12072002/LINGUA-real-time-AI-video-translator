@@ -1,5 +1,5 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AArrowDown, AArrowUp, EyeOff, Lock, LockOpen } from "lucide-react";
+import { AArrowDown, AArrowUp, CircleAlert, EyeOff, Lock, LockOpen } from "lucide-react";
 import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { SubtitleView } from "@/components/subtitles/SubtitleView";
 import { ipc } from "@/lib/ipc";
@@ -14,7 +14,7 @@ export function Overlay() {
   return model && <OverlayWindow {...model} />;
 }
 
-function OverlayWindow({ settings, lines, applySettings }: Model) {
+function OverlayWindow({ settings, lines, problem, applySettings }: Model) {
   const { locked, clickThrough } = settings.overlay;
   const size = useFontSize(settings, applySettings);
   const mouse = useMouseActivity();
@@ -46,7 +46,14 @@ function OverlayWindow({ settings, lines, applySettings }: Model) {
       onPointerDown={drag}
       {...mouse.handlers}
     >
-      <SubtitleView lines={lines} settings={subtitles} />
+      {problem === null ? (
+        <SubtitleView lines={lines} settings={subtitles} />
+      ) : (
+        <p className="overlay-problem" role="alert">
+          <CircleAlert aria-hidden />
+          <span>LINGUA has stopped. {problem}</span>
+        </p>
+      )}
       {!locked && (
         <>
           <div className="overlay-frame" />
@@ -89,7 +96,7 @@ function OverlayWindow({ settings, lines, applySettings }: Model) {
 const setLocked = (locked: boolean) => run("The overlay lock could not be changed.", ipc.setOverlayLocked(locked));
 const hide = () => run("The overlay could not be hidden.", ipc.hideOverlay());
 
-/** The overlay has no place for messages, so a failure goes to the console. */
+/** A failure of the window itself is no use to a viewer, so it goes to the console. */
 function run(problem: string, action: Promise<unknown>) {
   action.catch((error: unknown) => console.error(problem, error));
 }

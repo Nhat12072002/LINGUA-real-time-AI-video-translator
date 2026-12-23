@@ -290,6 +290,16 @@ it("shows a line while it is spoken, but no actions for it", async () => {
   expect(within(row()).queryByRole("button")).not.toBeInTheDocument();
 });
 
+it("lets a translation grow without calling it a repetition", async () => {
+  const { say } = await openLive([exampleLine({ translationStatus: "translating" })]);
+  expect(row()).toHaveTextContent("Translating");
+  await say(exampleLine({ revision: 2, translationStatus: "translating", translatedText: "Anh làm" }));
+  expect(row()).toHaveTextContent("Anh làm…");
+  expect(row()).not.toHaveTextContent("Translating");
+  await say(translated({ revision: 3 }));
+  expect(row()).toHaveTextContent(/Anh làm gì ở đây\?$/);
+});
+
 it("counts the lines that arrive while the user reads further up", async () => {
   const { say } = await openLive([translated()]);
   const feed = screen.getByRole("feed");
@@ -298,4 +308,29 @@ it("counts the lines that arrive while the user reads further up", async () => {
   await say(translated({ id: "b", sequence: 2 }));
   await say(translated({ id: "c", sequence: 3 }));
   expect(screen.getByRole("button", { name: "Jump to latest 2 new lines" })).toBeInTheDocument();
+});
+
+it("stays at the newest line when the list gets smaller", async () => {
+  const resize: ResizeObserverCallback[] = [];
+  vi.spyOn(window, "ResizeObserver").mockImplementation(
+    class implements ResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        resize.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const scrollTo = vi.fn();
+  Element.prototype.scrollTo = scrollTo;
+  await startApp({ state: { status: exampleStatus("listening"), segments: [translated()] } });
+  render(
+    <TooltipProvider>
+      <LiveTranscript />
+    </TooltipProvider>,
+  );
+  scrollTo.mockClear();
+  act(() => resize.forEach((callback) => callback([], new ResizeObserver(() => {}))));
+  expect(scrollTo).toHaveBeenCalled();
 });

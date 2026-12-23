@@ -73,6 +73,8 @@ function levelsAt(time: number) {
   return { peak, rms: peak * 0.6, speech: talking, bars };
 }
 
+const SILENCE = { peak: 0, rms: 0, speech: false, bars: [0, 0, 0, 0, 0] };
+
 export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
   const first = usedBootstrap();
   Object.assign(first, scenario.state?.(first));
@@ -98,7 +100,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
   };
 
   function startLevels() {
-    timers.push(window.setInterval(() => void backend.emitLevels(levelsAt(performance.now())), 50));
+    timers.push(window.setInterval(() => void backend.emitLevels(scenario.quiet ? SILENCE : levelsAt(performance.now())), 50));
   }
 
   function stopSession() {
@@ -107,7 +109,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
     return setStatus(exampleStatus("idle", { features: settings.features }));
   }
 
-  /** Plays the sample dialogue: heard word by word, then translated. */
+  /** Plays the sample dialogue: heard word by word, then translated piece by piece. */
   async function speakDialogue(sessionId: string) {
     for (let index = 0; status.sessionId === sessionId; index += 1) {
       const line = data.dialogueLine(index, { id: `${sessionId}-${index}`, sessionId });
@@ -123,7 +125,12 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
         await pause(320);
       }
       show({ translationStatus: "translating" });
-      await pause(900);
+      await pause(700);
+      const translation = line.translatedText?.split(" ") ?? [];
+      for (let count = 2; count < translation.length; count += 3) {
+        show({ translatedText: translation.slice(0, count).join(" "), translationStatus: "translating" });
+        await pause(140);
+      }
       show({ translatedText: line.translatedText, translationStatus: "done" });
       await pause(700);
     }

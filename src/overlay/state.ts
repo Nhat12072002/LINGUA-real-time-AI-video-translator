@@ -1,5 +1,5 @@
 /** What the overlay knows, and how the events of the backend change it. */
-import type { AppEvent, Bootstrap, EngineStatus, Settings, SpeakerProfile } from "@/types";
+import type { AppError, AppEvent, Bootstrap, EngineStatus, Settings, SpeakerProfile } from "@/types";
 import { endSession, newSchedule, putSegment, removeSegment, type Schedule } from "./schedule";
 
 export interface OverlayState {
@@ -7,6 +7,8 @@ export interface OverlayState {
   settings: Settings | null;
   /** Between START and the end of the last line. */
   running: boolean;
+  /** The end of the last session that this window has seen, and what broke it off. `null` while one runs. */
+  ended: { at: number; error: AppError | null } | null;
   speakers: readonly SpeakerProfile[];
   schedule: Schedule;
   /** The moment for which the lines are drawn. */
@@ -22,6 +24,7 @@ export type OverlayAction =
 export const initialState: OverlayState = {
   settings: null,
   running: false,
+  ended: null,
   speakers: [],
   schedule: newSchedule(null),
   now: 0,
@@ -49,6 +52,7 @@ function load(state: OverlayState, bootstrap: Bootstrap, now: number): OverlaySt
   return {
     settings: state.settings ?? bootstrap.settings,
     running,
+    ended: state.ended,
     speakers: state.speakers.length > 0 ? state.speakers : bootstrap.speakers,
     schedule: running ? schedule : endSession(schedule, now),
     now,
@@ -58,12 +62,13 @@ function load(state: OverlayState, bootstrap: Bootstrap, now: number): OverlaySt
 function handle(state: OverlayState, event: AppEvent, now: number): OverlayState {
   switch (event.type) {
     case "status": {
-      const { sessionId } = event.status;
+      const { sessionId, error } = event.status;
       const running = isRunning(event.status);
       const isNew = sessionId !== null && sessionId !== state.schedule.sessionId;
       const schedule = isNew ? newSchedule(sessionId) : state.schedule;
       const speakers = isNew ? [] : state.speakers;
-      return { ...state, running, speakers, schedule: running ? schedule : endSession(schedule, now), now };
+      const ended = running ? null : state.running ? { at: now, error } : state.ended;
+      return { ...state, running, ended, speakers, schedule: running ? schedule : endSession(schedule, now), now };
     }
     case "segment":
       return { ...state, schedule: putSegment(state.schedule, event.segment, now), now };

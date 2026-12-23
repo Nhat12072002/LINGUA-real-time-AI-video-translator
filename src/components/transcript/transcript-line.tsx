@@ -8,7 +8,7 @@ import type { SpeakerProfile, TranscriptSegment } from "@/types";
 import { type Density, useControls, useListState } from "./controls";
 import { copyText } from "./copy";
 import { Highlight } from "./highlight";
-import { canRetranslate, canSpeak, isBeingTranslated, isSpeaking, isTargetLanguage } from "./line";
+import { canRetranslate, canSpeak, isBeingTranslated, isBeingWritten, isSpeaking, isTargetLanguage } from "./line";
 import { LineActions } from "./line-actions";
 import { LineEditor } from "./line-editor";
 import { LineMarks, TranslationState, usePreview } from "./line-state";
@@ -213,7 +213,9 @@ function Texts({ line, busy, comfortable, onRetry }: TextsProps) {
       </>
     );
   }
-  const redoing = busy || isBeingTranslated(line);
+  const writing = isBeingWritten(line);
+  // The old translation gives way to a new one.
+  const redoing = busy || (isBeingTranslated(line) && !writing);
   return (
     <>
       {line.originalText !== "" && (
@@ -237,6 +239,7 @@ function Texts({ line, busy, comfortable, onRetry }: TextsProps) {
           className={cn(main, "select-text transition-opacity duration-150", redoing && "opacity-55")}
         >
           <Highlight text={line.translatedText} lineId={line.id} />
+          {writing && !redoing && <span aria-hidden>…</span>}
         </p>
       ) : (
         // As high as one row of the translation, so that the row does not grow when it arrives.

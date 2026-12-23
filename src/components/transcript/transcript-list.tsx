@@ -113,6 +113,21 @@ function Rows({
     if (live) goToEnd();
   }, [live, goToEnd]);
 
+  const staysAtEnd = useRef(true);
+  useLayoutEffect(() => {
+    staysAtEnd.current = follows && atEnd;
+  });
+  // A smaller window or a notice above takes height away at the end, which is where the newest line is.
+  useEffect(() => {
+    if (!live || !scroller.current) return;
+    const observer = new ResizeObserver(() => {
+      if (staysAtEnd.current) goToEnd();
+      else checkEnd();
+    });
+    observer.observe(scroller.current);
+    return () => observer.disconnect();
+  }, [live, goToEnd, checkEnd]);
+
   const wanted = useRef<string | null>(null);
   const focusRow = (id: string) => {
     const rows = scroller.current?.querySelectorAll<HTMLElement>("[data-line]") ?? [];

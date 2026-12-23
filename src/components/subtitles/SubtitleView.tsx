@@ -21,6 +21,8 @@ export interface SubtitleLine {
   missing: "waiting" | "unavailable" | null;
   /** The original will still change. */
   speaking: boolean;
+  /** The translation still gets longer. */
+  writing: boolean;
 }
 
 interface Props {
@@ -92,10 +94,20 @@ function Line({ line, settings }: { line: SubtitleLine; settings: SubtitleSettin
   // Otherwise it would change its size in front of the reader.
   const small = translation !== null || missing !== null;
 
+  // Balancing the rows at the end would move words that somebody is reading.
+  const [wasWriting, setWasWriting] = useState(line.writing);
+  if (line.writing && !wasWriting) setWasWriting(true);
+
   // The name belongs to the text that is on top at the moment.
   const nameOnTranslation = translation !== null && (settings.translationFirst || original === null);
   const upper = (
-    <div key="translation" className="subtitles-slot" data-role="translation">
+    <div
+      key="translation"
+      className="subtitles-slot"
+      data-role="translation"
+      data-writing={line.writing || undefined}
+      data-steady={wasWriting || undefined}
+    >
       {nameOnTranslation && <Speaker name={speaker} />}
       {translation && <Text content={translation} />}
       {missing === "unavailable" && (

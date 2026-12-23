@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { appError, defaultSettings, emptyBootstrap, mockBackend } from "@/test/backend";
-import type { AppEvent, Bootstrap, OverlaySettings, Settings } from "@/types";
+import type { AppError, AppEvent, Bootstrap, EngineState, OverlaySettings, Settings } from "@/types";
 import { Overlay } from "./Overlay";
-import { segment, speaking, translated } from "./testSegment";
+import { segment, speaking, translated, writing } from "./testSegment";
+import { ENDING_MS } from "./useOverlay";
 
 // The overlay stops listening a moment after it is gone. The stand-in for the backend has to live that long.
 afterEach(async () => {
@@ -16,9 +17,9 @@ const withOverlay = (change: Partial<OverlaySettings>): Settings => {
   return { ...settings, overlay: { ...settings.overlay, ...change } };
 };
 
-const status = (state: "idle" | "listening", sessionId: string | null): AppEvent => ({
+const status = (state: EngineState, sessionId: string | null, error: AppError | null = null): AppEvent => ({
   type: "status",
-  status: { ...emptyBootstrap().status, state, sessionId },
+  status: { ...emptyBootstrap().status, state, sessionId, error },
 });
 
 /** Opens the overlay and waits for its first frame. */
@@ -60,6 +61,16 @@ describe("the subtitles", () => {
     expect(texts()).toEqual(["Bản dịch 1", "Original 1"]);
     await send({ type: "segment_removed", segmentId: "line-1" });
     expect(texts()).toEqual([]);
+  });
+
+  it("lets a translation grow", async () => {
+    const { send } = await open(running());
+    await send({ type: "segment", segment: segment(1) });
+    await send({ type: "segment", segment: writing(1, "Bản") });
+    await send({ type: "segment", segment: writing(1, "Bản dịch", 3) });
+    expect(texts()).toEqual(["Bản dịch", "Original 1"]);
+    await send({ type: "segment", segment: translated(1, { revision: 4 }) });
+    expect(texts()).toEqual(["Bản dịch 1", "Original 1"]);
   });
 
   it("starts a new session with an empty screen", async () => {
@@ -106,6 +117,60 @@ describe("the subtitles", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("the end of a session", () => {
+  /** Lets the time pass in which the window still belongs to the session. */
+  async function atTheEnd(check: (send: (event: AppEvent) => Promise<void>) => Promise<void>) {
+    const { send } = await open(running());
+    vi.useFakeTimers();
+    try {
+      await check(send);
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+  const lost = appError("audio_device_lost", "The playback device disappeared.", "Connect it again.");
+
+  it("shows no sample while the window is about to close", () =>
+    atTheEnd(async (send) => {
+      await send(status("idle", null));
+      expect(texts()).toEqual([]);
+      act(() => vi.advanceTimersByTime(ENDING_MS - 100));
+      expect(texts()).toEqual([]);
+      // When the window is opened again later, to arrange it, the sample is what it is for.
+      act(() => vi.advanceTimersByTime(200));
+      expect(texts()).toEqual(["Phụ đề sẽ hiện ở đây", "Subtitles will appear here"]);
+      expect(vi.getTimerCount()).toBe(0);
+    }));
+
+  it("keeps the last line for its time", () =>
+    atTheEnd(async (send) => {
+      await send({ type: "segment", segment: translated(1) });
+      await send(status("idle", null));
+      expect(texts()).toEqual(["Bản dịch 1", "Original 1"]);
+    }));
+
+  it("says why a session has broken off, for a short time", () =>
+    atTheEnd(async (send) => {
+      await send({ type: "segment", segment: translated(1) });
+      await send(status("failed", null, lost));
+      expect(screen.getByRole("alert")).toHaveTextContent("LINGUA has stopped. The playback device disappeared.");
+      act(() => vi.advanceTimersByTime(ENDING_MS));
+      expect(screen.queryByRole("alert")).toBeNull();
+    }));
+
+  it("forgets the problem as soon as a new session starts", () =>
+    atTheEnd(async (send) => {
+      await send(status("failed", null, lost));
+      await send(status("starting", null));
+      expect(screen.queryByRole("alert")).toBeNull();
+    }));
+
+  it("does not tell about a session that ended before the window was opened", async () => {
+    await open({ status: { ...emptyBootstrap().status, state: "failed", error: lost } });
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });
 

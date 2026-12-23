@@ -36,5 +36,6 @@ export function sampleLine({ features, translation, recognition }: Settings): Su
     original: features.originalSubtitles ? sample(source) : null,
     missing: null,
     speaking: false,
+    writing: false,
   };
 }

@@ -1,0 +1,236 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { getBackend } from "@/stores/backend";
+import { disconnect } from "@/stores/start";
+import { exampleLine, exampleStatus, readySetup, startApp } from "@/test/app";
+import { appError, defaultSettings } from "@/test/backend";
+import type { ActiveService, EngineMetrics, Settings } from "@/types";
+import LivePage from "./index";
+import { useSidebarState } from "./sidebar-state";
+
+beforeEach(() => {
+  // jsdom has no canvas and no layout, and a list without a height draws no rows.
+  Object.defineProperty(HTMLCanvasElement.prototype, "getContext", { configurable: true, value: () => null });
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(60);
+  useSidebarState.setState(useSidebarState.getInitialState(), true);
+});
+afterEach(disconnect);
+
+type Options = NonNullable<Parameters<typeof startApp>[0]>;
+
+async function openPage({ state, commands }: Options = {}) {
+  const backend = await startApp({ state, commands: { list_voices: () => [], ...commands } });
+  render(
+    <TooltipProvider>
+      <LivePage />
+    </TooltipProvider>,
+  );
+  return { backend, user: userEvent.setup() };
+}
+
+const withVoice = (): Settings => {
+  const settings = defaultSettings();
+  settings.general.setupDone = true;
+  settings.features.voice = true;
+  return settings;
+};
+const cloud = (name: string): ActiveService => ({ connectionId: name, name, model: null, isLocal: false });
+const button = (name: string) => screen.getByRole("button", { name });
+const session = () => screen.getByRole("region", { name: "Session" });
+const performance = () => screen.getByLabelText("Performance");
+
+const stage = (averageMs: number | null) => ({ lastMs: averageMs, averageMs, p95Ms: averageMs, samples: averageMs === null ? 0 : 5 });
+const metrics: EngineMetrics = {
+  recognition: stage(335),
+  translation: stage(null),
+  voice: stage(null),
+  subtitleDelay: stage(1500),
+  voiceDelay: stage(null),
+  audioBufferMs: 0,
+  waitingRecognition: 1,
+  waitingTranslation: 2,
+  waitingVoice: 0,
+  droppedLines: 4,
+  droppedVoices: 0,
+  cpuPercent: 23.4,
+  memoryMb: 1800,
+  network: "not_needed",
+};
+
+it("starts, says that the first start takes a while, and can be cancelled", async () => {
+  const { user, backend } = await openPage({
+    commands: { start_session: () => new Promise(() => {}), stop_session: () => exampleStatus("idle") },
+  });
+  await waitFor(() =>
+    expect(session()).toHaveTextContent(
+      "ReadyWill listen to everything this computer plays. Everything stays on this computer.",
+    ),
+  );
+  await user.click(button("Start translating"));
+  expect(session()).toHaveTextContent("The first start can take about ten seconds");
+  await act(() => backend.emit({ type: "status", status: exampleStatus("starting", { detail: "Loading the speech model" }) }));
+  expect(session()).toHaveTextContent("Loading the speech model");
+  await user.click(button("Cancel"));
+  expect(backend.argsOf("stop_session")).toHaveLength(1);
+  await waitFor(() => expect(button("Start translating")).toBeEnabled());
+});
+
+it("says what it listens to and which services get the sound and the text", async () => {
+  const status = exampleStatus("listening", { recognition: cloud("Deepgram"), translation: cloud("OpenAI") });
+  const { user, backend } = await openPage({ state: { status }, commands: { stop_session: () => exampleStatus("idle") } });
+  expect(session()).toHaveTextContent("Listening to All applications");
+  expect(session()).toHaveTextContent("The sound goes to Deepgram, the text goes to OpenAI.");
+  await user.click(button("Stop"));
+  expect(backend.argsOf("stop_session")).toHaveLength(1);
+});
+
+it("names a cloud service already before the start", async () => {
+  const setup = readySetup();
+  setup.translation.provider = cloud("OpenAI");
+  // The voice is switched off, so its service gets nothing.
+  setup.speech.provider = cloud("ElevenLabs");
+  await openPage({ commands: { setup_status: () => setup } });
+  await waitFor(() => expect(session()).toHaveTextContent("The text goes to OpenAI."));
+  expect(session()).not.toHaveTextContent("ElevenLabs");
+});
+
+it("shows in the place of the dialogue what is missing before the first start", async () => {
+  const setup = readySetup();
+  setup.recognition = {
+    ...setup.recognition,
+    ready: false,
+    problem: appError("model_not_installed", "The speech model is not installed."),
+    missingModels: ["cohere"],
+  };
+  setup.translation = { ...setup.translation, ready: false, problem: appError("missing_api_key", "OpenAI has no API key.") };
+  await openPage({ commands: { setup_status: () => setup } });
+  await waitFor(() => expect(button("Start translating")).toBeDisabled());
+  expect(session()).toHaveTextContent("Recognition and Translation need something before you can start.");
+  const needs = screen.getByRole("region", { name: "Before you can start" });
+  expect(needs).toHaveTextContent("OpenAI has no API key.");
+  expect(needs).not.toHaveTextContent("The speech model is not installed.");
+});
+
+it("keeps the start available when only the check of the setup failed", async () => {
+  const setup = vi.fn(() => {
+    throw appError("internal", "The setup could not be checked.");
+  });
+  const { user } = await openPage({ commands: { setup_status: setup } });
+  expect(await screen.findByText("The setup could not be checked.")).toBeVisible();
+  expect(button("Start translating")).toBeEnabled();
+  const before = setup.mock.calls.length;
+  await user.click(button("Try again"));
+  expect(setup.mock.calls.length).toBeGreaterThan(before);
+});
+
+it("keeps the dialogue after an error, explains it, and starts again from there", async () => {
+  const error = appError("audio_device_lost", "The playback device disappeared.", "Connect it again.");
+  const { user, backend } = await openPage({
+    state: { status: exampleStatus("failed", { error }), segments: [exampleLine()] },
+    commands: { start_session: () => exampleStatus("listening") },
+  });
+  expect(session()).toHaveTextContent("Stopped by a problem");
+  expect(screen.getByText("The playback device disappeared.")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Last session" })).toBeVisible();
+  expect(screen.getByText("What are you doing here?")).toBeVisible();
+  await user.click(button("Try again"));
+  expect(backend.argsOf("start_session")).toHaveLength(1);
+});
+
+it("explains what still works without the internet", async () => {
+  await openPage({ state: { status: exampleStatus("listening", { offline: true, translation: cloud("OpenAI") }) } });
+  expect(screen.getByText("No internet connection.").closest("div")).toHaveTextContent(
+    "OpenAI cannot be reached. You still see the original, and LINGUA tries again by itself.",
+  );
+});
+
+it("offers search and export only when there is a dialogue", async () => {
+  const { backend } = await openPage({ state: { status: exampleStatus("listening") } });
+  expect(screen.getByText("Waiting for speech")).toBeVisible();
+  expect(screen.queryByRole("search")).not.toBeInTheDocument();
+  await act(() => backend.emit({ type: "segment", segment: exampleLine() }));
+  expect(screen.getByRole("search")).toBeVisible();
+  expect(button("Export")).toBeEnabled();
+});
+
+it("shows a dash until something is measured, and marks lines that were given up", async () => {
+  const { backend } = await openPage({ state: { status: exampleStatus("listening") } });
+  expect(performance()).toHaveTextContent("Recognition–");
+  expect(performance()).toHaveTextContent("Waiting–");
+  await act(() => backend.emit({ type: "metrics", metrics }));
+  expect(performance()).toHaveTextContent("Recognition335 ms");
+  expect(performance()).toHaveTextContent("Translation–");
+  expect(performance()).toHaveTextContent("Waiting3Skipped4Processor23%Memory1.8 GBInternetNot needed");
+  // After the session a processor that nobody uses says nothing.
+  await act(() => backend.emit({ type: "status", status: exampleStatus("idle") }));
+  expect(performance()).toHaveTextContent("Recognition335 ms");
+  expect(performance()).not.toHaveTextContent("Processor");
+});
+
+it("has no numbers before the first session", async () => {
+  await openPage();
+  expect(screen.queryByLabelText("Performance")).not.toBeInTheDocument();
+});
+
+it("folds the sidebar with the keyboard, and the mode moves into the toolbar", async () => {
+  const { user } = await openPage();
+  const toolbar = screen.getByRole("group", { name: "Translation" });
+  expect(screen.getByRole("complementary", { name: "Session controls" })).toBeVisible();
+  expect(within(toolbar).queryByRole("radiogroup", { name: "Mode" })).not.toBeInTheDocument();
+  button("Hide the controls").focus();
+  await user.keyboard("{Enter}");
+  expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  expect(within(toolbar).getByText("Both")).toBeVisible();
+  expect(button("Show the controls")).toHaveFocus();
+});
+
+it("starts folded in a small window, where a choice for a large one does not count", async () => {
+  vi.spyOn(window, "matchMedia").mockImplementation((media) => ({
+    matches: media.includes("max-width"),
+    media,
+    onchange: null,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent: () => false,
+  }));
+  await openPage();
+  expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
+  expect(button("Show the controls")).toBeVisible();
+});
+
+it("switches the voice on in the sidebar, next to the note about AI voices", async () => {
+  const { user } = await openPage();
+  await user.click(screen.getByRole("button", { name: /^Voice/ }));
+  expect(screen.getByText(/generated by AI/)).toBeVisible();
+  await user.click(button("Switch voice on"));
+  await waitFor(() => expect(getBackend().settings.features.voice).toBe(true));
+});
+
+it("keeps the note about AI voices while the sidebar is folded", async () => {
+  const { user } = await openPage({ state: { settings: withVoice() } });
+  await user.click(button("Hide the controls"));
+  expect(screen.getByText(/generated by AI/)).toBeVisible();
+});
+
+const level = (peak: number) => ({ peak, rms: peak, speech: peak > 0, bars: [peak] });
+
+it("notices silence and lost sound, and that the sound is back", async () => {
+  const { backend } = await openPage({ state: { status: exampleStatus("listening") } });
+  let now = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  await act(() => backend.emitLevels(level(0.3)));
+  now += 7000;
+  await act(() => backend.emitLevels(level(0)));
+  expect(await screen.findByText("No sound yet")).toBeVisible();
+  expect(session()).toHaveTextContent("No sound right now");
+  now += 5000;
+  expect(await screen.findByText("No sound data arrives from Windows.")).toBeVisible();
+  await act(() => backend.emitLevels(level(0.3)));
+  expect(screen.queryByText("No sound data arrives from Windows.")).not.toBeInTheDocument();
+  expect(session()).not.toHaveTextContent("No sound right now");
+});

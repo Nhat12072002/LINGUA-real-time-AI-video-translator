@@ -112,8 +112,12 @@
 }
 
 /* Balanced rows would move every word whenever one is added. */
-.subtitles-line[data-speaking] .subtitles-text {
+.subtitles-line[data-speaking] .subtitles-text,
+.subtitles-slot[data-steady] .subtitles-text {
   text-wrap: wrap;
+}
+
+.subtitles-line[data-speaking] .subtitles-text {
   opacity: 0.85;
 }
 
