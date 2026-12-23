@@ -139,7 +139,7 @@ export const providers: ProviderDescriptor[] = [
     "open_ai_compatible",
     "Compatible server",
     "Any server with the same interface as OpenAI, also on your own network.",
-    [service("recognition", { languageDetection: true }), service("translation", { context: true, glossary: true, styles: true })],
+    [service("recognition", { languageDetection: true }), service("translation", { context: true, glossary: true, styles: true }), service("speech", { streaming: true })],
     { customEndpoint: true, defaultEndpoint: "http://localhost:8000/v1", needsKey: false, keyUrl: null },
   ),
   provider("deep_l", "DeepL", "Precise translation of 30 languages.", [
@@ -379,7 +379,8 @@ export const localModels: LocalModel[] = [
   model("parakeet-tdt-0.6b-v3", "recognition", "Parakeet TDT 0.6B v3", "25 European languages with exact word times.", 670, { license: "CC BY 4.0", speed: 5 }),
   model("whisper-small", "recognition", "Whisper small", "99 languages. Slower, and weak in Vietnamese.", 610, { license: "MIT", speed: 2, quality: 3 }),
   model("hy-mt3-1.8b", "translation", "Hy-MT3 1.8B", "Natural translation with the context of the dialogue.", 1130, { recommended: true, installed: true, speed: 3 }),
-  model("supertonic-3", "voice", "Supertonic 3", "Ten voices for 31 languages.", 265, { recommended: true, license: "OpenRAIL-M" }),
+  model("supertonic-3", "voice", "Supertonic 3", "Ten voices for 31 languages.", 265, { recommended: true, installed: true, license: "OpenRAIL-M" }),
+  model("piper-vi-vais1000", "voice", "Piper Vietnamese", "One female voice with a northern accent that speaks only Vietnamese.", 64, { license: "CC-BY-4.0", languages: ["vi"], speed: 5, quality: 3 }),
   model("campplus", "speaker_identification", "CAM++", "Tells speakers apart by their voice.", 28, { recommended: true, installed: true, speed: 5 }),
 ];
 
@@ -403,15 +404,42 @@ const voice = (connectionId: string, voiceId: string, name: string, providerName
 });
 
 export const voices: Voice[] = [
-  voice("local", "F1", "Sarah", "This computer", { gender: "female", age: "Young adult", description: "Calm and clear.", tags: ["soft", "conversational"], modelId: "supertonic-3", favorite: true }),
-  voice("local", "M2", "Robert", "This computer", { gender: "male", age: "Mature", description: "Deep and steady, good for narration.", tags: ["deep", "narrator"], modelId: "supertonic-3" }),
-  voice("local", "F3", "Olivia", "This computer", { gender: "female", age: "Young adult", description: "Bright and lively.", tags: ["energetic"], modelId: "supertonic-3", installed: false }),
+  voice("local", "F1", "Sarah", "This computer", { gender: "female", age: "young", description: "Calm and clear.", tags: ["soft", "conversational"], modelId: "supertonic-3", favorite: true }),
+  voice("local", "M2", "Robert", "This computer", { gender: "male", age: "old", description: "Deep and steady, good for narration.", tags: ["deep", "narrator"], modelId: "supertonic-3" }),
+  voice("local", "piper-vi-vais1000/vais1000", "VAIS1000", "Piper Vietnamese", { gender: "female", languages: ["vi"], accent: "Northern", description: "Vietnamese voice with a northern accent. Needs little computing power.", tags: ["fast"], modelId: "piper-vi-vais1000", license: "CC-BY-4.0", installed: false }),
   voice("windows", "vi-VN-An", "Microsoft An", "Windows voices", { gender: "male", languages: ["vi"], accent: "Southern", description: "The Vietnamese voice of Windows.", favorite: true }),
   voice("windows", "en-US-Zira", "Microsoft Zira", "Windows voices", { gender: "female", languages: ["en"], accent: "American" }),
   voice("openai", "coral", "Coral", "OpenAI", { gender: "female", description: "Warm and friendly.", tags: ["conversational"] }),
   voice("openai", "onyx", "Onyx", "OpenAI", { gender: "male", description: "Deep and cinematic.", tags: ["deep", "cinematic"] }),
-  voice("elevenlabs", "xK9d", "Nguyễn Hoàng Phương – kể chuyện miền Bắc", "ElevenLabs", { gender: "female", languages: ["vi", "en"], accent: "Northern", age: "Mature", description: "Giọng kể chuyện ấm áp, truyền cảm.", tags: ["narrator", "soft"], styles: ["calm", "sad", "excited"] }),
+  voice("elevenlabs", "xK9d", "Nguyễn Hoàng Phương – kể chuyện miền Bắc", "ElevenLabs", { gender: "female", languages: ["vi", "en"], accent: "Northern", age: "old", description: "Giọng kể chuyện ấm áp, truyền cảm.", tags: ["narrator", "soft"], styles: ["calm", "sad", "excited"] }),
 ];
+
+/** The voices of cloud accounts: several hundred, with everything a provider may or may not document. */
+export const manyVoices: Voice[] = [
+  ...voices,
+  ...Array.from({ length: 480 }, (_, index) => {
+    const pick = <T,>(values: readonly T[], step: number) => values[Math.floor(index / step) % values.length];
+    const [language, accent] = pick([["vi", null], ["en", "American"], ["en", "British"], ["de", null], ["ja", null], ["pt", "Brazilian"], ["ar", null]] as const, 1) ?? ["en", null];
+    const cloud = index % 3 === 0;
+    const name = `${pick(["Aoede", "Hoài My", "Charon", "Katja", "Nam Minh", "Leda", "Sebastian-Maximilian von Hohenfels", "Orus"], 1)} ${index + 1}`;
+    return voice(cloud ? "elevenlabs" : "openai", `cloud-${index}`, name, cloud ? "ElevenLabs" : "OpenAI", {
+      gender: pick(["female", "male", "neutral", "unknown"], 1),
+      languages: cloud ? [language, ...["en", "vi", "fr", "es", "it", "ko", "hi"].filter((code) => code !== language)] : [language],
+      accent,
+      age: cloud ? pick(["young", "middle-aged", "old"], 3) : null,
+      description: cloud ? "Eine warme, ruhige Stimme mit viel Gefühl für lange Erzählungen, Dokumentationen und Hörbücher; auch für Werbung und Lernvideos geeignet." : null,
+      tags: cloud ? [pick(["deep", "soft", "energetic", "calm"], 3), pick(["narrator", "conversational", "educational", "social media"], 6)].filter((tag) => tag !== undefined) : [],
+      styles: cloud ? ["25%", "50%", "75%", "100%"] : [],
+    });
+  }),
+];
+
+/** A server that speaks but has no list of voices. */
+export const speechServer: Connection = connection("kokoro", "open_ai_compatible", "Kokoro server", {
+  endpoint: "http://localhost:8880/v1",
+  hasKey: false,
+  models: { recognition: null, translation: null, speech: "kokoro" },
+});
 
 const term = (id: string, sourceTerm: string, targetTerm: string, change: Partial<GlossaryEntry> = {}): GlossaryEntry => ({
   id,
