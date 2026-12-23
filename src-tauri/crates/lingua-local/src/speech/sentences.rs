@@ -26,7 +26,7 @@ pub fn split(text: &str) -> Vec<Piece> {
 }
 
 /// A character of Chinese, Japanese or Korean takes about as long as two letters.
-fn effort(text: &str) -> usize {
+pub fn effort(text: &str) -> usize {
     text.chars().map(|c| if c >= '\u{2e80}' { 2 } else { 1 }).sum()
 }
 
