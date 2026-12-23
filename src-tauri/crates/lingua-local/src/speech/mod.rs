@@ -6,6 +6,7 @@ mod normalize;
 mod polish;
 mod sentences;
 mod sherpa;
+mod supertonic;
 mod vietnamese;
 mod voices;
 
@@ -257,7 +258,9 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lingua_audio::dsp::{peak, rms};
+    use crate::recognition::{LocalRecognizer, RecognitionModel};
+    use lingua_audio::dsp::{SPEECH_RATE, peak, resample::resample, rms};
+    use lingua_providers::{RecognitionRequest, SpeechRecognizer};
     use lingua_types::VoiceTuning;
     use std::time::Instant;
 
@@ -395,6 +398,34 @@ mod tests {
         }
         // One word varies too much to compare it alone.
         assert!(totals[0] > 1.5 * totals[1], "{totals:?}");
+    }
+
+    #[tokio::test]
+    async fn a_recogniser_understands_every_word() {
+        let Some(voices) = installed() else { return };
+        let model = RecognitionModel::Cohere;
+        let folder = Path::new(&std::env::var_os("LINGUA_TEST_MODELS").unwrap()).join(model.id());
+        let recogniser = LocalRecognizer::new(model, folder, 4);
+        let letters = |text: &str| text.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+        for (voice, language, text) in [
+            ("F1", "vi", "Không ai biết chuyện gì đã xảy ra với anh ấy sau đêm hôm đó."),
+            ("M2", "vi", "Mày điên à? Bỏ súng xuống ngay!"),
+            ("M2", "en", "She opened the window, looked down at the street, and smiled for the first time in weeks."),
+            ("F1", "ko", "공항에 도착했을 때 왜 나한테 전화하지 않았어?"),
+        ] {
+            let line = request(&format!("supertonic-3/{voice}"), language, text, 1.0);
+            let stream = voices.synthesize(&line, &CancellationToken::new()).await.unwrap();
+            let (samples, rate) = stream.collect().await.unwrap();
+            let request = RecognitionRequest {
+                samples: resample(&samples, rate, SPEECH_RATE).into(),
+                language: Some(language.into()),
+                prompt: None,
+                words: false,
+                preview: false,
+            };
+            let heard = recogniser.transcribe(request, &CancellationToken::new()).await.unwrap().text;
+            assert_eq!(letters(&heard), letters(text));
+        }
     }
 
     #[tokio::test]

@@ -4,7 +4,7 @@ use super::models::Model;
 use lingua_types::{Gender, LOCAL_CONNECTION_ID, Voice};
 
 /// The voice inside a model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Speaker(usize);
 
 impl Speaker {

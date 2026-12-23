@@ -114,7 +114,7 @@ Everything runs inside the LINGUA process. There is no server, no Python and no 
 | Recognition, 99 languages | Whisper small | sherpa-onnx |
 | Translation, with context and glossary | Hy-MT3 1.8B | ONNX Runtime |
 | Quick translation, 15 languages from and to English | "Student" models that Mozilla has trained for Firefox | Own Rust code |
-| Voices, 31 languages | Supertonic 3 | sherpa-onnx |
+| Voices, 31 languages | Supertonic 3 | ONNX Runtime |
 | Voice prints | CAM++ | sherpa-onnx |
 
 sherpa-onnx and the `ort` crate share one `onnxruntime.dll`. Files are downloaded from a pinned revision and verified with SHA-256 before they are used.
@@ -124,6 +124,8 @@ The large translation model keeps the last lines of the dialogue in its cache. C
 The quick translation (`lingua-local/src/translation/quick`) reads the files of Marian NMT directly: a SentencePiece vocabulary, a short list with the likely words for each word, and 8-bit weights. A network of 13 to 30 MB is small enough for plain Rust with AVX2 on one thread, so it needs no runtime, starts at once, and answers in milliseconds. It sees one sentence at a time.
 
 `AutomaticTranslator` chooses for every line. The quick models translate where they are good enough for the latency mode, and the large model translates the rest and every line with a term of the glossary. It is loaded in the background when such a line may come, so that nobody waits for it at the start.
+
+The Supertonic voices (`lingua-local/src/speech/supertonic`) consist of four graphs. In its published form, one of them, the vector estimator, needs nine tenths of the time. LINGUA brings a graph of its own for this part, which computes the same in half the time with the weights of the installed file. It fits only the version of that file that the catalogue names, and `scripts/models` explains how it is made. The random numbers that a line starts from depend on its text and its voice, so it sounds the same whenever it is heard again.
 
 ## Storage
 

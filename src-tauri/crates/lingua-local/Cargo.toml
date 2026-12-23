@@ -12,6 +12,7 @@ lingua-providers = { workspace = true }
 lingua-types = { workspace = true }
 async-trait = { workspace = true }
 flate2 = { workspace = true }
+icu_normalizer = { workspace = true }
 ort = { workspace = true }
 reqwest = { workspace = true }
 rustfft = { workspace = true }
