@@ -1,0 +1,350 @@
+//! Knows the connections and creates the services that the settings ask for.
+
+use crate::voices::Listed;
+use lingua_engine::ports::{Service, Services};
+use lingua_local::runtime::{self, LocalRuntime};
+use lingua_providers::windows_voices::WindowsVoices;
+use lingua_providers::{
+    ConnectionConfig, Provider, SpeakerIdentifier, SpeechRecognizer, SpeechSynthesizer, Translator, VoiceDetector,
+    registry,
+};
+use lingua_store::Store;
+use lingua_types::{
+    ActiveService, AppError, AppResult, Connection, ErrorCode, ProviderDescriptor, ProviderKind, Secret, ServiceKind,
+    ServiceState, Settings, find_language, same_language,
+};
+use reqwest::Url;
+use std::net::IpAddr;
+use std::sync::{Arc, RwLock};
+
+/// A connection together with its key.
+#[derive(Clone)]
+pub(crate) struct Account {
+    pub connection: Connection,
+    pub key: Option<Secret>,
+}
+
+pub(crate) struct Desk {
+    accounts: RwLock<Vec<Account>>,
+    client: reqwest::Client,
+    pub runtime: LocalRuntime,
+    store: Arc<Store>,
+}
+
+impl Desk {
+    pub fn new(accounts: Vec<Account>, client: reqwest::Client, runtime: LocalRuntime, store: Arc<Store>) -> Self {
+        Self { accounts: RwLock::new(accounts), client, runtime, store }
+    }
+
+    pub fn accounts(&self) -> Vec<Account> {
+        self.accounts.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    pub fn connections(&self) -> Vec<Connection> {
+        self.accounts().into_iter().map(|a| a.connection).collect()
+    }
+
+    pub fn account(&self, id: &str) -> Option<Account> {
+        self.accounts().into_iter().find(|a| a.connection.id == id)
+    }
+
+    /// Adds the account, or replaces the one with the same id.
+    pub fn put(&self, account: Account) {
+        let mut accounts = self.accounts.write().unwrap_or_else(|e| e.into_inner());
+        match accounts.iter_mut().find(|a| a.connection.id == account.connection.id) {
+            Some(known) => *known = account,
+            None => accounts.push(account),
+        }
+    }
+
+    pub fn remove(&self, id: &str) {
+        self.accounts.write().unwrap_or_else(|e| e.into_inner()).retain(|a| a.connection.id != id);
+    }
+
+    pub fn config(&self, account: &Account) -> ConnectionConfig {
+        ConnectionConfig {
+            connection: account.connection.clone(),
+            key: account.key.clone(),
+            client: self.client.clone(),
+        }
+    }
+
+    /// The account for a job, if the user allows it to be used.
+    fn chosen(&self, settings: &Settings, id: &str, job: ServiceKind) -> AppResult<Account> {
+        let account = self.account(id).ok_or_else(|| {
+            AppError::new(ErrorCode::ProviderNotConfigured, format!("No provider is selected for {}.", name_of(job)))
+                .with_hint("Choose one in the settings.")
+        })?;
+        permit(settings, &account.connection)?;
+        Ok(account)
+    }
+
+    /// A service of a provider that is reached over the network, or of Windows.
+    fn remote<T: ?Sized>(
+        &self,
+        account: &Account,
+        job: ServiceKind,
+        model: Option<&str>,
+        languages: &[Option<&str>],
+        create: impl Fn(&dyn Provider, &ConnectionConfig, Option<&str>) -> AppResult<Arc<T>>,
+    ) -> AppResult<Service<T>> {
+        let provider = provider(account.connection.kind)?;
+        let descriptor = provider.descriptor();
+        for language in languages.iter().copied().flatten() {
+            check_language(&descriptor, &account.connection.name, job, language)?;
+        }
+        let worker = create(provider, &self.config(account), model)?;
+        Ok(Service { worker, info: describe(&account.connection, job, model, &descriptor) })
+    }
+
+    /// The connection that speaks. The provider of the voice comes first that the user has chosen for
+    /// this language. When it cannot be used, the general choice counts.
+    fn speaking(&self, settings: &Settings) -> AppResult<Account> {
+        let voice = settings.dubbing.voices.get(&settings.translation.target_language);
+        let own = voice.and_then(|v| self.chosen(settings, &v.connection_id, ServiceKind::Speech).ok());
+        own.map_or_else(|| self.chosen(settings, &settings.dubbing.service.connection_id, ServiceKind::Speech), Ok)
+    }
+
+    /// The voices of one connection.
+    pub fn voices(&self, settings: &Settings, account: &Account) -> AppResult<(Listed, ActiveService)> {
+        let connection = &account.connection;
+        let choice = &settings.dubbing.service;
+        let model = choice.model.as_deref().filter(|_| choice.connection_id == connection.id);
+        let Service { worker, info } = if connection.kind == ProviderKind::Local {
+            let local = self.runtime.voices();
+            Service { worker: local.worker, info: here(connection, local.model) }
+        } else {
+            self.remote(account, ServiceKind::Speech, model, &[], |p, config, model| p.synthesizer(config, model))?
+        };
+        let typed = settings.dubbing.voices.values().filter(|v| v.connection_id == connection.id);
+        let typed = typed.map(|v| v.voice_id.clone()).collect();
+        Ok((Listed::new(worker, connection.clone(), typed, self.store.clone()), info))
+    }
+
+    /// What the job needs, for the setup screens. `speech` also looks for a voice.
+    pub async fn state(&self, settings: &Settings, job: ServiceKind) -> ServiceState {
+        let outcome = match job {
+            ServiceKind::Recognition => self.recognizer(settings).map(|s| s.info),
+            ServiceKind::Translation => self.translator(settings).map(|s| s.info),
+            ServiceKind::Speech => self.can_speak(settings).await,
+        };
+        let connection_id = match job {
+            ServiceKind::Recognition => &settings.recognition.service.connection_id,
+            ServiceKind::Translation => &settings.translation.service.connection_id,
+            ServiceKind::Speech => &self
+                .speaking(settings)
+                .map_or_else(|_| settings.dubbing.service.connection_id.clone(), |account| account.connection.id),
+        };
+        let account = self.account(connection_id);
+        let is_local = account.as_ref().is_some_and(|a| a.connection.kind == ProviderKind::Local);
+        let mut missing_models = vec![];
+        if is_local && let Some(obstacle) = self.obstacle(settings, job) {
+            missing_models = obstacle.models;
+        }
+        // Telling speakers apart is an extra. It is offered together with the model that hears them.
+        if job == ServiceKind::Recognition && settings.recognition.identify_speakers {
+            missing_models.extend(self.runtime.missing_speaker_model().map(str::to_owned));
+        }
+        let provider = match &outcome {
+            Ok(info) => Some(info.clone()),
+            Err(_) => account.map(|a| ActiveService {
+                is_local: on_this_computer(&a.connection),
+                connection_id: a.connection.id,
+                name: a.connection.name,
+                model: None,
+            }),
+        };
+        ServiceState { service: job, ready: outcome.is_ok(), provider, problem: outcome.err(), missing_models }
+    }
+
+    fn obstacle(&self, settings: &Settings, job: ServiceKind) -> Option<runtime::Obstacle> {
+        let target = &settings.translation.target_language;
+        let local = self.account(lingua_types::LOCAL_CONNECTION_ID);
+        let model = |choice: &Option<String>| {
+            let general = local.as_ref().and_then(|a| a.connection.models.get(job));
+            choice.as_deref().or(general).map(str::to_owned)
+        };
+        let (choice, language) = match job {
+            ServiceKind::Recognition => {
+                (model(&settings.recognition.service.model), settings.recognition.source_language.clone())
+            }
+            ServiceKind::Translation => (model(&settings.translation.service.model), Some(target.clone())),
+            ServiceKind::Speech => {
+                (settings.dubbing.voices.get(target).map(|v| v.voice_id.clone()), Some(target.clone()))
+            }
+        };
+        self.runtime.obstacle(job, choice.as_deref(), language.as_deref())
+    }
+
+    /// Creating the service is not enough here, because it may have no voice for the language.
+    async fn can_speak(&self, settings: &Settings) -> AppResult<ActiveService> {
+        let service = self.synthesizer(settings)?;
+        let target = &settings.translation.target_language;
+        // Voices of an online provider are only read from memory: a check must not wait for the internet.
+        let account = self.speaking(settings)?;
+        let (listed, _) = self.voices(settings, &account)?;
+        match listed.known().await? {
+            Some(voices) if !voices.iter().any(|v| v.installed && v.speaks(target)) => {
+                Err(no_voice(&service.info.name, target))
+            }
+            _ => Ok(service.info),
+        }
+    }
+}
+
+impl Services for Desk {
+    fn recognizer(&self, settings: &Settings) -> AppResult<Service<dyn SpeechRecognizer>> {
+        let choice = &settings.recognition.service;
+        let language = settings.recognition.source_language.as_deref();
+        let account = self.chosen(settings, &choice.connection_id, ServiceKind::Recognition)?;
+        if account.connection.kind == ProviderKind::Local {
+            let model = choice.model.as_deref().or(account.connection.models.get(ServiceKind::Recognition));
+            let local = self.runtime.recognizer(model, language)?;
+            return Ok(Service { worker: local.worker, info: here(&account.connection, local.model) });
+        }
+        let model = choice.model.as_deref();
+        self.remote(&account, ServiceKind::Recognition, model, &[language], |p, config, model| {
+            p.recognizer(config, model)
+        })
+    }
+
+    fn translator(&self, settings: &Settings) -> AppResult<Service<dyn Translator>> {
+        let choice = &settings.translation.service;
+        let account = self.chosen(settings, &choice.connection_id, ServiceKind::Translation)?;
+        if account.connection.kind == ProviderKind::Local {
+            let local = self.runtime.translator()?;
+            return Ok(Service { worker: local.worker, info: here(&account.connection, local.model) });
+        }
+        let languages =
+            [Some(settings.translation.target_language.as_str()), settings.recognition.source_language.as_deref()];
+        self.remote(&account, ServiceKind::Translation, choice.model.as_deref(), &languages, |p, config, model| {
+            p.translator(config, model)
+        })
+    }
+
+    fn synthesizer(&self, settings: &Settings) -> AppResult<Service<dyn SpeechSynthesizer>> {
+        let target = &settings.translation.target_language;
+        let account = self.speaking(settings)?;
+        let connection = &account.connection;
+        if connection.kind == ProviderKind::Local {
+            if let Some(obstacle) = self.obstacle(settings, ServiceKind::Speech) {
+                return Err(obstacle.error);
+            }
+        } else {
+            check_language(&descriptor(connection.kind)?, &connection.name, ServiceKind::Speech, target)?;
+        }
+        let (listed, info) = self.voices(settings, &account)?;
+        Ok(Service { worker: Arc::new(listed), info })
+    }
+
+    fn voice_detector(&self, settings: &Settings) -> AppResult<Box<dyn VoiceDetector>> {
+        self.runtime.voice_detector(settings.recognition.voice_threshold)
+    }
+
+    fn speaker_identifier(&self, _: &Settings) -> Option<Arc<dyn SpeakerIdentifier>> {
+        self.runtime.speaker_identifier()
+    }
+}
+
+/// Every provider, in the order of the setup screens. What needs no account comes first.
+pub(crate) fn descriptors() -> Vec<ProviderDescriptor> {
+    let mut all = vec![runtime::descriptor(), WindowsVoices.descriptor()];
+    all.extend(registry::providers().iter().map(|p| p.descriptor()));
+    all
+}
+
+pub(crate) fn descriptor(kind: ProviderKind) -> AppResult<ProviderDescriptor> {
+    if kind == ProviderKind::Local { Ok(runtime::descriptor()) } else { Ok(provider(kind)?.descriptor()) }
+}
+
+/// Everything but the models of LINGUA itself, which have no [`Provider`].
+pub(crate) fn provider(kind: ProviderKind) -> AppResult<&'static dyn Provider> {
+    match kind {
+        ProviderKind::Windows => Ok(&WindowsVoices),
+        kind => registry::find(kind).ok_or_else(|| AppError::internal("LINGUA does not know this provider.")),
+    }
+}
+
+/// Refuses a connection that would send something to the internet when the user does not want that.
+pub(crate) fn permit(settings: &Settings, connection: &Connection) -> AppResult<()> {
+    if !settings.privacy.local_only || on_this_computer(connection) {
+        return Ok(());
+    }
+    let message = format!("{} is an online service, and you have switched those off.", connection.name);
+    Err(AppError::new(ErrorCode::ProviderNotConfigured, message)
+        .with_hint("Choose a service on this computer, or allow online services in Settings, under Privacy."))
+}
+
+/// True when nothing leaves this computer.
+pub(crate) fn on_this_computer(connection: &Connection) -> bool {
+    match connection.kind {
+        ProviderKind::Local | ProviderKind::Windows => true,
+        _ => connection.endpoint.as_deref().and_then(|e| Url::parse(e).ok()).is_some_and(|url| is_loopback(&url)),
+    }
+}
+
+pub(crate) fn is_loopback(url: &Url) -> bool {
+    match host_ip(url) {
+        Some(ip) => ip.is_loopback(),
+        None => url.host_str().is_some_and(|h| h == "localhost" || h.ends_with(".localhost")),
+    }
+}
+
+pub(crate) fn host_ip(url: &Url) -> Option<IpAddr> {
+    url.host_str()?.trim_matches(['[', ']']).parse().ok()
+}
+
+pub(crate) fn no_voice(provider: &str, language: &str) -> AppError {
+    let language = find_language(language).map_or(language, |l| l.name);
+    AppError::new(ErrorCode::UnsupportedLanguage, format!("{provider} has no voice for {language}."))
+        .with_hint("Choose another provider for the voice, or another language.")
+}
+
+fn check_language(descriptor: &ProviderDescriptor, name: &str, job: ServiceKind, language: &str) -> AppResult<()> {
+    let known =
+        descriptor.services.iter().find(|s| s.service == job).map(|s| s.languages.as_slice()).unwrap_or_default();
+    // An empty list means that it depends on the model.
+    if known.is_empty() || known.iter().any(|l| same_language(l, language)) {
+        return Ok(());
+    }
+    let language_name = find_language(language).map_or(language, |l| l.name);
+    let message = match job {
+        ServiceKind::Recognition => format!("{name} does not understand {language_name}."),
+        ServiceKind::Translation => format!("{name} does not translate {language_name}."),
+        ServiceKind::Speech => return Err(no_voice(name, language)),
+    };
+    Err(AppError::new(ErrorCode::UnsupportedLanguage, message)
+        .with_hint("Choose another provider or another language."))
+}
+
+fn describe(
+    connection: &Connection,
+    job: ServiceKind,
+    model: Option<&str>,
+    descriptor: &ProviderDescriptor,
+) -> ActiveService {
+    let default = descriptor.services.iter().find(|s| s.service == job).and_then(|s| s.default_model.as_deref());
+    ActiveService {
+        connection_id: connection.id.clone(),
+        name: connection.name.clone(),
+        model: model.or(connection.models.get(job)).or(default).map(str::to_owned),
+        is_local: on_this_computer(connection),
+    }
+}
+
+fn here(connection: &Connection, model: String) -> ActiveService {
+    ActiveService {
+        connection_id: connection.id.clone(),
+        name: connection.name.clone(),
+        model: Some(model),
+        is_local: true,
+    }
+}
+
+fn name_of(job: ServiceKind) -> &'static str {
+    match job {
+        ServiceKind::Recognition => "speech recognition",
+        ServiceKind::Translation => "translation",
+        ServiceKind::Speech => "the translated voice",
+    }
+}
