@@ -1,5 +1,6 @@
 use crate::board::Board;
 use crate::ports::Ports;
+use crate::priority::Priority;
 use crate::recordings::Recordings;
 use crate::session::{Session, Slot};
 use lingua_types::{
@@ -33,7 +34,8 @@ struct State {
     glossary: Arc<[GlossaryEntry]>,
     /// The running session, or the last one.
     session: Option<Arc<Session>>,
-    running: bool,
+    /// Present while the session runs.
+    running: Option<Priority>,
     /// Gives up a start that is still loading.
     starting: Option<CancellationToken>,
 }
@@ -42,7 +44,7 @@ impl Engine {
     pub fn new(ports: Ports, settings: Settings, glossary: Vec<GlossaryEntry>) -> Self {
         let board = Arc::new(Board::new(ports.events.clone()));
         board.preset(settings.features);
-        let state = State { settings, glossary: glossary.into(), session: None, running: false, starting: None };
+        let state = State { settings, glossary: glossary.into(), session: None, running: None, starting: None };
         Self(Arc::new(Inner {
             ports,
             board,
@@ -70,7 +72,7 @@ impl Engine {
         let cancel = CancellationToken::new();
         let (settings, glossary) = {
             let mut state = self.state();
-            if state.running {
+            if state.running.is_some() {
                 return Ok(self.status());
             }
             state.starting = Some(cancel.clone());
@@ -89,6 +91,7 @@ impl Engine {
             }
         });
 
+        let priority = Priority::raise();
         let (ports, board) = (self.0.ports.clone(), self.0.board.clone());
         let opened = tokio::select! {
             biased;
@@ -100,7 +103,7 @@ impl Engine {
         match opened {
             Ok(session) => {
                 state.session = Some(session.clone());
-                state.running = true;
+                state.running = Some(priority);
                 // Changes that were made while the models loaded.
                 session.apply(state.settings.clone());
                 session.book().glossary = state.glossary.clone();
@@ -144,7 +147,7 @@ impl Engine {
         }
         // First come, first served: a start that was asked for later is not affected.
         let _gate = self.0.gate.lock().await;
-        let running = self.state().running;
+        let running = self.state().running.is_some();
         let Some(session) = self.session().filter(|_| running) else { return };
         let (failed, error) = failure.map_or((None, None), |(session, error)| (Some(session), Some(error)));
         if failed.is_some_and(|failed| !Arc::ptr_eq(&failed, &session)) {
@@ -160,7 +163,7 @@ impl Engine {
             session.release().await;
         }
         let mut state = self.state();
-        state.running = false;
+        state.running = None;
         self.0.board.rest(state.settings.features, error);
     }
 
@@ -169,7 +172,7 @@ impl Engine {
         let mut state = self.state();
         state.settings = settings.clone();
         match &state.session {
-            Some(session) if state.running => session.apply(settings.clone()),
+            Some(session) if state.running.is_some() => session.apply(settings.clone()),
             _ if state.starting.is_none() => self.0.board.preset(settings.features),
             _ => {}
         }
@@ -245,7 +248,7 @@ impl Engine {
     /// Forgets the lines of the last session, because the user deleted it.
     pub fn forget(&self, session_id: Option<&str>) {
         let mut state = self.state();
-        if !state.running && session_id.is_none_or(|id| state.session.as_ref().is_some_and(|s| s.id == id)) {
+        if state.running.is_none() && session_id.is_none_or(|id| state.session.as_ref().is_some_and(|s| s.id == id)) {
             state.session = None;
             self.0.recordings.clear();
         }
