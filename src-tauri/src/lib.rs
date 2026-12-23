@@ -15,6 +15,7 @@ use serde::Serialize;
 use shortcuts::Shortcuts;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WindowEvent};
 use tray::Tray;
 
@@ -94,7 +95,10 @@ pub fn run() {
                 api.prevent_exit();
                 main_window::quit(handle);
             }
-            RunEvent::Exit => main_window::finish_now(handle),
+            RunEvent::Exit => {
+                main_window::finish_now(handle);
+                tracing::info!("LINGUA ends");
+            }
             _ => {}
         }),
         Err(error) => fail(&error.to_string()),
@@ -124,7 +128,13 @@ fn start(handle: &AppHandle) -> tauri::Result<()> {
     handle.manage(Overlay::start(handle, &settings)?);
     handle.manage(tray::create(handle, &settings)?);
     shortcuts::start(handle, &app);
-    main_window::open(handle)
+    main_window::open(handle)?;
+    tauri::async_runtime::spawn(async move {
+        // The window comes first.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        app.warm_up().await;
+    });
+    Ok(())
 }
 
 /// There is no window that could show the reason.

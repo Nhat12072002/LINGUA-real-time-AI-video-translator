@@ -19,21 +19,22 @@ use desk::Desk;
 use journal::Journal;
 use lingua_audio::{devices, sessions, volume};
 use lingua_engine::Engine;
-use lingua_engine::ports::{Events, Ports, Sound, WindowsSound};
+use lingua_engine::ports::{Events, Ports, Services, Sound, WindowsSound};
 use lingua_local::catalog::CATALOG;
 use lingua_local::download::{ModelStore, download_client};
 use lingua_local::runtime::LocalRuntime;
 use lingua_providers::http::shared_client;
 use lingua_store::{KeyStore, Opened, Store, WindowsKeyStore};
 use lingua_types::{
-    AppError, AppEvent, AppResult, AudioApp, AudioDevice, Bootstrap, EngineState, EngineStatus, LANGUAGES, Notice,
-    NoticeLevel, Settings,
+    ActiveService, AppError, AppEvent, AppResult, AudioApp, AudioDevice, Bootstrap, EngineState, EngineStatus,
+    LANGUAGES, LOCAL_CONNECTION_ID, Notice, NoticeLevel, Settings,
 };
 use outbox::Outbox;
 pub use outbox::Windows;
 use preview::Stage;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
 /// The folders of LINGUA.
 #[derive(Debug, Clone)]
@@ -197,6 +198,27 @@ impl App {
         self.0.engine.start().await
     }
 
+    /// Loads the models of this computer before they are needed, so that the first start is quick too.
+    /// Only for users who want to keep them in memory, and only with enough of it.
+    pub async fn warm_up(&self) {
+        let settings = self.settings();
+        let wanted = settings.general.setup_done && settings.performance.keep_models_loaded;
+        if !wanted || self.status().state != EngineState::Idle || memory_bytes() < ENOUGH_MEMORY {
+            return;
+        }
+        let is_here = |info: &ActiveService| info.connection_id == LOCAL_CONNECTION_ID;
+        let recognizer = self.0.desk.recognizer(&settings).ok().filter(|s| is_here(&s.info));
+        let translator = self.0.desk.translator(&settings).ok().filter(|s| is_here(&s.info));
+        // One after the other, because the user may be doing something else. A session that starts
+        // meanwhile waits for the same models, and tells the user when one is broken.
+        if let Some(service) = recognizer {
+            let _ = service.worker.prepare().await;
+        }
+        if let Some(service) = translator {
+            let _ = service.worker.prepare().await;
+        }
+    }
+
     pub async fn stop_session(&self) -> EngineStatus {
         self.0.engine.stop().await
     }
@@ -245,6 +267,18 @@ impl App {
     ) -> AppResult<T> {
         let store = self.0.store.clone();
         blocking(move || work(&store)).await
+    }
+}
+
+/// The models take about 3 GB, and the video needs room as well.
+const ENOUGH_MEMORY: u64 = 12_000_000_000;
+
+fn memory_bytes() -> u64 {
+    let mut status = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // SAFETY: the structure knows its size, and Windows only writes into it.
+    match unsafe { GlobalMemoryStatusEx(&mut status) } {
+        Ok(()) => status.ullTotalPhys,
+        Err(_) => 0,
     }
 }
 
