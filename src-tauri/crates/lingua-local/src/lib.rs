@@ -6,6 +6,7 @@ pub mod mel;
 pub mod onnx;
 pub mod recognition;
 pub mod runtime;
+mod sentences;
 pub mod speech;
 pub mod translation;
 pub mod vad;
