@@ -266,6 +266,10 @@ export const SCENARIOS = {
       settings: { ...first.settings, general: { ...first.settings.general, recentLanguages: [], favoriteLanguages: [] } },
     }),
   },
+  "quick-offer": {
+    description: "Everything is ready, but the quick translation has no pack for the languages yet.",
+    installed: ["cohere-transcribe-2-nano", "hy-mt3-1.8b", "supertonic-3", "campplus"],
+  },
   loading: { description: "The backend has not answered yet.", silent: ["bootstrap"] },
   "start-failed": {
     description: "The backend could not start.",

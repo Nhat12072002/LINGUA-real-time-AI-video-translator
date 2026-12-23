@@ -1,5 +1,7 @@
 //! Cuts a line into the pieces that are spoken one after the other.
 
+use crate::sentences;
+
 /// A piece above this effort is cut at a comma. The voices lose words in very
 /// long sentences, and the listener would wait too long for the first sound.
 const LONGEST: usize = 160;
@@ -16,7 +18,7 @@ pub struct Piece {
 /// Every piece contains something that can be spoken.
 pub fn split(text: &str) -> Vec<Piece> {
     let mut pieces: Vec<Piece> = vec![];
-    for sentence in sentences(text) {
+    for sentence in sentences::split(text) {
         let parts = shorten(sentence);
         let last = parts.len() - 1;
         pieces.extend(parts.into_iter().enumerate().map(|(i, p)| Piece { text: p, ends_sentence: i == last }));
@@ -28,52 +30,6 @@ pub fn split(text: &str) -> Vec<Piece> {
 /// A character of Chinese, Japanese or Korean takes about as long as two letters.
 pub fn effort(text: &str) -> usize {
     text.chars().map(|c| if c >= '\u{2e80}' { 2 } else { 1 }).sum()
-}
-
-fn sentences(text: &str) -> Vec<&str> {
-    let mut found = vec![];
-    let mut start = 0;
-    let mut chars = text.char_indices().peekable();
-    while let Some((at, c)) = chars.next() {
-        // Signs that always end a sentence, and signs that also stand inside of one.
-        let sure = matches!(c, '\n' | '。' | '！' | '？' | '।');
-        if !(sure || matches!(c, '.' | '!' | '?' | '…' | '؟' | '۔')) {
-            continue;
-        }
-        // Repeated signs and closing quotes belong to the sentence: `"What?!"`.
-        let mut end = at + c.len_utf8();
-        while let Some((next, n)) = chars.peek().copied() {
-            if !matches!(
-                n,
-                '.' | '!' | '?' | '…' | '。' | '！' | '？' | '"' | '”' | '’' | '\'' | '»' | '」' | '』' | ')'
-            ) {
-                break;
-            }
-            end = next + n.len_utf8();
-            chars.next();
-        }
-        let after = &text[end..];
-        if sure || after.is_empty() || (after.starts_with(char::is_whitespace) && !goes_on(&text[start..at], c, after))
-        {
-            found.push(&text[start..end]);
-            start = end;
-        }
-    }
-    found.push(&text[start..]);
-    found.retain(|s| !s.trim().is_empty());
-    found
-}
-
-/// True for "Mr. Smith", "J. K. Rowling" and "Wait... what".
-fn goes_on(before: &str, sign: char, after: &str) -> bool {
-    const TITLES: &[&str] = &["mr", "mrs", "ms", "dr", "st", "prof", "vs", "sr", "sra", "ts", "ths", "gs", "pgs", "tp"];
-    let next = after.trim_start().chars().next();
-    if matches!(sign, '.' | '…') && next.is_some_and(char::is_lowercase) {
-        return true;
-    }
-    let word = before.rsplit(|c: char| c.is_whitespace() || matches!(c, '"' | '“' | '.')).next().unwrap_or("");
-    let initial = word.chars().count() == 1 && word.chars().all(char::is_uppercase);
-    sign == '.' && (initial || TITLES.contains(&word.to_lowercase().as_str()))
 }
 
 /// Cuts a long sentence at the comma closest to its middle, else between words.
@@ -109,20 +65,9 @@ mod tests {
     }
 
     #[test]
-    fn sentences_are_found_in_every_script() {
-        assert_eq!(texts("Đi đâu đấy? Về nhà ngay! Muộn rồi."), ["Đi đâu đấy?", "Về nhà ngay!", "Muộn rồi."]);
-        assert_eq!(texts("何してるの？早く来て。はい"), ["何してるの？", "早く来て。", "はい"]);
-        assert_eq!(texts("तुम कहाँ हो। जल्दी आओ।"), ["तुम कहाँ हो।", "जल्दी आओ।"]);
-        assert_eq!(texts("\"What?!\" he said. \"No.\" One\nTwo"), ["\"What?!\"", "he said.", "\"No.\"", "One", "Two"]);
-    }
-
-    #[test]
-    fn points_inside_a_sentence_do_not_cut_it() {
-        for whole in
-            ["Dr. Smith met J. K. Rowling.", "Wait... what is it?", "It is 3.5 times better.", "TS. Nguyễn Văn An"]
-        {
-            assert_eq!(texts(whole), [whole]);
-        }
+    fn every_sentence_is_a_piece() {
+        assert_eq!(texts("Đi đâu đấy? Về nhà ngay!"), ["Đi đâu đấy?", "Về nhà ngay!"]);
+        assert_eq!(texts("\"What?!\" he said. \"No.\" One\nTwo"), ["\"What?!\" he said.", "\"No.\"", "One", "Two"]);
     }
 
     #[test]

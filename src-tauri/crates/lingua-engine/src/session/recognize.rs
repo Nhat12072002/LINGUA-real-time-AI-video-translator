@@ -1,6 +1,6 @@
 //! Turns heard audio into lines of text, one after the other.
 
-use super::{Session, needs_user, new_id, translate, wants_translation};
+use super::{Session, needs_user, new_id, sketch, translate, wants_translation};
 use crate::board::Work;
 use crate::language;
 use crate::queue::{Heard, HeardKind};
@@ -193,11 +193,13 @@ impl Desk {
             }
         };
         // The words so far are not the whole line. In the cloud a guess would be paid as well.
-        let is_free = || {
-            let is_sketched = session.sketch().is_some_and(|s| s.is_final(&session));
-            !is_sketched && session.translation().on().is_some_and(|t| t.service.info.is_local)
+        let is_wanted = || {
+            let is_free = session.translation().on().is_some_and(|t| t.service.info.is_local);
+            let book = session.book();
+            let is_sketched = |l| sketch::is_final(&session, &translate::request(&book, l, settings));
+            is_free && !book.line(partial.sequence).is_some_and(is_sketched)
         };
-        if is_new && settled && translate && is_free() {
+        if is_new && settled && translate && is_wanted() {
             guess = Some(translate::guess(&session, partial.sequence));
         }
         partial.guess = guess;

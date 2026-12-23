@@ -2,7 +2,7 @@
 
 use crate::voices::Listed;
 use lingua_engine::ports::{Service, Services};
-use lingua_local::runtime::{self, LocalRuntime};
+use lingua_local::runtime::{self, LocalRuntime, TranslationJob};
 use lingua_providers::windows_voices::WindowsVoices;
 use lingua_providers::{
     ConnectionConfig, Provider, SpeakerIdentifier, SpeechRecognizer, SpeechSynthesizer, Translator, VoiceDetector,
@@ -10,8 +10,8 @@ use lingua_providers::{
 };
 use lingua_store::Store;
 use lingua_types::{
-    ActiveService, AppError, AppResult, Connection, ErrorCode, ProviderDescriptor, ProviderKind, Secret, ServiceKind,
-    ServiceState, Settings, find_language, same_language,
+    ActiveService, AppError, AppResult, Connection, ErrorCode, GlossaryEntry, LOCAL_CONNECTION_ID, ProviderDescriptor,
+    ProviderKind, Secret, ServiceKind, ServiceState, Settings, find_language, same_language,
 };
 use reqwest::Url;
 use std::net::IpAddr;
@@ -141,9 +141,18 @@ impl Desk {
         if is_local && let Some(obstacle) = self.obstacle(settings, job) {
             missing_models = obstacle.models;
         }
-        // Telling speakers apart is an extra. It is offered together with the model that hears them.
+        // Two extras are offered together with what is needed: telling speakers apart, and the
+        // translation of a line while it is still being spoken.
+        let mut offer = |id: &str| {
+            if !missing_models.iter().any(|known| known == id) {
+                missing_models.push(id.to_owned());
+            }
+        };
         if job == ServiceKind::Recognition && settings.recognition.identify_speakers {
-            missing_models.extend(self.runtime.missing_speaker_model().map(str::to_owned));
+            self.runtime.missing_speaker_model().into_iter().for_each(&mut offer);
+        }
+        if job == ServiceKind::Translation && is_local && settings.recognition.live_preview {
+            self.runtime.missing_quick_models(&self.translation_job(settings, None)).into_iter().for_each(offer);
         }
         let provider = match &outcome {
             Ok(info) => Some(info.clone()),
@@ -157,23 +166,37 @@ impl Desk {
         ServiceState { service: job, ready: outcome.is_ok(), provider, problem: outcome.err(), missing_models }
     }
 
+    fn translation_job<'a>(&self, settings: &'a Settings, model: Option<&'a str>) -> TranslationJob<'a> {
+        let target = settings.translation.target_language.as_str();
+        let is_for_target = |entry: &GlossaryEntry| entry.target_language.as_deref().is_none_or(|l| l == target);
+        TranslationJob {
+            model,
+            source: settings.recognition.source_language.as_deref(),
+            target,
+            mode: settings.recognition.latency_mode,
+            terms: settings.translation.use_glossary
+                && self.store.glossary().is_ok_and(|all| all.iter().any(|e| e.enabled && is_for_target(e))),
+        }
+    }
+
     fn obstacle(&self, settings: &Settings, job: ServiceKind) -> Option<runtime::Obstacle> {
-        let target = &settings.translation.target_language;
-        let local = self.account(lingua_types::LOCAL_CONNECTION_ID);
-        let model = |choice: &Option<String>| {
-            let general = local.as_ref().and_then(|a| a.connection.models.get(job));
-            choice.as_deref().or(general).map(str::to_owned)
-        };
-        let (choice, language) = match job {
+        let local = self.account(LOCAL_CONNECTION_ID);
+        let general = local.as_ref().and_then(|a| a.connection.models.get(job));
+        match job {
             ServiceKind::Recognition => {
-                (model(&settings.recognition.service.model), settings.recognition.source_language.clone())
+                let model = settings.recognition.service.model.as_deref().or(general);
+                self.runtime.recognition_obstacle(model, settings.recognition.source_language.as_deref())
             }
-            ServiceKind::Translation => (model(&settings.translation.service.model), Some(target.clone())),
+            ServiceKind::Translation => {
+                let model = settings.translation.service.model.as_deref().or(general);
+                self.runtime.translation_obstacle(&self.translation_job(settings, model))
+            }
             ServiceKind::Speech => {
-                (settings.dubbing.voices.get(target).map(|v| v.voice_id.clone()), Some(target.clone()))
+                let target = &settings.translation.target_language;
+                let voice = settings.dubbing.voices.get(target).map(|v| v.voice_id.as_str());
+                self.runtime.speech_obstacle(voice, Some(target))
             }
-        };
-        self.runtime.obstacle(job, choice.as_deref(), language.as_deref())
+        }
     }
 
     /// Creating the service is not enough here, because it may have no voice for the language.
@@ -212,7 +235,8 @@ impl Services for Desk {
         let choice = &settings.translation.service;
         let account = self.chosen(settings, &choice.connection_id, ServiceKind::Translation)?;
         if account.connection.kind == ProviderKind::Local {
-            let local = self.runtime.translator()?;
+            let model = choice.model.as_deref().or(account.connection.models.get(ServiceKind::Translation));
+            let local = self.runtime.translator(&self.translation_job(settings, model))?;
             return Ok(Service { worker: local.worker, info: here(&account.connection, local.model) });
         }
         let languages =
@@ -222,8 +246,10 @@ impl Services for Desk {
         })
     }
 
-    fn quick_translator(&self, _: &Settings) -> Option<Service<dyn Translator>> {
-        None
+    fn quick_translator(&self, settings: &Settings) -> Option<Service<dyn Translator>> {
+        let connection = self.account(LOCAL_CONNECTION_ID)?.connection;
+        let local = self.runtime.quick_translator(&self.translation_job(settings, None))?;
+        Some(Service { worker: local.worker, info: here(&connection, local.model) })
     }
 
     fn synthesizer(&self, settings: &Settings) -> AppResult<Service<dyn SpeechSynthesizer>> {

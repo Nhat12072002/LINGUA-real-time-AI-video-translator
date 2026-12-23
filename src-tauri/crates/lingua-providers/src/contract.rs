@@ -150,6 +150,12 @@ pub trait Translator: Send + Sync {
         Ok(())
     }
 
+    /// Whether [`Self::translate`] would use the quick translation of this computer, which has
+    /// already been shown while the line was spoken. Then the last draft is the translation.
+    fn accepts_drafts(&self, _request: &TranslationRequest) -> bool {
+        false
+    }
+
     /// Returns only the translation, without quotes, notes or speaker names.
     async fn translate(&self, request: &TranslationRequest, cancel: &CancellationToken) -> AppResult<String>;
 

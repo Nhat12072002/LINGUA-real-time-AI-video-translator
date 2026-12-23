@@ -9,6 +9,7 @@ const MINUTE = 60_000;
 export const MODEL_JOBS: Record<LocalModelKind, string> = {
   recognition: "Speech recognition",
   translation: "Translation",
+  quick_translation: "Quick translation",
   voice: "Voices",
   speaker_identification: "Telling speakers apart",
 };

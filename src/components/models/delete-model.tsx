@@ -2,14 +2,15 @@ import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { IconButton } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
-import { formatBytes } from "@/lib/format";
+import { formatBytes, formatLanguage } from "@/lib/format";
 import { getBackend } from "@/stores/backend";
 import type { LocalModel } from "@/types";
 import { deleteModel } from "./store";
 
 /** What the user loses. `others` are the installed models that can do the same job. */
-export function deletionEffect({ kind, name }: LocalModel, others: readonly LocalModel[]): string {
-  const { recognition, translation } = getBackend().settings;
+export function deletionEffect({ kind, name, languages: [language] }: LocalModel, others: readonly LocalModel[]): string {
+  const { settings, languages } = getBackend();
+  const { recognition, translation } = settings;
   const other = others.map((model) => model.name).join(" and ");
   switch (kind) {
     case "recognition":
@@ -22,6 +23,12 @@ export function deletionEffect({ kind, name }: LocalModel, others: readonly Loca
       return translation.service.connectionId === "local"
         ? "It translates right now. Translation stops until you download a model again or choose another provider."
         : "LINGUA can then no longer translate on this computer.";
+    case "quick_translation": {
+      const lines = language ? `Lines in ${formatLanguage(language, languages)}` : "Some lines";
+      return other
+        ? `${lines} then wait for ${other}, so their subtitles come later.`
+        : `${lines} can then no longer be translated on this computer.`;
+    }
     case "voice":
       return `The voices of ${name} can no longer speak, also where you have chosen one of them.`;
     case "speaker_identification":

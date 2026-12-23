@@ -8,8 +8,8 @@ import { settingsSaved } from "@/stores/settings";
 import { disconnect } from "@/stores/start";
 import { readySetup, startApp } from "@/test/app";
 import { defaultSettings } from "@/test/backend";
-import type { Capabilities, Connection, ProviderDescriptor, ProviderKind, Settings } from "@/types";
-import { LivePreviewSetting, VoiceSensitivitySetting } from "./recognition";
+import type { Capabilities, Connection, LocalModel, ProviderDescriptor, ProviderKind, Settings } from "@/types";
+import { LatencyModeSetting, LivePreviewSetting, VoiceSensitivitySetting } from "./recognition";
 import { ContextLinesSetting, TranslationStyleSetting } from "./translation";
 
 afterEach(disconnect);
@@ -111,6 +111,46 @@ it("says that a provider without context translates every line on its own", asyn
   });
   expect(screen.queryByRole("slider")).toBeNull();
   expect(screen.getByText(/Google Cloud translates every line on its own/)).toBeInTheDocument();
+});
+
+const localModel = (id: string, kind: LocalModel["kind"]): LocalModel => ({
+  id,
+  kind,
+  name: id,
+  description: "",
+  languages: ["vi", "en"],
+  downloadBytes: 1,
+  license: "MIT",
+  licenseUrl: null,
+  sourceUrl: "https://example.com",
+  speed: 4,
+  quality: 4,
+  recommended: false,
+  installed: true,
+});
+
+it("says who translates on this computer, and what only the large model can do", async () => {
+  const models = [localModel("large", "translation"), localModel("quick-vi", "quick_translation")];
+  await open(
+    <>
+      <LatencyModeSetting />
+      <ContextLinesSetting />
+    </>,
+    undefined,
+    { list_local_models: () => models },
+  );
+  expect(await screen.findByText(/The quick models translate the languages they are good at/)).toBeInTheDocument();
+  expect(screen.getByText(/Earlier lines that the large model reads along/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("radio", { name: "Fast" }));
+  expect(screen.getByText(/The quick models translate every language/)).toBeInTheDocument();
+});
+
+it("offers nothing that the quick models cannot do when they are alone", async () => {
+  await open(<ContextLinesSetting />, undefined, {
+    list_local_models: () => [localModel("quick-vi", "quick_translation")],
+  });
+  expect(await screen.findByText("Quick translation translates every line on its own.")).toBeInTheDocument();
+  expect(screen.queryByRole("slider")).toBeNull();
 });
 
 it("hears more when the sensitivity is raised", async () => {

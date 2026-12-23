@@ -3,12 +3,13 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { disconnect } from "@/stores/start";
-import { startApp } from "@/test/app";
+import { readySetup, startApp } from "@/test/app";
 import { appError } from "@/test/backend";
 import type { DownloadProgress, LocalModel } from "@/types";
 import { describeDownload } from "./describe";
 import { DownloadPanel } from "./download-panel";
 import { LocalModels } from "./local-models";
+import { QuickOffer } from "./quick-offer";
 
 afterEach(disconnect);
 
@@ -38,8 +39,11 @@ const progress = (modelId: string, state: DownloadProgress["state"], part = 0): 
   error: state === "failed" ? appError("checksum_mismatch", "The file is damaged.", "Download it again.") : null,
 });
 
-/** The list changes like in the real backend: a finished download is installed, a deleted model is not. */
-async function open(ui: React.ReactNode, first: LocalModel[]) {
+/**
+ * The list changes like in the real backend: a finished download is installed, a deleted model is not.
+ * `extras` are models that translation works without.
+ */
+async function open(ui: React.ReactNode, first: LocalModel[], extras: string[] = []) {
   let models = first;
   const install = (id: string, installed: boolean) =>
     (models = models.map((entry) => (entry.id === id ? { ...entry, installed } : entry)));
@@ -49,10 +53,16 @@ async function open(ui: React.ReactNode, first: LocalModel[]) {
       download_models: () => null,
       cancel_download: () => null,
       delete_model: ({ id }) => install(String(id), false),
+      setup_status: () => {
+        const setup = readySetup();
+        const missing = extras.filter((id) => !models.some((entry) => entry.id === id && entry.installed));
+        return { ...setup, translation: { ...setup.translation, missingModels: missing } };
+      },
     },
   });
   const view = render(ui, { wrapper: TooltipProvider });
-  await waitFor(() => expect(screen.getAllByText(/^Model /).length).toBeGreaterThan(0));
+  await waitFor(() => expect(backend.argsOf("list_local_models").length).toBeGreaterThan(0));
+  await act(() => new Promise((done) => setTimeout(done)));
   const report = (download: DownloadProgress) =>
     act(async () => {
       if (download.state === "installed") install(download.modelId, true);
@@ -76,7 +86,7 @@ it("downloads a model, shows how far it is and then calls it installed", async (
 
   await report(progress("a", "installed", 1));
   expect(screen.getByText("Installed")).toBeInTheDocument();
-  expect(screen.getByText("1 of 1 models installed, 500 MB on your disk")).toBeInTheDocument();
+  expect(screen.getByText("1 model installed, 500 MB on your disk")).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Download Model a" })).not.toBeInTheDocument();
 });
 
@@ -128,6 +138,60 @@ it("downloads all missing models with one click and remembers the finished ones"
 
   await report(progress("t", "installed", 1));
   expect(screen.getByRole("heading")).toHaveTextContent("All models are ready");
+});
+
+const pack = (language: string, change: Partial<LocalModel> = {}) =>
+  model(`quick-${language}`, "quick_translation", {
+    name: `Quick ${language} translation`,
+    languages: [language, "en"],
+    downloadBytes: 40_000_000,
+    ...change,
+  });
+
+it("lists the quick packs by language, and the ones for the chosen languages first", async () => {
+  const { backend, report } = await open(<LocalModels />, [
+    model("t", "translation", { installed: true }),
+    pack("fr"),
+    pack("de", { installed: true }),
+    pack("vi"),
+  ]);
+  const list = screen.getByRole("region", { name: "Quick translation" });
+  const names = () => within(list).getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
+  expect(names()).toEqual(["Vietnamese", "French", "German"]);
+  await userEvent.click(button("Download Quick vi translation"));
+  expect(backend.argsOf("download_models")).toEqual([{ ids: ["quick-vi"] }]);
+  await report({ ...progress("quick-vi", "downloading", 0.4), totalBytes: 400_000_000 });
+  expect(within(list).getByText("50 %")).toBeInTheDocument();
+  await userEvent.click(button("Cancel the download of Quick vi translation"));
+  expect(backend.argsOf("cancel_download")).toEqual([{ id: "quick-vi" }]);
+  await report(progress("quick-vi", "failed"));
+  expect(within(list).getByRole("alert")).toHaveTextContent("The file is damaged.");
+
+  await userEvent.click(button("Delete Quick de translation"));
+  expect(screen.getByRole("alertdialog")).toHaveTextContent(
+    "Lines in German then wait for Model t, so their subtitles come later.",
+  );
+});
+
+it("offers the quick packs when everything else is ready, and says when they are there", async () => {
+  const { backend, report } = await open(<QuickOffer />, [pack("vi"), pack("ja")], ["quick-vi", "quick-ja"]);
+  expect(screen.getByRole("region")).toHaveTextContent("Read along while people are still speaking.");
+  await userEvent.click(button("Download 80 MB"));
+  expect(backend.argsOf("download_models")).toEqual([{ ids: ["quick-vi", "quick-ja"] }]);
+  await report(progress("quick-vi", "installed", 1));
+  await report({ ...progress("quick-ja", "downloading"), downloadedBytes: 20_000_000 });
+  expect(screen.getByText(/^60 MB of 80 MB/)).toBeInTheDocument();
+  await report(progress("quick-ja", "installed", 1));
+  expect(screen.getByRole("region")).toHaveTextContent("The quick translation is ready.");
+});
+
+it("does not offer the quick packs again after a no, and not without a need", async () => {
+  const { unmount } = await open(<QuickOffer />, [pack("vi")], ["quick-vi"]);
+  await userEvent.click(button("Not now"));
+  expect(screen.queryByRole("region")).not.toBeInTheDocument();
+  unmount();
+  render(<QuickOffer />, { wrapper: TooltipProvider });
+  expect(screen.queryByRole("region")).not.toBeInTheDocument();
 });
 
 it("promises no time while the speed is unknown", () => {

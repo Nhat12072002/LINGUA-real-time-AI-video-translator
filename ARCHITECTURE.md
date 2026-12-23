@@ -112,13 +112,18 @@ Everything runs inside the LINGUA process. There is no server, no Python and no 
 | Recognition, 30 languages | Qwen3-ASR 0.6B | sherpa-onnx |
 | Recognition, 25 European languages with word times | Parakeet TDT 0.6B v3 | sherpa-onnx |
 | Recognition, 99 languages | Whisper small | sherpa-onnx |
-| Translation | Hy-MT3 1.8B | ONNX Runtime |
+| Translation, with context and glossary | Hy-MT3 1.8B | ONNX Runtime |
+| Quick translation, 15 languages from and to English | "Student" models that Mozilla has trained for Firefox | Own Rust code |
 | Voices, 31 languages | Supertonic 3 | sherpa-onnx |
 | Voice prints | CAM++ | sherpa-onnx |
 
 sherpa-onnx and the `ort` crate share one `onnxruntime.dll`. Files are downloaded from a pinned revision and verified with SHA-256 before they are used.
 
-The translation model keeps the last lines of the dialogue in its cache. Context therefore costs almost no time: only the new line has to be read.
+The large translation model keeps the last lines of the dialogue in its cache. Context therefore costs almost no time: only the new line has to be read.
+
+The quick translation (`lingua-local/src/translation/quick`) reads the files of Marian NMT directly: a SentencePiece vocabulary, a short list with the likely words for each word, and 8-bit weights. A network of 13 to 30 MB is small enough for plain Rust with AVX2 on one thread, so it needs no runtime, starts at once, and answers in milliseconds. It sees one sentence at a time.
+
+`AutomaticTranslator` chooses for every line. The quick models translate where they are good enough for the latency mode, and the large model translates the rest and every line with a term of the glossary. It is loaded in the background when such a line may come, so that nobody waits for it at the start.
 
 ## Storage
 

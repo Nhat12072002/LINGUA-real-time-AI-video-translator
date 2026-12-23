@@ -1,15 +1,20 @@
 /** Which of the chosen languages a provider does not know, and who does. */
+import { QUICK_TRANSLATION } from "@/components/models/local-translation";
 import { useLocalModels } from "@/components/models/store";
 import { formatLanguage } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
 import type { LocalModel, LocalModelKind, ProviderDescriptor, ServiceKind } from "@/types";
 import { describeService, joinWords } from "./services";
 
-export const MODEL_KINDS: Record<ServiceKind, LocalModelKind> = {
-  recognition: "recognition",
-  translation: "translation",
-  speech: "voice",
+const MODEL_KINDS: Record<ServiceKind, readonly LocalModelKind[]> = {
+  recognition: ["recognition"],
+  translation: ["translation", "quick_translation"],
+  speech: ["voice"],
 };
+
+/** The models of this computer that can do a job. */
+export const modelsFor = (service: ServiceKind, models: readonly LocalModel[]) =>
+  models.filter((entry) => MODEL_KINDS[service].includes(entry.kind));
 
 /** `null` when it is not known, because it depends on the model of a provider. */
 export function languagesOf(
@@ -19,10 +24,13 @@ export function languagesOf(
   model: string | null = null,
 ): readonly string[] | null {
   if (provider.kind !== "local") return describeService(provider, service)?.languages ?? null;
-  const all = models.filter((entry) => entry.kind === MODEL_KINDS[service]);
-  const installed = all.filter((entry) => entry.installed);
-  const chosen = all.filter((entry) => entry.id === model);
-  const used = chosen.length > 0 ? chosen : installed.length > 0 ? installed : all;
+  const all = modelsFor(service, models);
+  const chosen = all.filter(({ id, kind }) =>
+    model === QUICK_TRANSLATION ? kind === "quick_translation" : id === model,
+  );
+  const possible = chosen.length > 0 ? chosen : all;
+  const installed = possible.filter((entry) => entry.installed);
+  const used = installed.length > 0 ? installed : possible;
   if (used.length === 0 || used.some((entry) => entry.languages.length === 0)) return null;
   return used.flatMap((entry) => entry.languages);
 }
@@ -67,8 +75,8 @@ export function findUnsupported(
         .map((other) => other.name),
       downloads:
         provider.kind === "local"
-          ? models
-              .filter((entry) => entry.kind === MODEL_KINDS[service] && !entry.installed && entry.languages.includes(code))
+          ? modelsFor(service, models)
+              .filter((entry) => !entry.installed && entry.languages.includes(code))
               .map((entry) => entry.name)
           : [],
     }));

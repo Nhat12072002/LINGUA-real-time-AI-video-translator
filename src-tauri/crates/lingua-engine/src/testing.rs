@@ -487,6 +487,10 @@ impl Translator for Worker {
             None => Ok(format!("{}:{}: {}", self.1, request.target_language, request.text)),
         }
     }
+    /// When the quick translator has the same name, it is the same one.
+    fn accepts_drafts(&self, _: &TranslationRequest) -> bool {
+        lock(&self.0.quick).as_ref() == Some(&self.1)
+    }
     async fn translate_live(
         &self,
         request: &TranslationRequest,

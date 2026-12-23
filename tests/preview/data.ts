@@ -500,6 +500,36 @@ const model = (id: string, kind: LocalModel["kind"], name: string, description: 
   ...change,
 });
 
+/** Language, its name, megabytes and quality. */
+const PACKS: [string, string, number, number][] = [
+  ["vi", "Vietnamese", 42, 4],
+  ["zh-Hans", "Simplified Chinese", 87, 3],
+  ["zh-Hant", "Traditional Chinese", 74, 3],
+  ["ja", "Japanese", 85, 3],
+  ["ko", "Korean", 75, 3],
+  ["th", "Thai", 51, 3],
+  ["fr", "French", 52, 4],
+  ["de", "German", 51, 4],
+  ["es", "Spanish", 52, 4],
+  ["pt", "Portuguese", 51, 4],
+  ["it", "Italian", 53, 4],
+  ["ru", "Russian", 49, 4],
+  ["ar", "Arabic", 51, 4],
+  ["hi", "Hindi", 30, 3],
+  ["id", "Indonesian", 30, 4],
+];
+
+const packs = PACKS.map(([language, name, megabytes, quality]) =>
+  model(
+    `quick-${language}`,
+    "quick_translation",
+    `Quick ${name} translation`,
+    `Translates between ${name} and English in a few hundredths of a second, so that subtitles appear while somebody is still speaking. Two packs together translate between their languages.`,
+    megabytes,
+    { languages: [language, "en"], license: "MPL-2.0", speed: 5, quality, installed: language === "vi" },
+  ),
+);
+
 export const localModels: LocalModel[] = [
   model("cohere-transcribe-2-nano", "recognition", "Cohere Transcribe 2 Nano", "Recognises speech in 14 languages, Vietnamese included. The best choice for most people: accurate, and several times faster than the speaker even on a laptop.", 955, {
     languages: ["vi", "en", "zh-Hans", "ja", "ko", "fr", "de", "es", "pt", "it", "ar", "nl", "pl", "el"],
@@ -518,6 +548,7 @@ export const localModels: LocalModel[] = [
   model("supertonic-3", "voice", "Supertonic 3", "Ten natural voices, five female and five male, that speak 31 languages, Vietnamese included. Does not speak Chinese, Thai or Malay.", 146, { languages: "en ko ja ar bg cs da de el es et fi fr hi hr hu id it lt lv nl pl pt ro ru sk sl sv tr uk vi".split(" "), recommended: true, license: "OpenRAIL-M" }),
   model("piper-vi-vais1000", "voice", "Piper Vietnamese", "One female voice with a northern accent that speaks only Vietnamese. Small and quick, but it sounds plainer than Supertonic.", 64, { languages: ["vi"], license: "CC-BY-4.0", speed: 5, quality: 3 }),
   model("campplus", "speaker_identification", "CAM++", "Tells speakers apart by their voice.", 28, { recommended: true, installed: true, speed: 5 }),
+  ...packs,
 ];
 
 const voice = (connectionId: string, voiceId: string, name: string, providerName: string, change: Partial<Voice>): Voice => ({
