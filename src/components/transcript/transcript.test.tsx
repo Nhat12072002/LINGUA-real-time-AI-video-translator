@@ -309,3 +309,28 @@ it("counts the lines that arrive while the user reads further up", async () => {
   await say(translated({ id: "c", sequence: 3 }));
   expect(screen.getByRole("button", { name: "Jump to latest 2 new lines" })).toBeInTheDocument();
 });
+
+it("stays at the newest line when the list gets smaller", async () => {
+  const resize: ResizeObserverCallback[] = [];
+  vi.spyOn(window, "ResizeObserver").mockImplementation(
+    class implements ResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        resize.push(callback);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const scrollTo = vi.fn();
+  Element.prototype.scrollTo = scrollTo;
+  await startApp({ state: { status: exampleStatus("listening"), segments: [translated()] } });
+  render(
+    <TooltipProvider>
+      <LiveTranscript />
+    </TooltipProvider>,
+  );
+  scrollTo.mockClear();
+  act(() => resize.forEach((callback) => callback([], new ResizeObserver(() => {}))));
+  expect(scrollTo).toHaveBeenCalled();
+});
