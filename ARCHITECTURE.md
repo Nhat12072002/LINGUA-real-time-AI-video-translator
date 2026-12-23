@@ -34,6 +34,7 @@ Rules that hold everywhere:
 - A stage that fails marks its line and reports the error. The stages before it keep working.
 - A provider that needs the user (wrong key, no credit, missing model) is not asked again for 30 seconds, so a long film does not produce hundreds of errors.
 - The text of a line that is still being spoken is only shown when recognition runs on this computer and has time to spare. A cloud service would charge for every attempt.
+- A line ends with a pause, and a pause has to last for a while before it counts. LINGUA uses that time: with local models it recognises and translates the line as soon as the pause begins, and keeps the result when nobody says another word.
 
 ## Crates
 

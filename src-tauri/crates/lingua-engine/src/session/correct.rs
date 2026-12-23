@@ -45,7 +45,7 @@ impl Session {
             l.error = None;
         });
         self.recordings.forget(id);
-        translate::spawn(self, sequence);
+        translate::spawn(self, sequence, line.as_ref().and_then(|l| l.translated_text.clone()));
         line
     }
 

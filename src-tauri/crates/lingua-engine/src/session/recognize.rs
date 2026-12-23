@@ -1,6 +1,6 @@
 //! Turns heard audio into lines of text, one after the other.
 
-use super::{Session, needs_user, new_id, translate, wants_translation};
+use super::{Book, Session, needs_user, new_id, translate, wants_translation};
 use crate::board::Work;
 use crate::language;
 use crate::queue::{Heard, HeardKind};
@@ -8,23 +8,26 @@ use crate::text::{self, Piece};
 use lingua_audio::dsp::pitch;
 use lingua_providers::{Recognition, RecognitionRequest};
 use lingua_types::{
-    AppError, ErrorCode, LatencyMode, Settings, TranscriptionStatus, TranslationStatus, VoiceStatus, Word,
-    same_language,
+    AppError, ErrorCode, LatencyMode, Settings, TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceStatus,
+    Word, same_language,
 };
 use std::sync::Arc;
 use std::time::Instant;
+use tokio_util::sync::DropGuard;
 
 /// Previews pause while recognition takes longer than this share of real time.
 /// They would delay the finished lines and slow the video down.
 const MAX_PREVIEW_PACE: f32 = 0.25;
+/// The same for lines that may be complete. Most of them are, so this work is seldom in vain.
+const MAX_SETTLED_PACE: f32 = 0.5;
 /// Previous text that is sent along as a hint, in characters.
 const HINT_CHARS: usize = 200;
 
 pub(super) async fn run(session: Arc<Session>) {
-    let mut desk = Desk { session, partial: None, carried: None, pace: 0.0 };
+    let mut desk = Desk { session, partial: None, carried: None, early: vec![], pace: 0.0 };
     while let Some(heard) = desk.next().await {
         match heard.kind {
-            HeardKind::Preview => desk.preview(heard).await,
+            HeardKind::Preview { settled } => desk.preview(heard, settled).await,
             HeardKind::Final { cut } => desk.line(heard, cut).await,
             HeardKind::Discarded => {
                 desk.drop_partial();
@@ -54,11 +57,30 @@ struct Origin {
     recognition_ms: u32,
 }
 
+/// The line that shows what is being said.
+struct Partial {
+    /// Index of the audio.
+    index: u64,
+    /// Position in the dialogue.
+    sequence: i64,
+    /// Work on the translation of the text so far.
+    guess: Option<DropGuard>,
+}
+
+/// What was recognised when a pause began. It is valid if nobody said another word.
+struct Early {
+    heard: Heard,
+    recognition: Recognition,
+    print: Option<Vec<f32>>,
+    recognition_ms: u32,
+}
+
 struct Desk {
     session: Arc<Session>,
-    /// The line that shows what is being said: index of the audio, position in the dialogue.
-    partial: Option<(u64, i64)>,
+    partial: Option<Partial>,
     carried: Option<Carried>,
+    /// One for each pause in the open line.
+    early: Vec<Early>,
     /// Seconds of work per second of audio, averaged.
     pace: f32,
 }
@@ -83,23 +105,26 @@ impl Desk {
         }
     }
 
-    /// Shows the text of a line that is still being spoken.
-    async fn preview(&mut self, heard: Heard) {
+    /// Recognises a line that is still being spoken. A settled one may be complete.
+    async fn preview(&mut self, heard: Heard, settled: bool) {
         let session = self.session.clone();
         let settings = session.settings();
         let stage = session.recognition();
+        let too_slow = self.pace > if settled { MAX_SETTLED_PACE } else { MAX_PREVIEW_PACE };
         // With a cloud service every preview would be paid like a finished line.
-        if !settings.recognition.live_preview || !stage.service.info.is_local || self.pace > MAX_PREVIEW_PACE {
+        if !stage.service.info.is_local || too_slow || !(settled || settings.recognition.live_preview) {
             return;
         }
-        let request = self.request(&heard, &settings, false, true);
+        let words = settled && stage.service.worker.capabilities().word_timestamps;
+        let request = self.request(&heard, &settings, words, !settled);
         let cancel = session.cancel.child_token();
         let started = Instant::now();
-        let result = {
+        let (result, print) = {
             let _busy = session.board.busy(Work::Transcribing);
+            let print = async { if settled { voice_print(&session, &heard).await } else { None } };
             tokio::select! {
-                result = stage.service.worker.transcribe(request, &cancel) => result,
-                _ = session.heard.overtaken() => {
+                done = async { tokio::join!(stage.service.worker.transcribe(request, &cancel), print) } => done,
+                _ = session.heard.overtaken(&heard) => {
                     cancel.cancel();
                     return;
                 }
@@ -108,6 +133,19 @@ impl Desk {
         self.measure(&heard, started);
         // An error will come up again with the finished line.
         let Ok(recognition) = result else { return };
+        if settings.recognition.live_preview {
+            self.show(&heard, &recognition, settled, &settings);
+        }
+        if settled {
+            self.early.retain(|e| e.heard.index == heard.index);
+            let recognition_ms = started.elapsed().as_millis() as u32;
+            self.early.push(Early { heard, recognition, print, recognition_ms });
+        }
+    }
+
+    /// Shows the text of a line that is still being spoken.
+    fn show(&mut self, heard: &Heard, recognition: &Recognition, settled: bool, settings: &Settings) {
+        let session = self.session.clone();
         let text = text::clean(&recognition.text);
         if text.is_empty() {
             return;
@@ -117,23 +155,42 @@ impl Desk {
             _ => (text, heard.start_ms),
         };
         let language = settings.recognition.source_language.clone().or_else(|| {
-            recognition.language.map(|l| l.code).or_else(|| session.book().language.current().map(Into::into))
+            let guess = recognition.language.as_ref().map(|l| l.code.clone());
+            guess.or_else(|| session.book().language.current().map(Into::into))
         });
-        let fill = |line: &mut lingua_types::TranscriptSegment| {
+        let translate = needs_translation(language.as_deref(), settings);
+        let same_line = self.partial.as_mut().filter(|p| p.index == heard.index);
+        let mut guess = same_line.and_then(|p| p.guess.take());
+        let mut is_new = false;
+        let fill = |line: &mut TranscriptSegment| {
+            is_new = line.original_text != text;
             line.start_ms = start_ms;
             line.end_ms = heard.end_ms;
-            line.original_text = text;
             line.source_language = language;
+            if is_new {
+                line.original_text = text;
+                line.translation_status = TranslationStatus::Pending;
+                // Ends the work on the shorter text before it can take the new one.
+                guess = None;
+            }
         };
-        match self.partial {
-            Some((index, sequence)) if index == heard.index => {
-                session.change(sequence, fill);
+        let partial = match &mut self.partial {
+            Some(partial) if partial.index == heard.index => {
+                session.change(partial.sequence, fill);
+                partial
             }
             _ => {
                 self.drop_partial();
-                self.partial = Some((heard.index, session.add(fill)));
+                let sequence = session.add(fill);
+                self.partial.insert(Partial { index: heard.index, sequence, guess: None })
             }
+        };
+        // The words so far are not the whole line. In the cloud a guess would be paid as well.
+        let is_free = || session.translation().on().is_some_and(|t| t.service.info.is_local);
+        if is_new && settled && translate && is_free() {
+            guess = Some(translate::guess(&session, partial.sequence));
         }
+        partial.guess = guess;
     }
 
     fn measure(&mut self, heard: &Heard, started: Instant) {
@@ -143,32 +200,37 @@ impl Desk {
     }
 
     fn drop_partial(&mut self) {
-        if let Some((_, sequence)) = self.partial.take() {
-            self.session.remove_partial(sequence);
+        if let Some(partial) = self.partial.take() {
+            self.session.remove_partial(partial.sequence);
         }
     }
 
     async fn line(&mut self, heard: Heard, cut: bool) {
         let session = self.session.clone();
         let settings = session.settings();
-        if self.partial.is_some_and(|(index, _)| index != heard.index) {
+        if self.partial.as_ref().is_some_and(|p| p.index != heard.index) {
             self.drop_partial();
         }
         if self.carried.as_ref().is_some_and(|c| c.next != heard.index) {
             self.publish_carried();
         }
 
-        let started = Instant::now();
-        let (result, print) = {
-            let _busy = session.board.busy(Work::Transcribing);
-            tokio::join!(self.recognize(&heard, &settings), voice_print(&session, &heard))
+        let early = std::mem::take(&mut self.early).into_iter().find(|e| e.heard.has_words_of(&heard));
+        let (recognition, print, recognition_ms) = match early {
+            Some(early) => (early.recognition, early.print, early.recognition_ms),
+            None => {
+                let started = Instant::now();
+                let (result, print) = {
+                    let _busy = session.board.busy(Work::Transcribing);
+                    tokio::join!(self.recognize(&heard, &settings), voice_print(&session, &heard))
+                };
+                self.measure(&heard, started);
+                match result {
+                    Ok(recognition) => (recognition, print, started.elapsed().as_millis() as u32),
+                    Err(error) => return self.failed(&heard, error),
+                }
+            }
         };
-        self.measure(&heard, started);
-        let recognition = match result {
-            Ok(recognition) => recognition,
-            Err(error) => return self.failed(&heard, error),
-        };
-        let recognition_ms = started.elapsed().as_millis() as u32;
         session.stats().recognition.record(recognition_ms);
 
         let duration_ms = heard.end_ms - heard.start_ms;
@@ -269,10 +331,14 @@ impl Desk {
         let session = self.session.clone();
         let settings = session.settings();
         let target = settings.translation.target_language.clone();
-        let foreign = origin.language.as_deref().is_none_or(|l| !same_language(l, &target));
-        let translate = foreign && wants_translation(&settings);
+        let translate = needs_translation(origin.language.as_deref(), &settings);
         let voice = session.voice().on().cloned().filter(|_| translate);
-        let fill = |line: &mut lingua_types::TranscriptSegment| {
+        let (partial, mut guess) = self.partial.take().map_or((None, None), |p| (Some(p.sequence), p.guess));
+
+        let mut guessed = false;
+        let fill = |line: &mut TranscriptSegment| {
+            let has_guess = matches!(line.translation_status, TranslationStatus::Translating | TranslationStatus::Done);
+            guessed = translate && has_guess && line.original_text == piece.text && line.target_language == target;
             line.start_ms = piece.start_ms;
             line.end_ms = piece.end_ms;
             line.original_text = piece.text.clone();
@@ -280,28 +346,59 @@ impl Desk {
             line.target_language = target;
             line.speaker_id = origin.speaker_id.clone();
             line.transcription_status = TranscriptionStatus::Final;
-            line.translation_status = if translate { TranslationStatus::Pending } else { TranslationStatus::Skipped };
+            if !translate {
+                line.translated_text = None;
+                line.translation_status = TranslationStatus::Skipped;
+            } else if !guessed {
+                line.translation_status = TranslationStatus::Pending;
+            }
+            if !guessed {
+                // Ends the work on the shorter text before somebody else can take the line.
+                guess = None;
+            }
             line.voice_status = if voice.is_some() { VoiceStatus::Pending } else { VoiceStatus::Off };
             line.words = words;
             line.latency.recognition_ms = Some(origin.recognition_ms);
         };
-        let sequence = match self.partial.take() {
-            Some((_, sequence)) => session.change(sequence, fill).map(|l| l.sequence),
-            None => Some(session.add(fill)),
-        };
-        let Some(sequence) = sequence else { return };
-        {
-            let mut book = session.book();
-            let name = book.speaker_name(origin.speaker_id.as_deref());
-            book.conversation.add(sequence, piece.end_ms, name, &piece.text);
-        }
-        if translate {
-            // The place in the spoken dialogue is taken now, because translations
-            // can arrive in another order.
-            if let Some(voice) = voice {
+        // The place in the spoken dialogue is taken now, because translations can arrive in
+        // another order.
+        let expect = |sequence| {
+            if let Some(voice) = &voice {
                 voice.expect(sequence, piece.end_ms);
             }
-            translate::spawn(&session, sequence);
+        };
+        let remember = |book: &mut Book, sequence| {
+            let name = book.speaker_name(origin.speaker_id.as_deref());
+            book.conversation.add(sequence, piece.end_ms, name, &piece.text);
+        };
+
+        let Some(sequence) = partial else {
+            let sequence = session.add(fill);
+            expect(sequence);
+            remember(&mut session.book(), sequence);
+            if translate {
+                translate::spawn(&session, sequence, None);
+            }
+            return;
+        };
+        // A guess can be finished at any moment, and then everything has to be in its place.
+        expect(sequence);
+        let line = {
+            let mut book = session.book();
+            let line = session.change_in(&mut book, sequence, fill);
+            remember(&mut book, sequence);
+            line
+        };
+        if let Some(guess) = guess {
+            guess.disarm();
+        }
+        if !guessed {
+            if translate {
+                translate::spawn(&session, sequence, None);
+            }
+        } else if let Some(line) = line.filter(|l| l.translation_status == TranslationStatus::Done) {
+            session.stats().subtitle_delay.record(line.latency.subtitle_delay_ms.unwrap_or_default());
+            translate::complete(&session, &line);
         }
     }
 
@@ -322,17 +419,18 @@ impl Desk {
             // Without recognition there is nothing left to do.
             return self.session.fail(error);
         }
-        let fill = |line: &mut lingua_types::TranscriptSegment| {
+        let fill = |line: &mut TranscriptSegment| {
             line.start_ms = heard.start_ms;
             line.end_ms = heard.end_ms;
             line.original_text = String::new();
+            line.translated_text = None;
             line.transcription_status = TranscriptionStatus::Failed;
             line.translation_status = TranslationStatus::Skipped;
             line.error = Some(error.message.clone());
         };
         match self.partial.take() {
-            Some((_, sequence)) => {
-                self.session.change(sequence, fill);
+            Some(partial) => {
+                self.session.change(partial.sequence, fill);
             }
             None => {
                 self.session.add(fill);
@@ -340,6 +438,11 @@ impl Desk {
         }
         self.session.board.problem("A line could not be recognised", &error);
     }
+}
+
+fn needs_translation(language: Option<&str>, settings: &Settings) -> bool {
+    let is_foreign = language.is_none_or(|l| !same_language(l, &settings.translation.target_language));
+    is_foreign && wants_translation(settings)
 }
 
 async fn voice_print(session: &Session, heard: &Heard) -> Option<Vec<f32>> {

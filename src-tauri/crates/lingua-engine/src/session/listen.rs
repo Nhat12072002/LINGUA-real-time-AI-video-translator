@@ -157,17 +157,19 @@ impl Ears {
     fn hand_over(&mut self, session: &Session) {
         for event in self.events.drain(..) {
             let heard = match event {
-                SegmentEvent::Preview { index, start_ms, samples } => Heard {
+                SegmentEvent::Preview { index, start_ms, speech_end_ms, samples, settled } => Heard {
                     index,
                     start_ms,
+                    speech_end_ms,
                     end_ms: start_ms + (samples.len() as i64 * 1000 / SPEECH_RATE as i64),
                     samples: samples.into(),
                     level: self.loudest,
-                    kind: HeardKind::Preview,
+                    kind: HeardKind::Preview { settled },
                 },
-                SegmentEvent::Finished { index, start_ms, end_ms, samples, end } => Heard {
+                SegmentEvent::Finished { index, start_ms, speech_end_ms, end_ms, samples, end } => Heard {
                     index,
                     start_ms,
+                    speech_end_ms,
                     end_ms,
                     samples: samples.into(),
                     level: std::mem::take(&mut self.loudest),
@@ -179,6 +181,7 @@ impl Ears {
                     Heard {
                         index,
                         start_ms: now,
+                        speech_end_ms: now,
                         end_ms: now,
                         samples: Arc::from([]),
                         level: 0.0,

@@ -11,6 +11,7 @@ use lingua_types::{
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio_util::sync::{CancellationToken, DropGuard};
 
 /// Requests that run at the same time. A local model works on one line at a
 /// time, and then knows the translation of the line before.
@@ -35,18 +36,60 @@ impl Translation {
     }
 }
 
-/// Queues a line. Its text and the settings are read when its turn comes.
-pub(super) fn spawn(session: &Arc<Session>, sequence: i64) {
+/// Queues a line. Its text and the settings are read when its turn comes. `before` is the
+/// translation that comes back when the work fails.
+pub(super) fn spawn(session: &Arc<Session>, sequence: i64, before: Option<String>) {
     let session = session.clone();
     session.tasks.clone().spawn(async move {
         let outcome = tokio::select! {
             _ = session.cancel.cancelled() => return,
-            outcome = translate(&session, sequence) => outcome,
+            outcome = translate(&session, sequence, before.clone(), &session.cancel) => outcome,
         };
         if let Err(error) = outcome {
-            failed(&session, sequence, &error);
+            failed(&session, sequence, before, &error);
         }
     });
+}
+
+/// Translates a line that may still get more words, so that nobody has to wait when it does not.
+/// The work ends when the guard is dropped.
+pub(super) fn guess(session: &Arc<Session>, sequence: i64) -> DropGuard {
+    let session = session.clone();
+    let cancel = session.cancel.child_token();
+    let guard = cancel.clone().drop_guard();
+    session.tasks.clone().spawn(async move {
+        let outcome = tokio::select! {
+            _ = cancel.cancelled() => return,
+            outcome = translate(&session, sequence, None, &cancel) => outcome,
+        };
+        if outcome.is_ok() || cancel.is_cancelled() {
+            return;
+        }
+        let line = session.change(sequence, |l| {
+            if l.translation_status == TranslationStatus::Translating {
+                l.translation_status = TranslationStatus::Pending;
+            }
+        });
+        // The finished line tries again, and then the user hears about it.
+        let waits = |l: &TranscriptSegment| {
+            l.transcription_status == TranscriptionStatus::Final && l.translation_status == TranslationStatus::Pending
+        };
+        if line.is_some_and(|l| waits(&l)) {
+            spawn(&session, sequence, None);
+        }
+    });
+    guard
+}
+
+/// Uses the translation of a finished line.
+pub(super) fn complete(session: &Session, line: &TranscriptSegment) {
+    let Some(translated) = line.translated_text.as_deref() else { return };
+    if session.settings().translation.target_language == line.target_language {
+        session.book().conversation.set_translation(line.sequence, translated);
+    }
+    if let Some(voice) = session.voice().on() {
+        voice.speak(line.sequence);
+    }
 }
 
 /// Waits for a free place at the translator that is in use by then. `None` when
@@ -67,7 +110,12 @@ async fn turn(session: &Session) -> AppResult<Option<(Arc<Translation>, OwnedSem
     }
 }
 
-async fn translate(session: &Arc<Session>, sequence: i64) -> AppResult<()> {
+async fn translate(
+    session: &Arc<Session>,
+    sequence: i64,
+    before: Option<String>,
+    cancel: &CancellationToken,
+) -> AppResult<()> {
     let Some((stage, _permit)) = turn(session).await? else {
         skip(session, sequence);
         return Ok(());
@@ -78,13 +126,13 @@ async fn translate(session: &Arc<Session>, sequence: i64) -> AppResult<()> {
             .with_hint("Choose a faster translation provider."));
     }
 
-    let Some(request) = request(session, sequence) else { return Ok(()) };
-    let before = session.change(sequence, |l| l.translation_status = TranslationStatus::Translating);
+    let Some(request) = take(session, sequence, cancel) else { return Ok(()) };
+    let is_new = before.is_none();
     let draft = Arc::new(Draft {
         session: session.clone(),
         sequence,
         original: request.text.clone(),
-        before: before.and_then(|l| l.translated_text),
+        before,
         shown: Mutex::new(Some(Instant::now())),
     });
     let _end_of_draft = EndOfDraft(draft.clone());
@@ -95,7 +143,7 @@ async fn translate(session: &Arc<Session>, sequence: i64) -> AppResult<()> {
         session
             .patiently(&stage.breaker, stage.service.info.is_local, line_end_ms, || {
                 let (worker, request) = (stage.service.worker.clone(), request.clone());
-                let (cancel, draft) = (session.cancel.clone(), draft.clone());
+                let (cancel, draft) = (cancel.clone(), draft.clone());
                 async move { worker.translate_live(&request, &cancel, Arc::new(move |text| draft.show(text))).await }
             })
             .await?
@@ -105,14 +153,10 @@ async fn translate(session: &Arc<Session>, sequence: i64) -> AppResult<()> {
     }
     let translation_ms = started.elapsed().as_millis() as u32;
     let delay_ms = (session.clock.now_ms() - line_end_ms).max(0) as u32;
-    {
-        let mut stats = session.stats();
-        stats.translation.record(translation_ms);
-        stats.subtitle_delay.record(delay_ms);
-    }
+    session.stats().translation.record(translation_ms);
     let mut current = false;
-    session.change(sequence, |l| {
-        // The user was faster: the line was corrected or translated by hand.
+    let line = session.change(sequence, |l| {
+        // The line got more words, or the user was faster and has corrected it.
         current = l.original_text == request.text && l.translation_status == TranslationStatus::Translating;
         if current {
             l.translated_text = Some(translated.trim().to_owned());
@@ -123,13 +167,12 @@ async fn translate(session: &Arc<Session>, sequence: i64) -> AppResult<()> {
             l.latency.subtitle_delay_ms = Some(delay_ms);
         }
     });
-    if current {
-        if session.settings().translation.target_language == request.target_language {
-            session.book().conversation.set_translation(sequence, translated.trim());
+    // A line that is still being spoken is completed when it ends.
+    if let Some(line) = line.filter(|l| current && l.transcription_status == TranscriptionStatus::Final) {
+        if is_new {
+            session.stats().subtitle_delay.record(delay_ms);
         }
-        if let Some(voice) = session.voice().on() {
-            voice.speak(sequence);
-        }
+        complete(session, &line);
     }
     Ok(())
 }
@@ -155,13 +198,16 @@ impl Draft {
         self.write(Some(text.to_owned()));
     }
 
-    /// Does nothing when somebody else has finished the line.
+    /// Does nothing when somebody else has finished the line. A longer text that is visible
+    /// already stays until this one has caught up with it.
     fn write(&self, text: Option<String>) {
         let mut book = self.session.book();
         let Some(line) = book.lines.get_mut(&self.sequence) else { return };
-        if line.translation_status != TranslationStatus::Translating
-            || line.original_text != self.original
-            || line.translated_text == text
+        let is_behind = match (&line.translated_text, &text) {
+            (Some(visible), Some(text)) => text.len() <= visible.len(),
+            (visible, text) => visible == text,
+        };
+        if is_behind || line.translation_status != TranslationStatus::Translating || line.original_text != self.original
         {
             return;
         }
@@ -183,13 +229,16 @@ impl Drop for EndOfDraft {
     }
 }
 
-fn request(session: &Session, sequence: i64) -> Option<TranslationRequest> {
+/// Takes a line that waits. The look and the mark happen under one lock, because the line can be
+/// finished at any moment, and then somebody else works on it.
+fn take(session: &Session, sequence: i64, cancel: &CancellationToken) -> Option<TranslationRequest> {
     let settings = session.settings();
-    let book = session.book();
-    let line = book.line(sequence)?;
-    if line.translation_status != TranslationStatus::Pending {
+    let mut book = session.book();
+    let waits = book.line(sequence)?.translation_status == TranslationStatus::Pending;
+    if !waits || cancel.is_cancelled() {
         return None;
     }
+    let line = session.change_in(&mut book, sequence, |l| l.translation_status = TranslationStatus::Translating)?;
     let target = settings.translation.target_language.clone();
     let source = line.source_language.as_deref();
     let glossary = if settings.translation.use_glossary {
@@ -225,12 +274,13 @@ fn skip(session: &Session, sequence: i64) {
 }
 
 /// The original stays visible, the translation does not come.
-fn failed(session: &Session, sequence: i64, error: &AppError) {
+fn failed(session: &Session, sequence: i64, before: Option<String>, error: &AppError) {
     if error.is_cancelled() {
         return;
     }
     session.change(sequence, |l| {
         l.translation_status = TranslationStatus::Failed;
+        l.translated_text = before;
         l.error = Some(error.message.clone());
     });
     if let Some(voice) = session.voice().on() {
