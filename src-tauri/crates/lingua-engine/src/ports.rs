@@ -30,6 +30,9 @@ impl<T: ?Sized> Clone for Service<T> {
 pub trait Services: Send + Sync {
     fn recognizer(&self, settings: &Settings) -> AppResult<Service<dyn SpeechRecognizer>>;
     fn translator(&self, settings: &Settings) -> AppResult<Service<dyn Translator>>;
+    /// A translator that is quick enough to translate a line again with every word. `None` when
+    /// there is none for the languages of the settings.
+    fn quick_translator(&self, settings: &Settings) -> Option<Service<dyn Translator>>;
     /// The voices for the target language of the settings.
     fn synthesizer(&self, settings: &Settings) -> AppResult<Service<dyn SpeechSynthesizer>>;
     fn voice_detector(&self, settings: &Settings) -> AppResult<Box<dyn VoiceDetector>>;

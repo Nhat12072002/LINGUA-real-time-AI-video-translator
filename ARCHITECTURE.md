@@ -18,7 +18,8 @@ This document describes how LINGUA is built and why. [DEVELOPMENT_PROGRESS.md](D
         ▼
  recognition ── one line at a time ── text clean-up, language, speaker
         ▼
- translation ── with dialogue context and glossary, a few lines at a time
+ translation ── drafts of the open line with every new word (quick translator),
+        │       then the finished line with dialogue context and glossary
         ▼                                        ▼
  subtitles (events to both windows)      speech synthesis, a few lines ahead
                                                  ▼
@@ -38,6 +39,7 @@ Rules that hold everywhere:
 - The text of a line that is still being spoken is only shown when recognition runs on this computer and has time to spare. A cloud service would charge for every attempt.
 - A line ends with a pause, and a pause has to last for a while before it counts. LINGUA uses that time: with local models it recognises and translates the line as soon as the pause begins, and keeps the result when nobody says another word.
 - A recogniser that takes the sound as it comes (`SpeechRecognizer::listen`) writes along on a thread of its own. Its text shows where a sentence ends, so the line is finished although the speaker goes on. A long sentence ends at a comma, and without one at the longest pause between two words. How long LINGUA waits for a better place depends on the latency mode. The text can also be a draft that is replaced by the more careful recogniser of whole lines.
+- A quick translator (`Services::quick_translator`) needs only a few milliseconds for a line, so it translates the open line again with every new word. Its text has the status `draft`: it follows the words, and the chosen translator replaces it when the line is complete. When the chosen translator fails, the draft stays and is spoken. When both are the same, the draft of the complete line is its translation, and nobody waits at all.
 
 ## Crates
 

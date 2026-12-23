@@ -129,9 +129,12 @@ export function linesAt(
 
 const hasText = (text: string | null): text is string => text !== null && text.trim() !== "";
 
-/** The translation stage has nothing more to say about this line. */
-function isTranslationSettled({ translatedText, translationStatus }: TranscriptSegment): boolean {
-  if (translationStatus === "translating") return false;
+/**
+ * The whole translation is there, or there will be none. The draft of a finished line is one as well: a better
+ * translation may replace it, but nobody has to wait for that.
+ */
+function isTranslationSettled({ transcriptionStatus, translatedText, translationStatus }: TranscriptSegment): boolean {
+  if (transcriptionStatus === "partial" || translationStatus === "translating") return false;
   return hasText(translatedText) || translationStatus === "failed" || translationStatus === "skipped";
 }
 
@@ -154,7 +157,7 @@ function toLine(
   }
   if (translation) {
     // A line that is translated once more was complete before, and stays so for a viewer.
-    const writing = translationStatus === "translating" && translatedAt === null;
+    const writing = translatedAt === null;
     return { ...base, original: features.originalSubtitles ? original : null, translation, missing: null, writing };
   }
   if (!original) return null;

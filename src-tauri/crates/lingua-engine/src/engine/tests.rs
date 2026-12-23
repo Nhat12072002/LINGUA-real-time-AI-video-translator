@@ -1,7 +1,7 @@
 //! The whole pipeline with fake devices and fake providers.
 
 use super::*;
-use crate::testing::{Fakes, Take, Take::*, eventually, problem};
+use crate::testing::{Dialogue, Fakes, Take, Take::*, eventually, problem};
 use lingua_types::{
     CaptureSource, ErrorCode, OriginalAudio, OutputFeatures, TranscriptionStatus, TranslationStatus, VoiceStatus,
 };
@@ -243,6 +243,89 @@ async fn a_recogniser_that_writes_along_finishes_its_own_lines() {
     assert_eq!(fakes.recorder.activity().transcribing, 0);
 }
 
+/// Somebody speaks this dialogue while a quick translator writes drafts.
+fn sketched(takes: &[Take], dialogue: Dialogue, quick: &str) -> (Engine, Fakes) {
+    let mut s = settings(true);
+    s.recognition.live_preview = true;
+    let (engine, fakes) = engine(takes, s);
+    *fakes.script.dialogue.lock().unwrap() = Some(dialogue);
+    *fakes.script.quick.lock().unwrap() = Some(quick.into());
+    (engine, fakes)
+}
+
+fn shows(engine: &Engine, text: &str) -> bool {
+    engine.segments().first().is_some_and(|l| l.translated_text.as_deref() == Some(text))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn words_are_translated_while_they_are_spoken() {
+    let dialogue = vec![vec![(200, " Where"), (900, " are"), (2_000, " you?")]];
+    let (engine, fakes) = sketched(&[Speech(1_600), Gate, Speech(1_600), Silence(800)], dialogue, "Quick");
+    fakes.script.hold_translation.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    eventually("a draft of the first words", || shows(&engine, "quick: Where are")).await;
+    let line = engine.segments().remove(0);
+    let status = (line.transcription_status, line.translation_status);
+    assert_eq!(status, (TranscriptionStatus::Partial, TranslationStatus::Draft));
+    fakes.sound.go_on();
+    eventually("a draft of the whole line", || shows(&engine, "quick: Where are you.")).await;
+    eventually("the chosen translator begins", || fakes.script.translated.lock().unwrap().len() == 1).await;
+    assert!(shows(&engine, "quick: Where are you."));
+    assert!(fakes.script.spoken.lock().unwrap().is_empty(), "the voice waits for the better translation");
+    fakes.script.hold_translation.store(false, Ordering::Relaxed);
+    eventually("the better translation", || shows(&engine, "Tongue:vi: Where are you?")).await;
+    eventually("the line is spoken", || fakes.sound.played.lock().unwrap().len() == 1).await;
+    let line = engine.segments().remove(0);
+    assert_eq!(line.translation_status, TranslationStatus::Done);
+    assert!(line.latency.subtitle_delay_ms.is_some());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quick_translator_can_be_the_chosen_one() {
+    let dialogue = vec![vec![(200, " Where have"), (900, " you been?"), (2_400, " I"), (2_800, " waited.")]];
+    let (engine, fakes) = sketched(&[Speech(1_600), Gate, Speech(2_400), Silence(800)], dialogue, "Tongue");
+    engine.start().await.unwrap();
+    eventually("the open line is translated", || done(&engine, 1)).await;
+    let line = engine.segments().remove(0);
+    assert_eq!(line.transcription_status, TranscriptionStatus::Partial);
+    assert!(fakes.script.spoken.lock().unwrap().is_empty(), "the line may still get more words");
+    fakes.sound.go_on();
+    eventually("both lines are spoken", || fakes.sound.played.lock().unwrap().len() == 2).await;
+    let lines = engine.segments();
+    assert_eq!((lines.len(), lines[0].translated_text.as_deref()), (2, Some("quick: Where have you been.")));
+    assert!(lines.iter().all(|l| l.latency.subtitle_delay_ms.is_some()));
+    let requests = fakes.script.translated.lock().unwrap();
+    assert!(requests.iter().all(|r| r.text != "Where have you been?"), "the line was translated twice");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_draft_stays_when_the_chosen_translator_fails() {
+    let (engine, fakes) = sketched(&LINE, vec![vec![(200, " Where are you?")]], "Quick");
+    fakes.script.translations.lock().unwrap().push_back(problem(ErrorCode::ProviderFailed));
+    fakes.script.hold_translation.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    eventually("the chosen translator begins", || fakes.script.translated.lock().unwrap().len() == 1).await;
+    eventually("a draft", || shows(&engine, "quick: Where are you.")).await;
+    fakes.script.hold_translation.store(false, Ordering::Relaxed);
+    eventually("the draft is spoken", || fakes.sound.played.lock().unwrap().len() == 1).await;
+    assert_eq!(engine.segments()[0].translation_status, TranslationStatus::Done);
+    assert!(shows(&engine, "quick: Where are you."));
+    assert_eq!(fakes.recorder.notices().len(), 1, "the user hears about the problem");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_quick_translator_is_asked_once_for_a_language_it_does_not_know() {
+    let dialogue = vec![vec![(200, " Where"), (900, " are"), (2_000, " you?")]];
+    let (engine, fakes) = sketched(&[Speech(1_600), Gate, Speech(1_600), Silence(800)], dialogue, "Quick");
+    fakes.script.cannot_sketch.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    let attempts = || fakes.script.sketched.lock().unwrap().len();
+    eventually("the attempt", || attempts() == 1).await;
+    fakes.sound.go_on();
+    eventually("a translated line", || shows(&engine, "Tongue:vi: Where are you?")).await;
+    assert_eq!((attempts(), fakes.recorder.notices().len()), (1, 0));
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn live_text_can_be_hidden() {
     for live_preview in [true, false] {
@@ -250,6 +333,7 @@ async fn live_text_can_be_hidden() {
         s.recognition.live_preview = live_preview;
         let (engine, fakes) = engine(&[Speech(1_600), Gate, Speech(1_600), Silence(800)], s);
         *fakes.script.dialogue.lock().unwrap() = Some(vec![vec![(200, " Where"), (900, " are"), (2_000, " you?")]]);
+        *fakes.script.quick.lock().unwrap() = Some("Quick".into());
         engine.start().await.unwrap();
         if live_preview {
             let text = || engine.segments().first().map(|l| l.original_text.clone());
@@ -260,6 +344,7 @@ async fn live_text_can_be_hidden() {
         assert_eq!(engine.segments()[0].original_text, "Where are you?");
         let shown = fakes.recorder.segments();
         assert_eq!(shown.iter().any(|l| l.transcription_status == TranscriptionStatus::Partial), live_preview);
+        assert_eq!(fakes.script.sketched.lock().unwrap().is_empty(), !live_preview);
     }
 }
 

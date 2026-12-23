@@ -10,12 +10,16 @@ export const isCorrected = (line: TranscriptSegment) =>
 export const isTargetLanguage = (line: TranscriptSegment) =>
   line.sourceLanguage !== null && line.sourceLanguage.toLowerCase() === line.targetLanguage.toLowerCase();
 
+/** A translation is still to come, or a better one than the draft that is there. */
 export const isBeingTranslated = (line: TranscriptSegment) =>
-  line.translationStatus === "pending" || line.translationStatus === "translating";
+  line.translationStatus === "pending" || line.translationStatus === "draft" || line.translationStatus === "translating";
 
-/** The translation is still growing, and its first words are there already. */
+/** The translation still changes, and its first words are there already. */
 export const isBeingWritten = (line: TranscriptSegment) =>
-  line.translationStatus === "translating" && Boolean(line.translatedText?.trim());
+  isBeingTranslated(line) && line.translationStatus !== "pending" && Boolean(line.translatedText?.trim());
+
+/** Shows that more words will come. A complete sentence needs no such sign. */
+export const goesOn = (text: string) => !/[.!?…。！？｡।؟۔]["'”’»)\]」』]*\s*$/u.test(text);
 
 export const canRetranslate = (line: TranscriptSegment) =>
   !isSpeaking(line) && line.originalText.trim() !== "" && !isBeingTranslated(line) && !isTargetLanguage(line);
