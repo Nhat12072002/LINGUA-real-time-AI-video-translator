@@ -7,8 +7,8 @@ use lingua_audio::dsp::rms;
 use lingua_audio::playback::{PlayerEvent, VoiceLine};
 use lingua_audio::volume::VolumeTarget;
 use lingua_providers::{
-    Recognition, RecognitionRequest, ShowDraft, SpeakerIdentifier, SpeechRecognizer, SpeechRequest, SpeechStream,
-    SpeechSynthesizer, TranslationRequest, Translator, VoiceDetector,
+    Live, LiveRecognizer, Recognition, RecognitionRequest, ShowDraft, SpeakerIdentifier, SpeechRecognizer,
+    SpeechRequest, SpeechStream, SpeechSynthesizer, Token, TranslationRequest, Translator, VoiceDetector,
 };
 use lingua_types::{
     ActiveService, AppError, AppEvent, AppResult, AudioLevels, Capabilities, CaptureInfo, CaptureSource, EngineMetrics,
@@ -281,6 +281,10 @@ pub struct Script {
     pub recognised: AtomicUsize,
     pub previews: AtomicUsize,
     pub hints: Mutex<Vec<RecognitionRequest>>,
+    /// With this the recogniser writes along.
+    pub dialogue: Mutex<Option<Dialogue>>,
+    /// `transcribe` writes the finished lines, although somebody writes along.
+    pub is_draft: AtomicBool,
     /// Answers for translations. When it is empty, translation works.
     pub translations: Mutex<VecDeque<AppError>>,
     pub translated: Mutex<Vec<TranslationRequest>>,
@@ -300,6 +304,54 @@ pub struct Script {
     pub prints: AtomicUsize,
     pub refuse_translator: Mutex<Option<AppError>>,
     pub released: AtomicUsize,
+}
+
+/// Words with the moment they are said, one list for the time between two pauses.
+pub type Dialogue = Vec<Vec<(i64, &'static str)>>;
+
+/// Writes a [`Dialogue`] along.
+pub struct FakeWriter {
+    dialogue: VecDeque<Vec<(i64, &'static str)>>,
+    words: Vec<(i64, &'static str)>,
+    samples: usize,
+    written: Vec<Token>,
+    /// Refuses the sound after so many calls.
+    pub fails_after: usize,
+}
+
+impl FakeWriter {
+    /// A word is written so long after it was said.
+    const DELAY_MS: i64 = 300;
+
+    pub fn new(dialogue: Dialogue) -> Self {
+        let dialogue = dialogue.into();
+        Self { dialogue, words: vec![], samples: 0, written: vec![], fails_after: usize::MAX }
+    }
+
+    fn write(&mut self, until_ms: i64) {
+        let said = self.words.iter().filter(|(at_ms, _)| *at_ms <= until_ms);
+        self.written = said.map(|(at_ms, text)| Token { text: (*text).into(), at_ms: *at_ms }).collect();
+    }
+}
+
+impl LiveRecognizer for FakeWriter {
+    fn begin(&mut self, _: Option<&str>) {
+        self.words = self.dialogue.pop_front().unwrap_or_default();
+        (self.samples, self.written) = (0, vec![]);
+    }
+    fn hear(&mut self, samples: &[f32]) -> AppResult<()> {
+        self.fails_after = self.fails_after.checked_sub(1).ok_or_else(|| AppError::internal("No more."))?;
+        self.samples += samples.len();
+        self.write((self.samples / 16) as i64 - Self::DELAY_MS);
+        Ok(())
+    }
+    fn finish(&mut self) -> AppResult<()> {
+        self.write((self.samples / 16) as i64);
+        Ok(())
+    }
+    fn written(&self) -> &[Token] {
+        &self.written
+    }
 }
 
 pub struct Fakes {
@@ -386,6 +438,11 @@ impl SpeechRecognizer for Worker {
         lock(&self.0.hints).push(request);
         let number = self.0.recognised.fetch_add(1, Ordering::Relaxed) + 1;
         lock(&self.0.texts).pop_front().unwrap_or_else(|| Ok(format!("This is line {number}."))).map(text)
+    }
+    async fn listen(&self) -> AppResult<Option<Live>> {
+        let is_draft = self.0.is_draft.load(Ordering::Relaxed);
+        let dialogue = lock(&self.0.dialogue).take();
+        Ok(dialogue.map(|d| Live { writer: Box::new(FakeWriter::new(d)), is_draft }))
     }
     async fn release(&self) {
         self.0.released.fetch_add(1, Ordering::Relaxed);

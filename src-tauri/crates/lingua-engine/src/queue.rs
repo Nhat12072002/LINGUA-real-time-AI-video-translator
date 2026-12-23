@@ -3,6 +3,7 @@
 //! Live translation cannot fall behind without limit. When the computer or the
 //! provider is too slow, previews go first and then the oldest lines.
 
+use lingua_providers::Recognition;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::Notify;
@@ -18,6 +19,16 @@ pub struct Heard {
     /// Loudness of the original sound, before it was brought to an even level.
     pub level: f32,
     pub kind: HeardKind,
+    /// The text, when a recogniser wrote along.
+    pub written: Option<Written>,
+}
+
+/// Text that was written while somebody spoke.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Written {
+    pub recognition: Recognition,
+    /// Time that was needed after the last word.
+    pub took_ms: u32,
 }
 
 impl Heard {
@@ -137,7 +148,8 @@ mod tests {
     use super::*;
 
     fn item(index: u64, kind: HeardKind) -> Heard {
-        Heard { index, start_ms: 0, speech_end_ms: 900, end_ms: 1000, samples: Arc::from([]), level: 0.1, kind }
+        let samples = Arc::from([]);
+        Heard { index, start_ms: 0, speech_end_ms: 900, end_ms: 1000, samples, level: 0.1, kind, written: None }
     }
     const FINAL: HeardKind = HeardKind::Final { cut: false };
     const PREVIEW: HeardKind = HeardKind::Preview { settled: false };

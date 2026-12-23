@@ -2,6 +2,7 @@
 //!
 //! ```text
 //! listen (thread) ─ HeardQueue ─ recognize ─ translate ─ voice
+//!             └ write (thread) ┘
 //! ```
 //!
 //! The stages share a [`Session`]. Every change of a line goes through
@@ -14,6 +15,7 @@ mod recognize;
 mod reconfigure;
 mod translate;
 mod voice;
+mod write;
 
 use crate::board::Board;
 use crate::clock::Clock;
@@ -25,7 +27,7 @@ use crate::queue::{Heard, HeardQueue};
 use crate::recordings::Recordings;
 use crate::speakers::SpeakerTracker;
 use lingua_audio::capture::{CaptureControl, CaptureEvent, CaptureStream};
-use lingua_providers::{SpeakerIdentifier, SpeechRecognizer};
+use lingua_providers::{Live, SpeakerIdentifier, SpeechRecognizer};
 use lingua_types::{
     AppError, AppEvent, AppResult, CaptureInfo, CaptureSource, EngineState, ErrorCode, GlossaryEntry, SegmentLatency,
     Settings, SpeakerProfile, TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceStatus,
@@ -321,12 +323,18 @@ impl Session {
             stages.translation = translation.map_or(Slot::Off, Slot::On);
             stages.voice = voice.map_or(Slot::Off, Slot::On);
         }
+        let live = recognizer.worker.listen().await?;
         guard.disarm();
-        session.run(stream, detector);
+        session.run(stream, detector, live);
         Ok(session)
     }
 
-    fn run(self: &Arc<Self>, stream: CaptureStream, detector: Box<dyn lingua_providers::VoiceDetector>) {
+    fn run(
+        self: &Arc<Self>,
+        stream: CaptureStream,
+        detector: Box<dyn lingua_providers::VoiceDetector>,
+        live: Option<Live>,
+    ) {
         // Sound from before the models were ready is not part of the session.
         while let Ok(CaptureEvent::Audio(_)) = stream.events.try_recv() {}
         let info = stream.info.clone();
@@ -346,7 +354,7 @@ impl Session {
             s.features = record.features;
         });
         self.capture_changed(info, stream.control.clone());
-        listen::spawn(self.clone(), stream, detector);
+        listen::spawn(self.clone(), stream, detector, live);
         self.tasks.spawn(recognize::run(self.clone()));
         self.tasks.spawn(monitor::run(self.clone()));
         self.tasks.spawn(reconfigure::run(self.clone()));
@@ -543,12 +551,18 @@ impl Session {
         }
     }
 
-    /// A line was given up, because the computer or the provider was too slow.
-    fn overloaded(&self, lost: &[Heard]) {
-        if lost.is_empty() {
+    /// Passes something that was heard on to the recognition.
+    fn hand_over(&self, heard: Heard) {
+        let lost = self.heard.push(heard);
+        self.overloaded(lost.len());
+    }
+
+    /// Lines were given up, because the computer or the provider was too slow.
+    fn overloaded(&self, lost: usize) {
+        if lost == 0 {
             return;
         }
-        self.stats().dropped_lines += lost.len() as u32;
+        self.stats().dropped_lines += lost as u32;
         let error = AppError::new(ErrorCode::Timeout, "Some lines were skipped.")
             .with_hint("Choose a faster speech model, or close other programs that keep the computer busy.");
         self.board.problem("LINGUA cannot keep up", &error);

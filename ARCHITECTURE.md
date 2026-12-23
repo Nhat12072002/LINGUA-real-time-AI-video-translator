@@ -12,6 +12,8 @@ This document describes how LINGUA is built and why. [DEVELOPMENT_PROGRESS.md](D
         ▼
  analysis thread ── level control, meter, voice detector, segmenter
         ▼
+ writing thread ── only with a recogniser that writes along: words and ends of lines
+        ▼
  HeardQueue ── previews and finished lines, bounded, previews are given up first
         ▼
  recognition ── one line at a time ── text clean-up, language, speaker
@@ -35,6 +37,7 @@ Rules that hold everywhere:
 - A provider that needs the user (wrong key, no credit, missing model) is not asked again for 30 seconds, so a long film does not produce hundreds of errors.
 - The text of a line that is still being spoken is only shown when recognition runs on this computer and has time to spare. A cloud service would charge for every attempt.
 - A line ends with a pause, and a pause has to last for a while before it counts. LINGUA uses that time: with local models it recognises and translates the line as soon as the pause begins, and keeps the result when nobody says another word.
+- A recogniser that takes the sound as it comes (`SpeechRecognizer::listen`) writes along on a thread of its own. Its text shows where a sentence ends, so the line is finished although the speaker goes on. A long sentence ends at a comma, and without one at the longest pause between two words. How long LINGUA waits for a better place depends on the latency mode. The text can also be a draft that is replaced by the more careful recogniser of whole lines.
 
 ## Crates
 
@@ -68,6 +71,7 @@ A new provider is one file in `lingua-providers` that implements `Provider`, plu
 `lingua-providers/src/contract.rs` defines what the engine expects:
 
 - `SpeechRecognizer`, `Translator`, `SpeechSynthesizer`: the three jobs.
+- `LiveRecognizer`: a recogniser that writes along, for the ones that can.
 - `VoiceDetector`, `SpeakerIdentifier`: analysis that always runs on this computer.
 - `Provider`: creates the services for a `ConnectionConfig`, describes itself, and tests a connection.
 

@@ -1,0 +1,556 @@
+//! Writes along while somebody speaks.
+//!
+//! Some recognisers take the sound as it comes and know a word a moment after it was said. Such a
+//! recogniser works on a thread of its own, between the ears and the queue. Its text also shows
+//! where a sentence ends, so a line can be finished although the speaker goes on.
+
+use super::Session;
+use crate::board::Work;
+use crate::queue::{Heard, HeardKind, Written};
+use crate::text;
+use lingua_audio::dsp::SPEECH_RATE;
+use lingua_providers::{Live, Recognition, Token};
+use lingua_types::{AppError, AppResult, LatencyMode, Word, is_dense_script};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::JoinHandle;
+use std::time::Instant;
+
+const SAMPLES_PER_MS: usize = SPEECH_RATE as usize / 1000;
+/// When more sound than this waits, the computer is too slow, and the rest of the line is given up.
+const MAX_WAITING: usize = 10 * SPEECH_RATE as usize;
+
+enum Sound {
+    /// The next sound of the open line.
+    Speech(Speech),
+    /// What the ears would tell the queue if nobody wrote along.
+    Line(Heard),
+}
+
+pub(super) struct Speech {
+    /// Number of the line, as the ears count.
+    pub index: u64,
+    /// Session time of the first sample.
+    pub start_ms: i64,
+    pub samples: Vec<f32>,
+    pub level: f32,
+}
+
+/// The thread that writes along. It ends when this is dropped.
+pub(super) struct Writer {
+    sounds: Sender<Sound>,
+    /// Samples that nobody has listened to yet.
+    waiting: Arc<AtomicUsize>,
+    thread: JoinHandle<()>,
+    pub is_draft: bool,
+}
+
+impl Writer {
+    pub fn spawn(session: &Arc<Session>, live: Live) -> AppResult<Self> {
+        let (sounds, inbox) = channel();
+        let waiting = Arc::new(AtomicUsize::new(0));
+        let is_draft = live.is_draft;
+        let thread = std::thread::Builder::new()
+            .name("lingua-write".into())
+            .spawn({
+                let (session, waiting) = (session.clone(), waiting.clone());
+                move || run(&session, live, &inbox, &waiting)
+            })
+            .map_err(|error| AppError::internal(format!("The writing thread could not start: {error}")))?;
+        Ok(Self { sounds, waiting, thread, is_draft })
+    }
+
+    pub fn hear(&self, speech: Speech) {
+        self.waiting.fetch_add(speech.samples.len(), Ordering::Relaxed);
+        let _ = self.sounds.send(Sound::Speech(speech));
+    }
+
+    pub fn line(&self, heard: Heard) {
+        let _ = self.sounds.send(Sound::Line(heard));
+    }
+
+    /// Waits until everything that was heard is written.
+    pub fn finish(self) {
+        drop(self.sounds);
+        if self.thread.join().is_err() {
+            tracing::error!("the thread that writes along ended unexpectedly");
+        }
+    }
+}
+
+fn run(session: &Session, live: Live, sounds: &Receiver<Sound>, waiting: &AtomicUsize) {
+    let mut lines = Lines::new(live);
+    let mut out = vec![];
+    let mut busy = None;
+    // The rest of a line that came too fast, or that the recogniser could not take.
+    let mut skipping = false;
+    while let Ok(sound) = sounds.recv() {
+        if session.cancel.is_cancelled() {
+            return;
+        }
+        let settings = session.settings();
+        let rules = Rules::for_mode(settings.recognition.latency_mode);
+        let result = match sound {
+            Sound::Speech(speech) => {
+                let late = waiting.fetch_sub(speech.samples.len(), Ordering::Relaxed) > MAX_WAITING;
+                if late && !skipping {
+                    skipping = true;
+                    session.overloaded(1);
+                }
+                if skipping {
+                    continue;
+                }
+                busy.get_or_insert_with(|| session.board.busy(Work::Transcribing));
+                lines.speech(&speech, &rules, settings.recognition.source_language.as_deref(), &mut out)
+            }
+            Sound::Line(heard) => {
+                let ends = !matches!(heard.kind, HeardKind::Preview { .. } | HeardKind::Final { cut: true });
+                let result = lines.line(heard, &rules, &mut out);
+                if ends {
+                    skipping = false;
+                    busy = None;
+                }
+                result
+            }
+        };
+        for heard in out.drain(..) {
+            session.hand_over(heard);
+        }
+        if let Err(error) = result {
+            skipping = true;
+            session.board.problem("A line could not be recognised", &error);
+        }
+    }
+}
+
+/// When a line may end although the speaker goes on. The end of a sentence is always good enough.
+struct Rules {
+    /// After this time a comma is good enough as well.
+    clause_ms: i64,
+    /// After this time the end of any word is.
+    longest_ms: i64,
+}
+
+impl Rules {
+    fn for_mode(mode: LatencyMode) -> Self {
+        let (clause_ms, longest_ms) = match mode {
+            LatencyMode::LowLatency => (3_000, 6_500),
+            LatencyMode::Balanced => (5_000, 9_000),
+            LatencyMode::Accuracy => (9_000, 15_000),
+        };
+        Self { clause_ms, longest_ms }
+    }
+
+    /// Number of tokens that make up the finished line. At least one word follows them.
+    fn end_of_line(&self, tokens: &[Token], age_ms: i64) -> Option<usize> {
+        let text: String = tokens.iter().map(|t| t.text.as_str()).collect();
+        let clause = || if age_ms >= self.clause_ms { text::last_clause(&text) } else { None };
+        if let Some(end) = text::first_sentence(&text).or_else(clause) {
+            let mut length = 0;
+            let last = tokens.iter().position(|t| {
+                length += t.text.len();
+                length >= end
+            })?;
+            return Some(last + 1).filter(|count| *count < tokens.len());
+        }
+        if age_ms >= self.longest_ms { longest_pause(tokens) } else { None }
+    }
+}
+
+/// The word in the second half of the line with the longest pause before it.
+fn longest_pause(tokens: &[Token]) -> Option<usize> {
+    let begins_word = |t: &Token| {
+        let first = t.text.chars().next();
+        first.is_some_and(|c| c == ' ' || c.is_alphanumeric() && is_dense_script(c))
+    };
+    let half = (tokens.len() / 2).max(1);
+    (half..tokens.len()).filter(|i| begins_word(&tokens[*i])).max_by_key(|i| tokens[*i].at_ms - tokens[*i - 1].at_ms)
+}
+
+/// Cuts the text of a recogniser that writes along into lines.
+struct Lines {
+    live: Live,
+    index: u64,
+    open: Option<Open>,
+}
+
+/// What was heard since the speaker paused.
+struct Open {
+    /// Session time of the first sound.
+    began_ms: i64,
+    /// Start of the line. It is later when the lines before were finished without a pause.
+    start_ms: i64,
+    /// End of the sound so far.
+    now_ms: i64,
+    /// Sound of the line. Not kept for a draft, because the ears have it.
+    samples: Vec<f32>,
+    level: f32,
+    /// Tokens of the lines before.
+    before: usize,
+    /// Tokens that were looked at.
+    seen: usize,
+}
+
+impl Lines {
+    fn new(live: Live) -> Self {
+        Self { live, index: 0, open: None }
+    }
+
+    fn speech(&mut self, sound: &Speech, rules: &Rules, language: Option<&str>, out: &mut Vec<Heard>) -> AppResult<()> {
+        let start_ms = sound.start_ms;
+        if self.open.is_none() {
+            self.live.writer.begin(language);
+            if self.live.is_draft {
+                self.index = sound.index;
+            }
+        }
+        let open = self.open.get_or_insert_with(|| Open {
+            began_ms: start_ms,
+            start_ms,
+            now_ms: start_ms,
+            samples: vec![],
+            level: 0.0,
+            before: 0,
+            seen: 0,
+        });
+        open.now_ms += (sound.samples.len() / SAMPLES_PER_MS) as i64;
+        open.level = open.level.max(sound.level);
+        if !self.live.is_draft {
+            open.samples.extend_from_slice(&sound.samples);
+        }
+        let result = self.live.writer.hear(&sound.samples);
+        if result.is_err() {
+            self.open = None;
+            return result;
+        }
+        self.look(rules, out);
+        Ok(())
+    }
+
+    fn line(&mut self, heard: Heard, rules: &Rules, out: &mut Vec<Heard>) -> AppResult<()> {
+        let is_draft = self.live.is_draft;
+        match heard.kind {
+            // This recogniser shows the open line, but only the other one can finish it early.
+            HeardKind::Preview { settled } => out.extend((is_draft && settled).then_some(heard)),
+            // The ears had to cut somewhere. The text knows a better place.
+            HeardKind::Final { cut: true } if !is_draft => {}
+            HeardKind::Final { cut: true } => {
+                let (index, end_ms) = (heard.index, heard.end_ms);
+                out.push(heard);
+                self.index = index + 1;
+                if let Some(open) = &mut self.open {
+                    let written = self.live.writer.written();
+                    open.before = written.partition_point(|t| open.began_ms + t.at_ms < end_ms);
+                    open.start_ms = end_ms;
+                }
+                self.show(out);
+            }
+            HeardKind::Final { cut: false } => {
+                let started = Instant::now();
+                let result = if self.open.is_some() { self.live.writer.finish() } else { Ok(()) };
+                if result.is_ok() {
+                    self.look(rules, out);
+                }
+                if is_draft {
+                    out.push(heard);
+                } else {
+                    self.close_last(&heard, started.elapsed().as_millis() as u32, out);
+                }
+                self.open = None;
+                return result;
+            }
+            HeardKind::Discarded => {
+                self.open = None;
+                out.push(Heard { index: if is_draft { heard.index } else { self.index }, ..heard });
+            }
+        }
+        Ok(())
+    }
+
+    /// Takes note of new words.
+    fn look(&mut self, rules: &Rules, out: &mut Vec<Heard>) {
+        let count = self.live.writer.written().len();
+        match &mut self.open {
+            Some(open) if open.seen < count => open.seen = count,
+            _ => return,
+        }
+        while !self.live.is_draft
+            && let Some(open) = &self.open
+            && let tokens = &self.live.writer.written()[open.before..]
+            && let Some(count) = rules.end_of_line(tokens, open.now_ms - open.start_ms)
+        {
+            // The line ends between its last word and the next one.
+            let end_ms = open.began_ms + (tokens[count - 1].at_ms + tokens[count].at_ms) / 2;
+            self.close(count, end_ms, 0, out);
+        }
+        self.show(out);
+    }
+
+    /// Shows the words of the open line.
+    fn show(&self, out: &mut Vec<Heard>) {
+        let Some(open) = &self.open else { return };
+        let tokens = &self.live.writer.written()[open.before..];
+        if !tokens.is_empty() {
+            out.push(Heard {
+                index: self.index,
+                start_ms: open.start_ms,
+                speech_end_ms: open.now_ms,
+                end_ms: open.now_ms,
+                samples: Arc::from([]),
+                level: open.level,
+                kind: HeardKind::Preview { settled: false },
+                written: Some(Written { recognition: self.recognition(tokens, open, open.now_ms), took_ms: 0 }),
+            });
+        }
+    }
+
+    /// Finishes the last line before a pause.
+    fn close_last(&mut self, heard: &Heard, took_ms: u32, out: &mut Vec<Heard>) {
+        let left = self.open.as_ref().map_or(0, |open| self.live.writer.written().len() - open.before);
+        if left > 0 {
+            self.close(left, heard.end_ms, took_ms, out);
+        } else {
+            // Something of the line may be visible, for example a word that was only noise.
+            out.push(Heard { index: self.index, kind: HeardKind::Discarded, samples: Arc::from([]), ..heard.clone() });
+        }
+    }
+
+    /// Finishes a line of so many tokens. What comes later belongs to the next one.
+    fn close(&mut self, count: usize, end_ms: i64, took_ms: u32, out: &mut Vec<Heard>) {
+        let Some(mut open) = self.open.take() else { return };
+        let end_ms = end_ms.clamp(open.start_ms, open.now_ms);
+        let tokens = &self.live.writer.written()[open.before..][..count];
+        let recognition = self.recognition(tokens, &open, end_ms);
+        let length = ((end_ms - open.start_ms) as usize * SAMPLES_PER_MS).min(open.samples.len());
+        let rest = open.samples.split_off(length);
+        out.push(Heard {
+            index: self.index,
+            start_ms: open.start_ms,
+            speech_end_ms: end_ms,
+            end_ms,
+            samples: std::mem::replace(&mut open.samples, rest).into(),
+            level: open.level,
+            kind: HeardKind::Final { cut: false },
+            written: Some(Written { recognition, took_ms }),
+        });
+        self.index += 1;
+        open.before += count;
+        open.start_ms = end_ms;
+        self.open = Some(open);
+    }
+
+    /// Text of a line with the times of its words, which count from the start of the line.
+    fn recognition(&self, tokens: &[Token], open: &Open, end_ms: i64) -> Recognition {
+        let place = |at_ms: i64| (open.began_ms + at_ms).clamp(open.start_ms, end_ms) - open.start_ms;
+        let mut words: Vec<Word> = vec![];
+        for token in tokens {
+            let at_ms = place(token.at_ms);
+            let text = token.text.trim_start();
+            let continues = text.len() == token.text.len() && !text.starts_with(is_dense_script);
+            match words.last_mut() {
+                Some(word) if continues => word.text.push_str(text),
+                last => {
+                    if let Some(word) = last {
+                        word.end_ms = at_ms;
+                    }
+                    words.push(Word { text: text.to_owned(), start_ms: at_ms, end_ms: end_ms - open.start_ms });
+                }
+            }
+        }
+        words.retain(|w| !w.text.is_empty());
+        let text = tokens.iter().map(|t| t.text.as_str()).collect::<String>().trim().to_owned();
+        Recognition { text, language: self.live.writer.language(), words }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{Dialogue, FakeWriter};
+
+    const FRAME: usize = 512;
+
+    struct Desk {
+        lines: Lines,
+        rules: Rules,
+        now_ms: i64,
+        out: Vec<Heard>,
+    }
+
+    impl Desk {
+        fn new(dialogue: Dialogue, is_draft: bool) -> Self {
+            let live = Live { writer: Box::new(FakeWriter::new(dialogue)), is_draft };
+            let rules = Rules::for_mode(LatencyMode::Balanced);
+            Self { lines: Lines::new(live), rules, now_ms: 1_000, out: vec![] }
+        }
+
+        fn speak(&mut self, index: u64, ms: i64) {
+            for _ in 0..ms / 32 {
+                let speech = Speech { index, start_ms: self.now_ms, samples: vec![0.1; FRAME], level: 0.1 };
+                self.lines.speech(&speech, &self.rules, Some("en"), &mut self.out).unwrap();
+                self.now_ms += 32;
+            }
+        }
+
+        fn line(&mut self, index: u64, kind: HeardKind, end_ms: i64) {
+            let heard = Heard {
+                index,
+                start_ms: 0,
+                speech_end_ms: end_ms,
+                end_ms,
+                samples: Arc::from([]),
+                level: 0.1,
+                kind,
+                written: None,
+            };
+            self.lines.line(heard, &self.rules, &mut self.out).unwrap();
+        }
+
+        fn pause(&mut self) {
+            self.line(0, HeardKind::Final { cut: false }, self.now_ms);
+        }
+
+        /// Number of the line, and its text.
+        fn texts(&self, finished: bool) -> Vec<(u64, String)> {
+            let kind = |h: &&Heard| matches!(h.kind, HeardKind::Final { .. }) == finished;
+            let text = |h: &Heard| h.written.as_ref().map(|w| w.recognition.text.clone()).unwrap_or_default();
+            self.out.iter().filter(kind).map(|h| (h.index, text(h))).collect()
+        }
+
+        fn finished(&self) -> Vec<&Heard> {
+            self.out.iter().filter(|h| matches!(h.kind, HeardKind::Final { .. })).collect()
+        }
+    }
+
+    fn line(index: u64, text: &str) -> (u64, String) {
+        (index, text.to_owned())
+    }
+
+    #[test]
+    fn words_are_shown_while_they_are_spoken() {
+        let mut desk = Desk::new(vec![vec![(200, " Where"), (500, " are"), (900, " you?")]], false);
+        desk.speak(0, 1_088);
+        assert_eq!(desk.texts(false), [line(0, "Where"), line(0, "Where are")]);
+        assert!(desk.finished().is_empty());
+        desk.pause();
+        let finished = desk.finished();
+        let heard = finished[0];
+        assert_eq!((heard.start_ms, heard.end_ms, heard.samples.len()), (1_000, 2_088, 1_088 * 16));
+        let recognition = &heard.written.as_ref().unwrap().recognition;
+        assert_eq!(recognition.text, "Where are you?");
+        let words: Vec<_> = recognition.words.iter().map(|w| (w.text.as_str(), w.start_ms, w.end_ms)).collect();
+        assert_eq!(words, [("Where", 200, 500), ("are", 500, 900), ("you?", 900, 1_088)]);
+        // The next line is a new one.
+        desk.speak(1, 640);
+        desk.pause();
+        assert_eq!(desk.out.last().unwrap().kind, HeardKind::Discarded, "nobody said a word");
+    }
+
+    #[test]
+    fn a_sentence_is_finished_although_the_speaker_goes_on() {
+        let words = [" Where have", " you been", "?", " I", " waited", " all day."];
+        let mut desk = Desk::new(vec![(200..).step_by(400).zip(words).collect()], false);
+        desk.speak(0, 2_016);
+        assert_eq!(desk.texts(true), [line(0, "Where have you been?")]);
+        assert_eq!(desk.texts(false).last(), Some(&line(1, "I")));
+        desk.speak(0, 384);
+        desk.pause();
+        assert_eq!(desk.texts(true), [line(0, "Where have you been?"), line(1, "I waited all day.")]);
+        let lines = desk.finished();
+        // The cut is between the last token of the sentence and the first of the next one.
+        assert_eq!((lines[0].start_ms, lines[0].end_ms, lines[1].start_ms), (1_000, 2_200, 2_200));
+        assert_eq!(lines[1].written.as_ref().unwrap().recognition.words[0].start_ms, 200);
+        let samples: usize = lines.iter().map(|l| l.samples.len()).sum();
+        assert_eq!(samples, 2_400 * 16, "sound was lost or doubled");
+    }
+
+    #[test]
+    fn a_long_sentence_ends_at_a_comma() {
+        let mut words: Vec<(i64, &str)> = (0..16).map(|i| (i * 400, " word")).collect();
+        words[3].1 = " first,";
+        words[9].1 = " second,";
+        let mut desk = Desk::new(vec![words], false);
+        desk.speak(0, 4_900);
+        assert_eq!(desk.texts(true), []);
+        desk.speak(0, 320);
+        assert_eq!(desk.texts(true), [line(0, "word word word first, word word word word word second,")]);
+    }
+
+    #[test]
+    fn a_sentence_without_end_is_cut_at_the_longest_pause() {
+        let gap = |i: i64| if i >= 18 { 300 } else { 0 };
+        let mut desk = Desk::new(vec![(0..40).map(|i| (i * 400 + gap(i), " word")).collect()], false);
+        desk.speak(0, 9_100);
+        let texts = desk.texts(true);
+        assert_eq!(texts.len(), 1);
+        assert_eq!(texts[0].1.split(' ').count(), 18);
+    }
+
+    #[test]
+    fn the_ears_may_cut_but_the_text_goes_on() {
+        let mut desk = Desk::new(vec![vec![(200, " Nobody"), (600, " knows")]], false);
+        desk.speak(0, 640);
+        desk.line(0, HeardKind::Final { cut: true }, 1_400);
+        desk.speak(1, 640);
+        desk.pause();
+        assert_eq!(desk.texts(true), [line(0, "Nobody knows")]);
+    }
+
+    #[test]
+    fn noise_leaves_nothing_behind() {
+        let mut desk = Desk::new(vec![vec![(0, " Hm")], vec![(0, " Yes.")]], false);
+        desk.speak(0, 640);
+        desk.line(0, HeardKind::Discarded, 0);
+        assert_eq!(desk.out.last().unwrap().kind, HeardKind::Discarded);
+        desk.speak(1, 640);
+        desk.pause();
+        assert_eq!(desk.texts(true), [line(0, "Yes.")]);
+    }
+
+    #[test]
+    fn a_draft_leaves_the_lines_to_the_ears() {
+        let words = vec![(200, " Where have you been?"), (900, " I"), (1_200, " waited.")];
+        let mut desk = Desk::new(vec![words], true);
+        desk.speak(4, 1_536);
+        assert!(desk.finished().is_empty());
+        desk.line(4, HeardKind::Preview { settled: false }, 0);
+        desk.line(4, HeardKind::Preview { settled: true }, 0);
+        let kinds: Vec<_> = desk.out.iter().filter(|h| h.written.is_none()).map(|h| h.kind).collect();
+        assert_eq!(kinds, [HeardKind::Preview { settled: true }], "the draft replaces the other previews");
+
+        desk.line(4, HeardKind::Final { cut: true }, 1_800);
+        assert_eq!(desk.texts(false).last(), Some(&line(5, "I waited.")));
+        desk.line(5, HeardKind::Final { cut: false }, 2_536);
+        let finished = desk.finished();
+        assert_eq!(finished.iter().map(|h| h.index).collect::<Vec<_>>(), [4, 5]);
+        assert!(finished.iter().all(|h| h.written.is_none()), "somebody else writes the finished line");
+    }
+
+    #[test]
+    fn a_failure_ends_the_line() {
+        let mut writer = FakeWriter::new(vec![vec![(0, " Oh")], vec![]]);
+        writer.fails_after = 1;
+        let mut lines = Lines::new(Live { writer: Box::new(writer), is_draft: false });
+        let (rules, mut out) = (Rules::for_mode(LatencyMode::Balanced), vec![]);
+        let speech = Speech { index: 0, start_ms: 0, samples: vec![0.1; FRAME * 12], level: 0.1 };
+        lines.speech(&speech, &rules, None, &mut out).unwrap();
+        assert!(lines.speech(&speech, &rules, None, &mut out).is_err());
+        assert!(lines.open.is_none());
+    }
+
+    #[test]
+    fn faster_modes_wait_less_for_a_good_place() {
+        let rules = [LatencyMode::LowLatency, LatencyMode::Balanced, LatencyMode::Accuracy].map(Rules::for_mode);
+        assert!(rules.is_sorted_by_key(|r| (r.clause_ms, r.longest_ms)));
+        assert!(rules.iter().all(|r| r.clause_ms < r.longest_ms));
+    }
+
+    #[test]
+    fn dense_scripts_are_cut_between_characters() {
+        let tokens = ["私", "は", "、", "東", "京"].iter().zip([0, 100, 900, 1_000, 1_600]);
+        let tokens: Vec<_> = tokens.map(|(text, at_ms)| Token { text: (*text).into(), at_ms }).collect();
+        assert_eq!(longest_pause(&tokens), Some(4), "never before a comma");
+        assert_eq!(longest_pause(&tokens[..1]), None);
+    }
+}

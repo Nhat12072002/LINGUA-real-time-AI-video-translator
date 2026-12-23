@@ -109,6 +109,12 @@ impl Desk {
     async fn preview(&mut self, heard: Heard, settled: bool) {
         let session = self.session.clone();
         let settings = session.settings();
+        if let Some(written) = &heard.written {
+            if settings.recognition.live_preview {
+                self.show(&heard, &written.recognition, false, &settings);
+            }
+            return;
+        }
         let stage = session.recognition();
         let too_slow = self.pace > if settled { MAX_SETTLED_PACE } else { MAX_PREVIEW_PACE };
         // With a cloud service every preview would be paid like a finished line.
@@ -205,7 +211,7 @@ impl Desk {
         }
     }
 
-    async fn line(&mut self, heard: Heard, cut: bool) {
+    async fn line(&mut self, mut heard: Heard, cut: bool) {
         let session = self.session.clone();
         let settings = session.settings();
         if self.partial.as_ref().is_some_and(|p| p.index != heard.index) {
@@ -216,9 +222,10 @@ impl Desk {
         }
 
         let early = std::mem::take(&mut self.early).into_iter().find(|e| e.heard.has_words_of(&heard));
-        let (recognition, print, recognition_ms) = match early {
-            Some(early) => (early.recognition, early.print, early.recognition_ms),
-            None => {
+        let (recognition, print, recognition_ms) = match (heard.written.take(), early) {
+            (Some(written), _) => (written.recognition, voice_print(&session, &heard).await, written.took_ms),
+            (None, Some(early)) => (early.recognition, early.print, early.recognition_ms),
+            (None, None) => {
                 let started = Instant::now();
                 let (result, print) = {
                     let _busy = session.board.busy(Work::Transcribing);

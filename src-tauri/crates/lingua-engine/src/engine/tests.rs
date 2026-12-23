@@ -224,6 +224,89 @@ async fn an_early_translation_that_fails_is_tried_again_in_silence() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_recogniser_that_writes_along_finishes_its_own_lines() {
+    let (engine, fakes) = engine(&[Speech(4_000), Gate, Silence(800), Speech(1_600), Silence(800)], settings(true));
+    let first = vec![(200, " Where have"), (600, " you been?"), (2_500, " I"), (3_000, " waited.")];
+    *fakes.script.dialogue.lock().unwrap() = Some(vec![first, vec![(300, " Let us go.")]]);
+    engine.start().await.unwrap();
+    eventually("the first sentence is translated while somebody speaks", || done(&engine, 1)).await;
+    fakes.sound.go_on();
+    eventually("three translated lines", || done(&engine, 3)).await;
+    let texts: Vec<_> = engine.segments().into_iter().map(|l| (l.sequence, l.original_text)).collect();
+    let wanted = ["Where have you been?", "I waited.", "Let us go."];
+    assert_eq!(texts, wanted.iter().enumerate().map(|(i, t)| (i as i64, t.to_string())).collect::<Vec<_>>());
+    assert_eq!(fakes.script.recognised.load(Ordering::Relaxed), 0, "nothing is recognised twice");
+    eventually("all are spoken", || fakes.sound.played.lock().unwrap().len() == 3).await;
+    let lines = engine.segments();
+    assert!(lines.windows(2).all(|l| l[0].end_ms <= l[1].start_ms), "{lines:?}");
+    assert!(lines[0].speaker_id.is_some(), "the voice of every sentence is known");
+    assert_eq!(fakes.recorder.activity().transcribing, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn live_text_can_be_hidden() {
+    for live_preview in [true, false] {
+        let mut s = settings(false);
+        s.recognition.live_preview = live_preview;
+        let (engine, fakes) = engine(&[Speech(1_600), Gate, Speech(1_600), Silence(800)], s);
+        *fakes.script.dialogue.lock().unwrap() = Some(vec![vec![(200, " Where"), (900, " are"), (2_000, " you?")]]);
+        engine.start().await.unwrap();
+        if live_preview {
+            let text = || engine.segments().first().map(|l| l.original_text.clone());
+            eventually("the first words", || text().as_deref() == Some("Where are")).await;
+        }
+        fakes.sound.go_on();
+        eventually("a translated line", || done(&engine, 1)).await;
+        assert_eq!(engine.segments()[0].original_text, "Where are you?");
+        let shown = fakes.recorder.segments();
+        assert_eq!(shown.iter().any(|l| l.transcription_status == TranscriptionStatus::Partial), live_preview);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_draft_is_replaced_by_the_careful_text() {
+    let mut s = settings(false);
+    s.recognition.live_preview = true;
+    let (engine, fakes) = engine(&[Speech(1_600), Gate, Silence(800)], s);
+    fakes.script.is_draft.store(true, Ordering::Relaxed);
+    *fakes.script.dialogue.lock().unwrap() = Some(vec![vec![(200, " wear"), (700, " are you")]]);
+    fakes.say(&["Where are you?"]);
+    engine.start().await.unwrap();
+    let text = || engine.segments().first().map(|l| l.original_text.clone());
+    eventually("the draft", || text().as_deref() == Some("wear are you")).await;
+    fakes.sound.go_on();
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert_eq!(text().as_deref(), Some("Where are you?"));
+    assert_eq!(engine.segments().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_recogniser_can_take_over() {
+    let (engine, fakes) = engine(&[&LINE[..], &[Gate], &LINE[..], &[Gate], &LINE[..]].concat(), settings(false));
+    *fakes.script.dialogue.lock().unwrap() = Some(vec![vec![(200, " One.")]]);
+    engine.start().await.unwrap();
+    eventually("the first line", || done(&engine, 1)).await;
+    let use_model = |model: &str| {
+        let mut s = settings(false);
+        s.recognition.service.model = Some(model.into());
+        engine.apply(&s);
+        model.to_owned()
+    };
+    let is_active = |name: &str| engine.status().recognition.is_some_and(|r| r.name == name);
+    let name = use_model("Whole lines");
+    eventually("the other recogniser", || is_active(&name)).await;
+    fakes.sound.go_on();
+    eventually("the second line", || done(&engine, 2)).await;
+    *fakes.script.dialogue.lock().unwrap() = Some(vec![vec![(200, " Three.")]]);
+    let name = use_model("Writes along");
+    eventually("the third recogniser", || is_active(&name)).await;
+    fakes.sound.go_on();
+    eventually("the third line", || done(&engine, 3)).await;
+    let texts: Vec<_> = engine.segments().into_iter().map(|l| l.original_text).collect();
+    assert_eq!(texts, ["One.", "This is line 1.", "Three."]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn cloud_recognition_is_never_asked_for_previews() {
     let mut s = settings(false);
     s.recognition.live_preview = true;
