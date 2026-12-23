@@ -1,0 +1,103 @@
+/** How LINGUA listens: where it cuts, what it takes for speech, and what it shows meanwhile. */
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Slider } from "@/components/ui/slider";
+import { Switch } from "@/components/ui/switch";
+import { useBackend } from "@/stores/backend";
+import { useSection } from "@/stores/settings";
+import type { LatencyMode } from "@/types";
+import { type CompactProps, Setting } from "./setting";
+
+const SPEEDS: { value: LatencyMode; label: string; meaning: string }[] = [
+  {
+    value: "low_latency",
+    label: "Fast",
+    meaning: "Translates short pieces. Subtitles come sooner, but long sentences are cut more often.",
+  },
+  {
+    value: "balanced",
+    label: "Balanced",
+    meaning: "Waits for a short pause, and cuts very long sentences.",
+  },
+  {
+    value: "accuracy",
+    label: "Accurate",
+    meaning: "Waits for whole sentences. The translation is better, and it comes later.",
+  },
+];
+
+export function LatencyModeSetting({ compact }: CompactProps) {
+  const [{ latencyMode }, setRecognition] = useSection("recognition");
+  const meaning = SPEEDS.find(({ value }) => value === latencyMode)?.meaning;
+  return (
+    <Setting compact={compact} label="Speed or accuracy" description={meaning} note={compact && meaning}>
+      <SegmentedControl
+        value={latencyMode}
+        options={SPEEDS}
+        onChange={(choice) => void setRecognition({ latencyMode: choice })}
+        stretch={compact}
+        size={compact ? "sm" : "md"}
+      />
+    </Setting>
+  );
+}
+
+const percent = (value: number) => `${value}%`;
+
+/** The backend counts the other way round: a low threshold hears more. */
+const toPercent = (threshold: number) => Math.round((1 - threshold) * 100);
+
+export function VoiceSensitivitySetting({ compact }: CompactProps) {
+  const [{ voiceThreshold }, setRecognition] = useSection("recognition");
+  return (
+    <Setting
+      compact={compact}
+      label="Voice sensitivity"
+      description="Raise it when quiet voices are missed. Lower it when music or noise is taken for speech."
+    >
+      <Slider
+        value={toPercent(voiceThreshold)}
+        min={10}
+        max={90}
+        step={5}
+        onChange={(value) => void setRecognition({ voiceThreshold: (100 - value) / 100 })}
+        format={percent}
+      />
+    </Setting>
+  );
+}
+
+export function LivePreviewSetting({ compact }: CompactProps) {
+  const [{ livePreview }, setRecognition] = useSection("recognition");
+  // The last check knows more than the provider: a compatible server can run on this computer as well.
+  const service = useBackend(({ setup }) => setup.status?.recognition.provider);
+  const cloud = service?.isLocal === false;
+  return (
+    <Setting
+      compact={compact}
+      inline
+      label="Live preview"
+      description="Shows the original text while a sentence is still being spoken."
+      note={cloud && `Only with recognition on this computer, because ${service.name} would charge for every attempt.`}
+    >
+      <Switch
+        checked={livePreview && !cloud}
+        disabled={cloud}
+        onChange={(on) => void setRecognition({ livePreview: on })}
+      />
+    </Setting>
+  );
+}
+
+export function SpeakersSetting({ compact }: CompactProps) {
+  const [{ identifySpeakers }, setRecognition] = useSection("recognition");
+  return (
+    <Setting
+      compact={compact}
+      inline
+      label="Tell speakers apart"
+      description="Recognises voices, so that every speaker can have a name and a voice. This always happens on this computer."
+    >
+      <Switch checked={identifySpeakers} onChange={(on) => void setRecognition({ identifySpeakers: on })} />
+    </Setting>
+  );
+}
