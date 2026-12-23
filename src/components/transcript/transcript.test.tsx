@@ -1,0 +1,301 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import * as format from "@/lib/format";
+import { disconnect } from "@/stores/start";
+import { exampleLine, exampleStatus, startApp } from "@/test/app";
+import { appError } from "@/test/backend";
+import type { SegmentPatch, SpeakerProfile, TranscriptSegment } from "@/types";
+import { LiveTranscript } from "./live-transcript";
+import { useTranscriptSearch } from "./search";
+import { StoredTranscript } from "./stored-transcript";
+import { TranscriptSearch } from "./transcript-search";
+import { useStoredSession } from "./useStoredSession";
+
+vi.mock("@/lib/format", { spy: true });
+
+beforeEach(() => {
+  // jsdom has no layout, and a list without a height draws no rows.
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(60);
+});
+afterEach(disconnect);
+
+const speaker = (number: number, name: string | null = null): SpeakerProfile => ({
+  id: `speaker-${number}`,
+  sessionId: "s1",
+  number,
+  name,
+  voiceType: "unknown",
+  voice: null,
+  voiceLocked: false,
+  speechMs: 0,
+});
+
+const translated = (change: Partial<TranscriptSegment> = {}) =>
+  exampleLine({ translatedText: "Anh làm gì ở đây?", translationStatus: "done", ...change });
+
+type Commands = NonNullable<NonNullable<Parameters<typeof startApp>[0]>["commands"]>;
+
+function Session() {
+  const search = useTranscriptSearch();
+  const { data, onChange, onSpeaker } = useStoredSession("s1");
+  if (!data) return null;
+  return (
+    <>
+      <TranscriptSearch search={search} />
+      <StoredTranscript {...{ search, onChange, onSpeaker }} segments={data.segments} speakers={data.speakers} />
+    </>
+  );
+}
+
+/** A stored session. Corrections are answered like the backend does it. */
+async function openStored(segments: TranscriptSegment[], commands: Commands = {}) {
+  const user = userEvent.setup();
+  const lines = new Map(segments.map((line) => [line.id, line]));
+  const change = (id: unknown, values: Partial<TranscriptSegment>) => {
+    const line = lines.get(String(id)) ?? exampleLine();
+    const next = { ...line, ...values, revision: line.revision + 1 };
+    lines.set(next.id, next);
+    return next;
+  };
+  const backend = await startApp({
+    commands: {
+      get_session: () => ({ session: { id: "s1" }, segments, speakers: [speaker(1), speaker(2, "Mara")] }),
+      update_segment: ({ id, patch }) => {
+        const { originalText, translatedText } = patch as SegmentPatch;
+        return change(id, {
+          ...(patch as SegmentPatch),
+          ...(originalText !== undefined && { transcriptionStatus: "edited" }),
+          ...(translatedText !== undefined && { translationStatus: "edited" }),
+        });
+      },
+      retranslate_segment: ({ id }) => change(id, { translatedText: "Bản dịch mới", translationStatus: "done" }),
+      speak_segment: () => null,
+      stop_preview: () => null,
+      ...commands,
+    },
+  });
+  render(
+    <TooltipProvider>
+      <Session />
+    </TooltipProvider>,
+  );
+  await screen.findAllByRole("article");
+  return { user, backend };
+}
+
+const row = (index = 0) => screen.getAllByRole("article")[index]!;
+const focusRow = (index = 0) => act(() => row(index).focus());
+const field = (name: string) => screen.getByRole("textbox", { name });
+
+async function openMenu(user: ReturnType<typeof userEvent.setup>, index = 0) {
+  await user.click(within(row(index)).getByRole("button", { name: "More actions" }));
+  return (await screen.findAllByRole("menuitem")).map((item) => item.firstChild?.nextSibling?.textContent);
+}
+const choose = (user: ReturnType<typeof userEvent.setup>, name: RegExp) =>
+  user.click(screen.getByRole("menuitem", { name }));
+
+it("corrects a line with the keyboard and offers to translate it again", async () => {
+  const { user, backend } = await openStored([translated()]);
+  focusRow();
+  await user.keyboard("{Enter}");
+  expect(field("Translation")).toHaveFocus();
+  await user.clear(field("Original"));
+  await user.type(field("Original"), "Who are you?{Shift>}{Enter}{/Shift}Really?{Enter}");
+  await waitFor(() => expect(screen.queryByRole("textbox", { name: "Original" })).not.toBeInTheDocument());
+  expect(backend.argsOf("update_segment")).toEqual([{ id: "a", patch: { originalText: "Who are you?\nReally?" } }]);
+
+  // The offer has the focus, so one more key is enough.
+  const offer = within(row()).getByRole("button", { name: "Translate again" });
+  expect(offer).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(await screen.findByText("Bản dịch mới")).toBeInTheDocument();
+  expect(backend.argsOf("retranslate_segment")).toEqual([{ id: "a" }]);
+  expect(row()).toHaveFocus();
+  expect(within(row()).queryByRole("button", { name: "Translate again" })).not.toBeInTheDocument();
+});
+
+it("sends nothing when the editor is cancelled", async () => {
+  const { user, backend } = await openStored([translated()]);
+  focusRow();
+  await user.keyboard("{Enter} more{Escape}");
+  expect(row()).toHaveFocus();
+  expect(row()).toHaveTextContent("Anh làm gì ở đây?");
+  expect(backend.argsOf("update_segment")).toEqual([]);
+});
+
+it("keeps the text of the user when saving fails, also when Escape is pressed meanwhile", async () => {
+  let fail: () => void = () => {};
+  const { user } = await openStored([translated()], {
+    update_segment: () =>
+      new Promise((_, reject) => {
+        fail = () => reject(appError("database", "The line could not be saved."));
+      }),
+  });
+  focusRow();
+  await user.keyboard("{Enter} Nhanh lên{Enter}{Escape}");
+  await act(async () => fail());
+  expect(await screen.findByText(/The line could not be saved\./)).toBeInTheDocument();
+  expect(field("Translation")).toHaveValue("Anh làm gì ở đây? Nhanh lên");
+});
+
+it("offers only what makes sense for the state of a line", async () => {
+  const { user } = await openStored([
+    exampleLine({ id: "waiting", sequence: 1 }),
+    exampleLine({ id: "failed", sequence: 2, translationStatus: "failed", error: "The service is busy." }),
+    exampleLine({ id: "same", sequence: 3, sourceLanguage: "vi", translationStatus: "skipped" }),
+    translated({ id: "done", sequence: 4 }),
+  ]);
+  const usual = ["Change speaker…", "Add to glossary…"];
+  expect(await openMenu(user, 0)).toEqual(["Edit", ...usual, "Copy original"]);
+  await user.keyboard("{Escape}");
+  expect(await openMenu(user, 1)).toEqual(["Edit", "Translate", ...usual, "Copy original"]);
+  await user.keyboard("{Escape}");
+  expect(await openMenu(user, 2)).toEqual(["Edit", ...usual, "Copy original"]);
+  await user.keyboard("{Escape}");
+  expect(await openMenu(user, 3)).toEqual([
+    "Edit",
+    "Translate again",
+    ...usual,
+    "Play voice",
+    "Create voice again",
+    "Copy translation",
+    "Copy original",
+    "Copy both",
+  ]);
+  await choose(user, /Copy both/);
+  expect(await navigator.clipboard.readText()).toBe("What are you doing here?\nAnh làm gì ở đây?");
+  expect(row(1)).toHaveTextContent("Translation unavailable. The service is busy.");
+  expect(row(2)).toHaveTextContent("Already in Vietnamese");
+});
+
+it("plays the voice of a line, stops it and creates it again", async () => {
+  const { user, backend } = await openStored([translated()]);
+  focusRow();
+  await user.keyboard(" ");
+  expect(backend.argsOf("speak_segment")).toEqual([{ id: "a", regenerate: false }]);
+  const voice = { connectionId: "local", voiceId: "v" };
+  await act(() => backend.emit({ type: "voice_preview", voice, segmentId: "a", state: "playing" }));
+  await user.click(within(row()).getByRole("button", { name: "Stop voice" }));
+  expect(backend.argsOf("stop_preview")).toHaveLength(1);
+  await act(() => backend.emit({ type: "voice_preview", voice, segmentId: "a", state: "stopped" }));
+  await openMenu(user);
+  await choose(user, /Create voice again/);
+  expect(backend.argsOf("speak_segment")[1]).toEqual({ id: "a", regenerate: true });
+});
+
+it("asks before a translation that the user wrote is replaced", async () => {
+  const { user, backend } = await openStored([translated({ translationStatus: "edited" })]);
+  await openMenu(user);
+  await choose(user, /Translate again/);
+  const dialog = await screen.findByRole("alertdialog", { name: "Replace your translation?" });
+  expect(backend.argsOf("retranslate_segment")).toEqual([]);
+  await user.click(within(dialog).getByRole("button", { name: "Translate again" }));
+  expect(await screen.findByText("Bản dịch mới")).toBeInTheDocument();
+});
+
+it("gives a line another speaker of the session", async () => {
+  const { user, backend } = await openStored([translated({ speakerId: "speaker-1" })]);
+  await user.click(screen.getByRole("button", { name: "Speaker: Speaker 1" }));
+  await user.click(await screen.findByRole("menuitemcheckbox", { name: "Mara" }));
+  expect(await screen.findByRole("button", { name: "Speaker: Mara" })).toBeInTheDocument();
+  expect(backend.argsOf("update_segment")).toEqual([{ id: "a", patch: { speakerId: "speaker-2" } }]);
+});
+
+it("adds a new speaker only once when the line cannot be changed at first", async () => {
+  let broken = true;
+  const { user, backend } = await openStored([translated({ speakerId: "speaker-1" })], {
+    add_speaker: ({ name }) => speaker(3, String(name)),
+    update_segment: () => {
+      if (broken) throw appError("database", "The line could not be saved.");
+      return translated({ speakerId: "speaker-3", revision: 2 });
+    },
+  });
+  await user.click(screen.getByRole("button", { name: "Speaker: Speaker 1" }));
+  await user.click(await screen.findByRole("menuitem", { name: "New speaker…" }));
+  await user.type(await screen.findByRole("textbox", { name: "Name" }), "Ilse{Enter}");
+  expect(await screen.findByText(/The line could not be saved\./)).toBeInTheDocument();
+  broken = false;
+  await user.click(screen.getByRole("button", { name: "Add speaker" }));
+  expect(await screen.findByRole("button", { name: "Speaker: Ilse" })).toBeInTheDocument();
+  expect(backend.argsOf("add_speaker")).toEqual([{ sessionId: "s1", name: "Ilse" }]);
+});
+
+it("starts a glossary entry with the selected words and the languages of the line", async () => {
+  const { user } = await openStored([translated()]);
+  await openMenu(user);
+  const text = screen.getByText("What are you doing here?").firstChild!;
+  act(() => window.getSelection()?.setBaseAndExtent(text, 0, text, 8));
+  // Unlike a browser, `user.click` would remove the selection.
+  fireEvent.click(screen.getByRole("menuitem", { name: /Add to glossary/ }));
+  expect(await screen.findByRole("textbox", { name: "Original" })).toHaveValue("What are");
+  expect(field("Translation")).toHaveValue("");
+  expect(screen.getByRole("combobox", { name: "Spoken language" })).toHaveTextContent("English");
+  expect(screen.getByRole("combobox", { name: "Translated into" })).toHaveTextContent("Vietnamese");
+});
+
+it("finds text without its accents and goes from match to match", async () => {
+  const { user } = await openStored([
+    translated({ id: "a", sequence: 1, translatedText: "Tôi cảm ơn" }),
+    translated({ id: "b", sequence: 2 }),
+    translated({ id: "c", sequence: 3, originalText: "A camera" }),
+  ]);
+  await user.keyboard("{Control>}f{/Control}cam");
+  expect(await screen.findByText("1 of 2")).toBeInTheDocument();
+  expect([...document.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual(["cảm", "cam"]);
+  await user.keyboard("{Enter}");
+  expect(screen.getByText("2 of 2")).toBeInTheDocument();
+  await user.keyboard("{Shift>}{Enter}{/Shift}");
+  expect(screen.getByText("1 of 2")).toBeInTheDocument();
+  await user.keyboard("xyz");
+  expect(await screen.findByText("No matches")).toBeInTheDocument();
+});
+
+it("moves between the lines with the arrow keys", async () => {
+  const { user } = await openStored([translated({ id: "a", sequence: 1 }), translated({ id: "b", sequence: 2 })]);
+  focusRow();
+  await user.keyboard("{ArrowDown}{ArrowDown}");
+  expect(row(1)).toHaveFocus();
+  await user.keyboard("{Home}");
+  expect(row(0)).toHaveFocus();
+});
+
+async function openLive(segments: TranscriptSegment[]) {
+  const backend = await startApp({ state: { status: exampleStatus("listening"), segments } });
+  render(
+    <TooltipProvider>
+      <LiveTranscript />
+    </TooltipProvider>,
+  );
+  const say = (line: TranscriptSegment) => act(() => backend.emit({ type: "segment", segment: line }));
+  return { backend, say };
+}
+
+it("draws only the row whose line has changed", async () => {
+  const { say } = await openLive([1, 2, 3].map((sequence) => translated({ id: `${sequence}`, sequence, startMs: sequence })));
+  const drawn = vi.mocked(format.formatClock);
+  drawn.mockClear();
+  await say(translated({ id: "2", sequence: 2, startMs: 2, revision: 2, translatedText: "Mới" }));
+  expect(screen.getByText("Mới")).toBeInTheDocument();
+  expect(drawn.mock.calls).toEqual([[2]]);
+});
+
+it("shows a line while it is spoken, but no actions for it", async () => {
+  const { say } = await openLive([]);
+  expect(screen.getByText("Waiting for speech")).toBeInTheDocument();
+  await say(exampleLine({ transcriptionStatus: "partial", originalText: "What are" }));
+  expect(row()).toHaveTextContent("Still speaking");
+  expect(within(row()).queryByRole("button")).not.toBeInTheDocument();
+});
+
+it("counts the lines that arrive while the user reads further up", async () => {
+  const { say } = await openLive([translated()]);
+  const feed = screen.getByRole("feed");
+  Object.defineProperty(feed, "scrollHeight", { value: 2000 });
+  act(() => feed.dispatchEvent(new Event("scroll")));
+  await say(translated({ id: "b", sequence: 2 }));
+  await say(translated({ id: "c", sequence: 3 }));
+  expect(screen.getByRole("button", { name: "Jump to latest 2 new lines" })).toBeInTheDocument();
+});
