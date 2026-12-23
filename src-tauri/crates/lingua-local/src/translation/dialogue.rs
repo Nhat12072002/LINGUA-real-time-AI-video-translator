@@ -27,7 +27,7 @@ const MAX_LINES: usize = 6;
 /// Lines that are read again when the dialogue did not continue from the cache.
 const CATCH_UP_LINES: usize = 2;
 /// The positions of the model end at 8192. Starting over earlier is cheap.
-const MAX_POSITION: usize = 6_000;
+const MAX_POSITION: i64 = 6_000;
 
 /// The model sometimes answers with the last translation again. Shorter lines
 /// such as "Yes." repeat in real dialogue.
@@ -73,11 +73,11 @@ impl DialogueTranslator {
         if let (Ok(Some(answer)), Some(last)) = (&result, context.last())
             && repeats(last, &one_line(&request.text), answer)
         {
-            self.start_over()?;
+            self.start_over();
             result = self.answer(request, &[], stop, show);
         }
         if result.is_err() {
-            self.start_over()?;
+            self.start_over();
         }
         result
     }
@@ -91,7 +91,7 @@ impl DialogueTranslator {
     ) -> Result<Option<String>> {
         let instruction = instruction(&request.target_language);
         if self.target.as_ref() != Some(&request.target_language) || self.model.position() > MAX_POSITION {
-            self.start_over()?;
+            self.start_over();
         }
         self.follow(context, &instruction)?;
         if stop() {
@@ -136,7 +136,7 @@ impl DialogueTranslator {
         self.target = Some(request.target_language.clone());
         if answer.len() >= limit || message.is_some() && opening {
             // A runaway answer would spoil the lines after it.
-            self.start_over()?;
+            self.start_over();
         } else {
             let tokens = self.model.length() - before.max(self.head);
             self.turns.push_back(Turn { original: line, translation: translation.clone(), tokens });
@@ -177,10 +177,10 @@ impl DialogueTranslator {
         Ok(())
     }
 
-    fn start_over(&mut self) -> Result<()> {
+    fn start_over(&mut self) {
         self.turns.clear();
         (self.target, self.head) = (None, 0);
-        self.model.clear()
+        self.model.clear();
     }
 
     fn opening(&self, instruction: &str) -> Result<Vec<i64>> {
