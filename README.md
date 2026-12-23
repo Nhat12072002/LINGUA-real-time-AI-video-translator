@@ -129,12 +129,25 @@ LINGUA runs all models inside its own process. There is no server to start, no P
 | | Qwen3-ASR 0.6B | 30, with Thai, Hindi, Indonesian and Malay | 987 MB | Apache-2.0 |
 | | Whisper small | 99 | 375 MB | MIT |
 | Translation | **Hy-MT3 1.8B** (recommended) | All languages of LINGUA | 1.26 GB | Apache-2.0 |
+| Quick translation | One small pack for each language, trained by Mozilla for Firefox | Vietnamese, Chinese, Japanese, Korean, Thai, French, German, Spanish, Portuguese, Italian, Russian, Arabic, Hindi, Indonesian, each with English | 30 to 87 MB | MPL-2.0 |
 | Voices | **Supertonic 3** (recommended), ten voices | 31, Vietnamese included. No Chinese, Thai or Malay | 145 MB | OpenRAIL-M |
 | | Piper VAIS1000, one voice | Vietnamese | 64 MB | CC-BY-4.0 |
 | Speakers | **CAM++** (recommended) | Any | 28 MB | Apache-2.0 |
 | Voice detection | Silero VAD | Any | Part of LINGUA | MIT |
 
 With "Automatic", LINGUA uses the best installed recognition model for the language that is spoken.
+
+The quick translation needs milliseconds instead of seconds, so a first translation appears while somebody is still speaking: on a laptop with a Ryzen 5 5600H about 20 ms for a sentence of 14 words from English into Vietnamese, and 50 to 100 ms from Japanese into Vietnamese, which takes two packs. Who writes the finished line depends on "Speed or accuracy":
+
+| | Quick translation | Hy-MT3 1.8B |
+| --- | --- | --- |
+| **Fast** | Every language that has a pack | The other languages |
+| **Balanced** | Languages where it is as good as the large model: from English, French, German, Spanish and others, for example into Vietnamese | From Vietnamese, and from or into Chinese, Japanese, Korean, Thai and Hindi |
+| **Accurate** | Nothing. It only shows the first version | Every line |
+
+The difference is largest in colloquial Vietnamese: in 40 lines of film dialogue, the quick translation into English missed the meaning of 20, and Hy-MT3, which reads the lines before as well, of 11. From English into Vietnamese both were wrong in 7 of 50 lines.
+
+A line with a term of your glossary always goes to the large model, because the small ones cannot use it.
 
 ## Cloud providers
 
@@ -184,7 +197,7 @@ LINGUA measures its own delays while it runs and shows them. It never displays a
 - **Cloud services are your choice.** Before you select one, LINGUA says what is sent to whom. With "Local only", every connection that leaves the computer is refused.
 - **API keys live in the Windows Credential Manager.** They are never written to a file, a log or the database, and the interface never gets them back.
 - **Transcripts stay on this computer** in a local database. You can delete a line, a session or everything, or switch the history off. Deleted text is overwritten.
-- **No telemetry.** LINGUA contacts only the providers that you configure, and Hugging Face and GitHub when you download a model.
+- **No telemetry.** LINGUA contacts only the providers that you configure, and the servers that keep the models when you download one: Hugging Face, GitHub, and the public store of Mozilla at Google.
 
 | What | Where |
 | --- | --- |
