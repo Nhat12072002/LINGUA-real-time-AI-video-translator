@@ -68,7 +68,7 @@ function Choices() {
 
 const scenario = params.get("scenario");
 if (params.has("gallery")) {
-  installPreviewBackend(SCENARIOS.idle, params.get("theme") === "light" ? "light" : null);
+  installPreviewBackend(SCENARIOS.running, params.get("theme") === "light" ? "light" : null);
   const { showGallery } = await import("./Gallery");
   await showGallery();
 } else if (isScenario(scenario)) {

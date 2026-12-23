@@ -1,0 +1,88 @@
+import { AudioLines, Captions } from "lucide-react";
+import { memo, type ReactNode, useMemo, useState } from "react";
+import { useStore } from "zustand";
+import { EmptyState } from "@/components/ui/empty-state";
+import { useBackend } from "@/stores/backend";
+import { useLine, useLineIds } from "@/stores/hooks";
+import type { TranscriptSegment } from "@/types";
+import { type Density, useCreateControls } from "./controls";
+import { createSearch, type TranscriptSearchState } from "./search";
+import { TranscriptLine } from "./transcript-line";
+import { TranscriptList } from "./transcript-list";
+
+/** What both kinds of transcript have in common. */
+export interface TranscriptOptions {
+  density?: Density;
+  /** From `useTranscriptSearch()`, shared with a `<TranscriptSearch/>`. */
+  search?: TranscriptSearchState;
+  /** Shown while there are no lines, in place of the usual text. */
+  empty?: ReactNode;
+  /** The row that the user has gone to, for example to show it in another place as well. */
+  onActiveChange?: (id: string) => void;
+}
+
+const NO_LINES: readonly TranscriptSegment[] = [];
+
+/** The dialogue of the running session, or of the last one. Fills its parent, which needs a height. */
+export function LiveTranscript(options: TranscriptOptions) {
+  // Another session starts with a fresh list.
+  const session = useBackend((backend) => backend.lineSession);
+  return <LiveList key={session} {...options} />;
+}
+
+function LiveList({ density = "comfortable", search, empty, onActiveChange }: TranscriptOptions) {
+  const [ownSearch] = useState(createSearch);
+  const usedSearch = search ?? ownSearch;
+  // The answer of a command is not needed: every change arrives as an event.
+  const controls = useCreateControls(usedSearch, {});
+  const ids = useLineIds();
+  const speakers = useBackend((backend) => backend.speakers);
+
+  const searching = useStore(usedSearch, (state) => state.query.trim() !== "");
+  const lines = useBackend((backend) => (searching ? backend.lines : null));
+  const searched = useMemo(() => (lines ? ids.flatMap((id) => lines[id] ?? []) : NO_LINES), [ids, lines]);
+
+  return (
+    <TranscriptList
+      controls={controls}
+      ids={ids}
+      searched={searched}
+      speakers={speakers}
+      density={density}
+      live
+      empty={empty ?? <NothingYet />}
+      onActiveChange={onActiveChange}
+      renderLine={(id, index, tabbable) => (
+        <LiveLine id={id} previousId={ids[index - 1]} position={index + 1} density={density} tabbable={tabbable} />
+      )}
+    />
+  );
+}
+
+interface LiveLineProps {
+  id: string;
+  previousId: string | undefined;
+  position: number;
+  density: Density;
+  tabbable: boolean;
+}
+
+/** Reads its own line, so that a change draws this row and no other. */
+const LiveLine = memo(function LiveLine({ id, previousId, ...props }: LiveLineProps) {
+  const line = useLine(id);
+  const languageBefore = useBackend((backend) => (previousId ? backend.lines[previousId]?.sourceLanguage : undefined));
+  const speakers = useBackend((backend) => backend.speakers);
+  if (!line) return null;
+  return (
+    <TranscriptLine {...props} line={line} speakers={speakers} showLanguage={line.sourceLanguage !== languageBefore} total={-1} />
+  );
+});
+
+function NothingYet() {
+  const listening = useBackend((backend) => backend.status.state === "listening");
+  return listening ? (
+    <EmptyState icon={AudioLines} title="Waiting for speech" description="The dialogue appears here as soon as somebody speaks." />
+  ) : (
+    <EmptyState icon={Captions} title="No lines yet" description="Start listening, and the dialogue appears here while you watch." />
+  );
+}

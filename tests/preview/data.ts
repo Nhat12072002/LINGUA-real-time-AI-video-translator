@@ -258,6 +258,34 @@ export const liveLines: TranscriptSegment[] = [
   }),
 ];
 
+/** Every state a stored line can have, and scripts that are hard to draw. They are the lines of `session-2`. */
+export const stateLines: TranscriptSegment[] = (
+  [
+    {},
+    { translatedText: "Tôi nói là tôi sẽ quay lại mà.", translationStatus: "edited", voiceStatus: "played" },
+    { translatedText: null, translationStatus: "failed", error: "The translation service did not answer in time." },
+    { sourceLanguage: "vi", originalText: "Ngọn hải đăng vẫn sáng.", translatedText: null, translationStatus: "skipped" },
+    { originalText: "", translatedText: null, transcriptionStatus: "failed", translationStatus: "skipped", sourceLanguage: null, speakerId: null, error: "The speech model did not answer." },
+    { voiceStatus: "skipped" },
+    { voiceStatus: "failed", error: "The voice service rejected the request." },
+    { voiceStatus: "generating" },
+    { voiceStatus: "ready" },
+    { voiceStatus: "playing" },
+    { translationStatus: "translating", transcriptionStatus: "edited" },
+    { translatedText: null, translationStatus: "pending" },
+    { translationStatus: "failed", error: "LINGUA was stopped before this line was translated." },
+    { sourceLanguage: "ja", originalText: "この灯台はもう百年以上、この海を照らし続けています。", translatedText: "Ngọn hải đăng này đã soi sáng vùng biển hơn một trăm năm nay." },
+    { targetLanguage: "ar", originalText: "Where is the harbour?", translatedText: "أين الميناء؟ لقد أغلقوا الطريق قبل ساعة، ولم يخبرنا أحد." },
+    { sourceLanguage: "th", originalText: "ที่นี่ไม่มีใครรู้ว่าเกิดอะไรขึ้นกับเรือลำนั้น", translatedText: "Ở đây không ai biết chuyện gì đã xảy ra với con tàu đó." },
+    {
+      targetLanguage: "de",
+      originalText: "The captain of the steamship company has written a letter to the authority that supervises the harbour.",
+      translatedText:
+        "Der Donaudampfschifffahrtsgesellschaftskapitän hat der Hafenaufsichtsbehörde einen Brief geschrieben, in dem er sich ausführlich über die unzureichende Beleuchtung der Einfahrt, die fehlenden Rettungswesten und die Unfreundlichkeit des Personals beschwert.",
+    },
+  ] satisfies Partial<TranscriptSegment>[]
+).map((change, index) => dialogueLine(index, { id: `state-${index}`, sessionId: "session-2", ...change }));
+
 const stage = (lastMs: number, samples = 48): StageLatency => ({
   lastMs,
   averageMs: Math.round(lastMs * 1.08),
@@ -305,7 +333,8 @@ export const sessions: Session[] = TITLES.map(([title, sourceLanguage, targetLan
     startedAt: NOW - age,
     endedAt: NOW - age + durationMs,
     durationMs,
-    segmentCount: 140 + index * 37,
+    // The last one is long enough to show whether a list stays fast.
+    segmentCount: index === 1 ? stateLines.length : index === 4 ? 4000 : 140 + index * 37,
     wordCount: 1210 + index * 402,
   };
 });

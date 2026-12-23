@@ -1,5 +1,5 @@
 /** Answers every command from memory, close enough to the real backend to click through the pages. */
-import type { AppEvent, EngineStatus, Session, Settings, Theme, TranscriptSegment, VoiceRef } from "@/types";
+import type { AppEvent, EngineStatus, Session, Settings, SpeakerProfile, Theme, TranscriptSegment, VoiceRef } from "@/types";
 import { exampleStatus } from "@/test/app";
 import { appError, defaultSettings, mockBackend } from "@/test/backend";
 import * as data from "./data";
@@ -33,6 +33,24 @@ function remove<T extends { id: string }>(list: T[], id: string) {
   if (index >= 0) list.splice(index, 1);
 }
 
+/** The first lines of a file, in the formats of the backend but without its rules for long and overlapping lines. */
+function renderExport(options: Args): string {
+  const { format, content, includeSpeakers, includeTimestamps, offsetMs } = options;
+  const time = (ms: number, sign: string) => {
+    const [clock, rest] = new Date(Math.max(0, ms + Number(offsetMs))).toISOString().slice(11, 23).split(".");
+    return `${clock}${sign}${rest}`;
+  };
+  const cues = data.liveLines.slice(0, 10).map((line, index) => {
+    const texts = [content !== "original" && line.translatedText, content !== "translated" && line.originalText].filter(Boolean);
+    const speaker = data.speakers.find(({ id }) => id === line.speakerId);
+    const body = `${includeSpeakers && speaker ? `${speaker.name ?? `Speaker ${speaker.number}`}: ` : ""}${texts.join("\n")}\n`;
+    if (format === "txt") return `${includeTimestamps ? `[${time(line.startMs, ".").slice(0, 8)}] ` : ""}${body}`;
+    const sign = format === "srt" ? "," : ".";
+    return `${format === "srt" ? `${index + 1}\n` : ""}${time(line.startMs, sign)} --> ${time(line.endMs, sign)}\n${body}`;
+  });
+  return (format === "vtt" ? "WEBVTT\n\n" : "") + cues.join(format === "txt" && content !== "both" ? "" : "\n");
+}
+
 /** The sound of a voice with pauses, for the meters. Only the preview invents sound. */
 function levelsAt(time: number) {
   const talking = Math.sin(time / 1700) + Math.sin(time / 730) > -0.35;
@@ -55,7 +73,8 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
   const connections = [...first.connections];
   const sessions = [...data.sessions];
   const glossary = [...data.glossary];
-  const stored = new Map<string, TranscriptSegment>();
+  const stored = new Map(data.stateLines.map((line) => [line.id, line]));
+  const addedSpeakers: SpeakerProfile[] = [];
   let voices = [...data.voices];
   let models = [...data.localModels];
   let timers: number[] = [];
@@ -139,7 +158,9 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
   }
 
   function linesOf(session: Session): TranscriptSegment[] {
-    return Array.from({ length: 36 }, (_, index) => {
+    const states = data.stateLines.filter((line) => line.sessionId === session.id);
+    if (states.length > 0) return states.map((line) => stored.get(line.id) ?? line);
+    return Array.from({ length: session.segmentCount }, (_, index) => {
       const id = `${session.id}-${index}`;
       const line = stored.get(id) ?? data.dialogueLine(index, { id, sessionId: session.id });
       stored.set(id, line);
@@ -242,7 +263,10 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
     },
     get_session: (args) => {
       const session = find(sessions, text(args, "id"));
-      const speakers = data.speakers.map((speaker) => ({ ...speaker, sessionId: session.id }));
+      const speakers = [
+        ...data.speakers.map((speaker) => ({ ...speaker, sessionId: session.id })),
+        ...addedSpeakers.filter((speaker) => speaker.sessionId === session.id),
+      ];
       return { session, segments: linesOf(session), speakers };
     },
     rename_session: (args) => Object.assign(find(sessions, text(args, "id")), { title: text(args, "title") }),
@@ -266,18 +290,15 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
       emit({ type: "speakers", speakers: [...data.speakers] });
       return speaker;
     },
-    add_speaker: (args) => ({
-      ...data.speakers[2],
-      id: newId(),
-      number: data.speakers.length + 1,
-      name: text(args, "name"),
-      sessionId: text(args, "sessionId"),
-    }),
-    render_export: () =>
-      data.liveLines
-        .slice(0, 6)
-        .map((line, index) => `${index + 1}\n00:00:0${index},000 --> 00:00:0${index + 1},000\n${line.translatedText}\n`)
-        .join("\n"),
+    add_speaker: (args) => {
+      const sessionId = text(args, "sessionId");
+      const number = data.speakers.length + addedSpeakers.length + 1;
+      const speaker = { ...data.speakers[2]!, id: newId(), number, name: text(args, "name"), sessionId };
+      addedSpeakers.push(speaker);
+      if (sessionId === data.LIVE_SESSION) emit({ type: "speakers", speakers: [...data.speakers, ...addedSpeakers] });
+      return speaker;
+    },
+    render_export: (args) => renderExport(object(args, "options")),
     export_session: () => "Documents\\LINGUA\\The Lighthouse Keeper.srt",
     statistics: () => data.statistics,
 
