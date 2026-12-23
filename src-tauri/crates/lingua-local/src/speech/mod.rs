@@ -29,6 +29,10 @@ const COMMA_PAUSE_MS: f32 = 60.0;
 /// Steps of the Supertonic model. More take longer and sound the same.
 const STEPS: i32 = 5;
 
+/// Effort of sentences that Supertonic cannot say as fast as others.
+const SHORT: usize = 30;
+const VERY_SHORT: usize = 15;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Model {
     Supertonic,
@@ -121,6 +125,19 @@ impl Model {
             _ => (1.05, 0.9, 1.2),
         };
         Pace { normal, slowest, fastest }
+    }
+
+    /// Supertonic cannot hurry through a short sentence: it says only a part of it, or nothing.
+    /// Measured with the same recogniser on one to eight words, spoken by two to ten voices.
+    fn pace_of(self, language: &str, piece: &Piece) -> Pace {
+        let pace = self.pace(language);
+        match (self, language, sentences::effort(&piece.text)) {
+            // At 1.4 only 23 of 52 sentences were understood, at 1.2 102 of 116, at 1.0 111 of 118.
+            (Self::Supertonic, "vi", 0..=VERY_SHORT) => Pace { normal: 1.0, slowest: 0.8, fastest: 1.0 },
+            // For example Vietnamese: 27 of 28 at 1.4, 19 of 28 at 1.65.
+            (Self::Supertonic, _, 0..=SHORT) => Pace { fastest: pace.normal, ..pace },
+            _ => pace,
+        }
     }
 
     /// The number that makes the model speak at `speed`.
@@ -247,9 +264,6 @@ struct Line {
     preset: &'static Preset,
     language: &'static str,
     pieces: VecDeque<Piece>,
-    /// Speed that the model is asked for, and what is left for the time stretching.
-    native: f32,
-    rest: f32,
     /// Silence before the next piece.
     pause_ms: f32,
     speed: f32,
@@ -264,22 +278,29 @@ impl Line {
         speed: f32,
     ) -> Self {
         let speed = if speed.is_finite() { speed.clamp(0.5, 2.0) } else { 1.0 };
-        let (native, rest) = share_speed(preset.model.pace(language), speed);
         let pieces = sentences::split(&normalize::for_speech(text, language)).into();
-        Self { engines, preset, language, pieces, native, rest, pause_ms: 0.0, speed }
+        Self { engines, preset, language, pieces, pause_ms: 0.0, speed }
     }
 
     /// Generates the next piece that makes a sound, with the pause before it.
     fn next_sound(&mut self) -> AppResult<Option<Vec<f32>>> {
         let rate = self.preset.model.rate();
         while let Some(piece) = self.pieces.pop_front() {
-            let engine = self.engines.get(&self.preset.model).ok_or_else(not_loaded)?;
-            let mut samples = polish::polish(&engine.say(&piece.text, self.preset, self.language, self.native)?, rate);
+            let pace = self.preset.model.pace_of(self.language, &piece);
+            let (native, mut rest) = share_speed(pace, self.speed);
+            let mut samples = self.say(&piece, native)?;
+            if polish::is_too_short(&samples, rate, sentences::effort(&piece.text)) {
+                let again = self.say(&piece, pace.slowest)?;
+                if again.len() > samples.len() {
+                    samples = again;
+                    rest *= native / pace.slowest;
+                }
+            }
             if samples.is_empty() {
                 continue;
             }
-            if (self.rest - 1.0).abs() > 0.01 {
-                samples = stretch(&samples, rate, self.rest);
+            if (rest - 1.0).abs() > 0.01 {
+                samples = stretch(&samples, rate, rest);
             }
             let pause = std::mem::replace(
                 &mut self.pause_ms,
@@ -290,6 +311,12 @@ impl Line {
             return Ok(Some(sound));
         }
         Ok(None)
+    }
+
+    fn say(&self, piece: &Piece, speed: f32) -> AppResult<Vec<f32>> {
+        let engine = self.engines.get(&self.preset.model).ok_or_else(not_loaded)?;
+        let samples = engine.say(&piece.text, self.preset, self.language, speed)?;
+        Ok(polish::polish(&samples, self.preset.model.rate()))
     }
 }
 
@@ -426,6 +453,20 @@ mod tests {
     }
 
     #[test]
+    fn short_sentences_are_not_hurried() {
+        let pace = |model: Model, language, text| model.pace_of(language, &sentences::split(text)[0]);
+        let (supertonic, piper) = (Model::Supertonic, Model::Piper);
+        // The model speaks slower, and the tempo of the audio does the rest.
+        assert_eq!(share_speed(pace(supertonic, "vi", "Có."), 1.5), (1.0, 1.5));
+        assert_eq!(share_speed(pace(supertonic, "vi", "Chúng ta phải đi ngay."), 1.0), (1.4, 1.0));
+        assert_eq!(share_speed(pace(supertonic, "fr", "Il faut partir."), 1.2), (1.15, 1.2));
+        assert_eq!(share_speed(pace(supertonic, "ja", "早く逃げて！"), 0.9), (0.95 * 0.9, 1.0));
+        let long = "Chúng ta phải rời khỏi nơi này trước khi trời sáng.";
+        assert_eq!(pace(supertonic, "vi", long), supertonic.pace("vi"));
+        assert_eq!(pace(piper, "vi", "Có."), piper.pace("vi"));
+    }
+
+    #[test]
     fn every_speed_can_be_set() {
         assert!((Model::Piper.speed_setting(1.0) - 1.0).abs() < 1e-3);
         for language in voices::languages(Model::Supertonic) {
@@ -509,6 +550,28 @@ mod tests {
         }
         // The model chooses its pauses anew every time.
         assert!(lengths[0] > 1.4 * lengths[1] && lengths[1] > 1.4 * lengths[2], "{lengths:?}");
+    }
+
+    #[tokio::test]
+    async fn short_lines_are_never_silent() {
+        let Some(voices) = installed() else { return };
+        let mut totals = vec![];
+        for (speed, shortest) in [(1.0, 0.2), (2.0, 0.1)] {
+            let mut total = 0.0;
+            for voice in ["supertonic-3/F1", "supertonic-3/M1"] {
+                for text in ["Có.", "Đi!", "Vâng.", "Không!"] {
+                    let line = request(voice, "vi", text, speed);
+                    let stream = voices.synthesize(&line, &CancellationToken::new()).await.unwrap();
+                    let (samples, rate) = stream.collect().await.unwrap();
+                    let length = samples.len() as f32 / rate as f32;
+                    assert!(length > shortest, "{voice} {text} at {speed}: {length} s");
+                    total += length;
+                }
+            }
+            totals.push(total);
+        }
+        // One word varies too much to compare it alone.
+        assert!(totals[0] > 1.5 * totals[1], "{totals:?}");
     }
 
     #[tokio::test]
