@@ -97,6 +97,9 @@ pub struct TranslationRequest {
     pub glossary: Vec<GlossaryEntry>,
 }
 
+/// Receives a translation as far as it is known.
+pub type ShowDraft = Arc<dyn Fn(&str) + Send + Sync>;
+
 /// Text to text.
 #[async_trait]
 pub trait Translator: Send + Sync {
@@ -108,6 +111,17 @@ pub trait Translator: Send + Sync {
 
     /// Returns only the translation, without quotes, notes or speaker names.
     async fn translate(&self, request: &TranslationRequest, cancel: &CancellationToken) -> AppResult<String>;
+
+    /// The same, and `show` gets the translation as far as it is known while it is
+    /// written. Services that answer in one piece never call it.
+    async fn translate_live(
+        &self,
+        request: &TranslationRequest,
+        cancel: &CancellationToken,
+        _show: ShowDraft,
+    ) -> AppResult<String> {
+        self.translate(request, cancel).await
+    }
 
     async fn release(&self) {}
 }

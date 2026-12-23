@@ -288,6 +288,31 @@ async fn stop_does_not_wait_for_a_provider_that_hangs() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_translation_is_visible_while_it_is_written() {
+    let (engine, fakes) = engine(&LINE, settings(false));
+    fakes.script.drafts.store(true, Ordering::Relaxed);
+    fakes.script.hold_translation.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    let text = || engine.segments().first().and_then(|l| l.translated_text.clone());
+    eventually("half a translation", || text().as_deref() == Some("half a")).await;
+    assert_eq!(engine.segments()[0].translation_status, TranslationStatus::Translating);
+    fakes.script.hold_translation.store(false, Ordering::Relaxed);
+    eventually("the whole translation", || done(&engine, 1)).await;
+    assert_eq!(text().as_deref(), Some("Tongue:vi: This is line 1."));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn half_a_translation_does_not_stay() {
+    let (engine, fakes) = engine(&LINE, settings(false));
+    fakes.script.drafts.store(true, Ordering::Relaxed);
+    fakes.script.translations.lock().unwrap().push_back(problem(ErrorCode::ProviderFailed));
+    engine.start().await.unwrap();
+    let status = || engine.segments().first().map(|l| l.translation_status);
+    eventually("the translation fails", || status() == Some(TranslationStatus::Failed)).await;
+    assert_eq!(engine.segments()[0].translated_text, None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn stop_during_loading_gives_up_the_start() {
     let (engine, fakes) = engine(&[], settings(false));
     fakes.script.loading_ms.store(30_000, Ordering::Relaxed);
