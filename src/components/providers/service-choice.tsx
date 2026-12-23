@@ -1,0 +1,238 @@
+import { Check, Plus, TriangleAlert } from "lucide-react";
+import { RadioGroup } from "radix-ui";
+import { useState } from "react";
+import { useLocalModels } from "@/components/models/store";
+import { Button } from "@/components/ui/button";
+import { ErrorNotice } from "@/components/ui/error-notice";
+import { Field } from "@/components/ui/field";
+import { Select } from "@/components/ui/select";
+import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/cn";
+import { formatBytes } from "@/lib/format";
+import { useBackend } from "@/stores/backend";
+import { useSettings } from "@/stores/settings";
+import { useSetup } from "@/stores/setup";
+import type { Connection, ProviderDescriptor, ServiceDescriptor, ServiceKind } from "@/types";
+import { capabilitiesFor } from "./capabilities";
+import { ConnectionDialog } from "./connection-dialog";
+import { describeState } from "./connection-state";
+import { MODEL_KINDS, useLanguageWarnings } from "./language-support";
+import { ModelInput } from "./model-field";
+import { PlaceBadge, PrivacyNote, ProviderMark } from "./provider-mark";
+import { chooseService, chosenService, describeService, hasModels, isLocal, SERVICE_WORDS } from "./services";
+import { SetupNeed } from "./setup-need";
+import { useServiceModels } from "./use-service-models";
+
+interface Option {
+  connection: Connection;
+  provider: ProviderDescriptor;
+  descriptor: ServiceDescriptor;
+}
+
+type PartProps = Option & { service: ServiceKind };
+
+/** One of the models on this computer. With only one there is nothing to choose. */
+function LocalModelField({ service, model }: { service: ServiceKind; model: string | null }) {
+  const { models } = useLocalModels();
+  const own = models?.filter((entry) => entry.kind === MODEL_KINDS[service]) ?? [];
+  // Every voice belongs to a model, so there the voice decides.
+  if (service === "speech" || own.length < 2) return null;
+  return (
+    <Field label="Model">
+      <Select
+        value={model}
+        onChange={(next) => void chooseService(service, { connectionId: "local", model: next })}
+        options={[
+          { value: null, label: "Automatic", description: "The best installed model for the spoken language" },
+          ...own.map(({ id, name, installed, downloadBytes }) => ({
+            value: id,
+            label: name,
+            description: installed ? "Installed" : `Not installed, ${formatBytes(downloadBytes)}`,
+          })),
+        ]}
+      />
+    </Field>
+  );
+}
+
+function CloudModelField({ service, connection, descriptor, model }: PartProps & { model: string | null }) {
+  const { options, loading, error } = useServiceModels(connection.kind, service, connection);
+  const ownDefault = connection.models[service] ?? descriptor.defaultModel;
+  const defaultName = options.find((option) => option.id === ownDefault)?.name ?? ownDefault ?? undefined;
+  return (
+    <Field
+      label="Model"
+      help={
+        error
+          ? `The list of the account could not be loaded. ${error.message}`
+          : loading
+            ? "Loading the models of the account"
+            : undefined
+      }
+    >
+      <ModelInput
+        value={model}
+        options={options}
+        defaultName={defaultName}
+        commitOnBlur
+        onChange={(next) => void chooseService(service, { connectionId: connection.id, model: next })}
+      />
+    </Field>
+  );
+}
+
+function CapabilityLine({ service, descriptor }: PartProps) {
+  const providers = useBackend((backend) => backend.providers);
+  const all = capabilitiesFor(service, providers);
+  const has = all.filter(({ key }) => descriptor.capabilities[key]);
+  const lacks = all.filter(({ key }) => !descriptor.capabilities[key]);
+  return (
+    <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
+      {has.map(({ key, label, meaning }) => (
+        <span key={key} title={meaning} className="inline-flex items-center gap-1.5">
+          <Check className="size-3.5 text-ink-2" aria-hidden />
+          {label}
+        </span>
+      ))}
+      {lacks.length > 0 && (
+        <span className="text-ink-3">Without: {lacks.map(({ label }) => label.toLowerCase()).join(", ")}</span>
+      )}
+    </p>
+  );
+}
+
+/** What the selected provider means for the user. */
+function Details(props: PartProps) {
+  const { service, connection, provider, descriptor } = props;
+  const model = useSettings((settings) => chosenService(settings, service).model);
+  const { status, error, refresh } = useSetup();
+  const answer = status?.[service];
+  // The last answer can be about the provider that was selected before.
+  const state = answer && (!answer.provider || answer.provider.connectionId === connection.id) ? answer : null;
+  const languageWarnings = useLanguageWarnings(provider, service, model);
+  // The reason of the backend says the same.
+  const warnings = state?.problem?.code === "unsupported_language" ? [] : languageWarnings;
+  return (
+    <div className="flex flex-col gap-3.5 pb-4">
+      {error && <ErrorNotice compact error={error} onRetry={() => void refresh()} />}
+      {state && <SetupNeed state={state} offerChoice={false} />}
+      {warnings.map((warning) => (
+        <p key={warning} className="flex items-start gap-2 text-pretty text-warning text-xs">
+          <TriangleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          {warning}
+        </p>
+      ))}
+      <div className="max-w-96 empty:hidden">
+        {provider.kind === "local" ? (
+          <LocalModelField service={service} model={model} />
+        ) : (
+          hasModels(provider.kind, descriptor) && <CloudModelField key={connection.id} {...props} model={model} />
+        )}
+      </div>
+      <CapabilityLine {...props} />
+      <PrivacyNote local={isLocal(connection, provider)} text={provider.privacyNote} />
+    </div>
+  );
+}
+
+function StateMark({ service, connection, selected }: PartProps & { selected: boolean }) {
+  const { status, checking } = useSetup();
+  const state = status?.[service];
+  if (selected) {
+    if (checking) return <Spinner label="Checking" className="text-ink-3 [&_svg]:size-3.5" />;
+    if (state?.ready) return <span className="text-success text-xs">Ready</span>;
+    return state ? <span className="text-warning text-xs">Not ready</span> : null;
+  }
+  const { tone, label } = describeState(connection);
+  return tone === "warning" || tone === "danger" ? (
+    <span className={cn("text-xs", tone === "danger" ? "text-danger" : "text-warning")}>{label}</span>
+  ) : null;
+}
+
+export interface ServiceChoiceProps {
+  service: ServiceKind;
+}
+
+/**
+ * Who does one job, and with which model. Every change is saved at once.
+ * The rows reach the edges: put it into `<Panel title="…" padded={false}>`.
+ */
+export function ServiceChoice({ service }: ServiceChoiceProps) {
+  const connections = useBackend((backend) => backend.connections);
+  const providers = useBackend((backend) => backend.providers);
+  const localOnly = useSettings((settings) => settings.privacy.localOnly);
+  const selectedId = useSettings((settings) => chosenService(settings, service).connectionId);
+  const [adding, setAdding] = useState(false);
+
+  const options = connections.flatMap((connection): Option[] => {
+    const provider = providers.find((entry) => entry.kind === connection.kind);
+    const descriptor = describeService(provider, service);
+    return provider && descriptor ? [{ connection, provider, descriptor }] : [];
+  });
+  const allowed = (connection: Connection, provider?: ProviderDescriptor) => !localOnly || isLocal(connection, provider);
+  const select = (connectionId: string) => void chooseService(service, { connectionId, model: null });
+
+  return (
+    <div>
+      {!options.some(({ connection }) => connection.id === selectedId) && (
+        <p className="border-line border-b px-5 py-3.5 text-warning text-xs">
+          The selected provider does not exist any more. Choose another one.
+        </p>
+      )}
+      <RadioGroup.Root
+        aria-label={`Provider for ${SERVICE_WORDS[service].label.toLowerCase()}`}
+        value={selectedId}
+        onValueChange={select}
+      >
+        {options.map((option) => {
+          const { connection, provider } = option;
+          const selected = connection.id === selectedId;
+          const blocked = !allowed(connection, provider);
+          return (
+            <div key={connection.id} className="border-line border-t px-5 first:border-t-0">
+              <RadioGroup.Item
+                value={connection.id}
+                disabled={blocked}
+                className="group flex w-full items-center gap-3.5 rounded-md py-3.5 text-left focus-visible:outline-offset-0"
+              >
+                <span className="flex size-4 shrink-0 items-center justify-center rounded-full border border-track transition-colors duration-150 group-enabled:group-hover:border-ink-2 group-data-[state=checked]:border-accent-solid group-data-[state=checked]:bg-accent-solid">
+                  <RadioGroup.Indicator className="size-1.5 rounded-full bg-white" />
+                </span>
+                <ProviderMark kind={connection.kind} name={connection.name} className={cn(blocked && "opacity-50")} />
+                <span className="min-w-0 flex-1">
+                  <span className={cn("flex flex-wrap items-center gap-x-2.5 gap-y-1", blocked && "opacity-50")}>
+                    <span className="wrap-anywhere min-w-0 font-medium">{connection.name}</span>
+                    <PlaceBadge kind={connection.kind} local={isLocal(connection, provider)} />
+                  </span>
+                  <span className={cn("mt-0.5 block text-pretty text-ink-2 text-xs", !selected && "line-clamp-2")}>
+                    {blocked ? "Not allowed: your privacy settings keep everything on this computer." : provider.summary}
+                  </span>
+                </span>
+                <StateMark {...option} service={service} selected={selected} />
+              </RadioGroup.Item>
+              {selected && (
+                <div className="pl-20">
+                  <Details {...option} service={service} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </RadioGroup.Root>
+      <div className="border-line border-t px-5 py-2.5">
+        <Button variant="ghost" size="sm" icon={Plus} className="-ml-2.5" onClick={() => setAdding(true)}>
+          Add a provider
+        </Button>
+      </div>
+      <ConnectionDialog
+        open={adding}
+        onOpenChange={setAdding}
+        service={service}
+        // Somebody who adds a provider here wants it to do this job.
+        onSaved={(connection) =>
+          allowed(connection, providers.find((entry) => entry.kind === connection.kind)) && select(connection.id)
+        }
+      />
+    </div>
+  );
+}

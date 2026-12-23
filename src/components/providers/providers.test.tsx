@@ -1,0 +1,432 @@
+import { act, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { getBackend } from "@/stores/backend";
+import { routerStore } from "@/stores/router";
+import { settingsSaved } from "@/stores/settings";
+import { disconnect } from "@/stores/start";
+import { readySetup, startApp } from "@/test/app";
+import { appError, defaultSettings } from "@/test/backend";
+import type {
+  AppError,
+  Capabilities,
+  Connection,
+  LocalModel,
+  ProviderDescriptor,
+  ServiceDescriptor,
+  ServiceKind,
+  ServiceState,
+  Settings,
+} from "@/types";
+import { fieldOf, newDraft, validate } from "./connection-form";
+import { ConnectionList } from "./connection-list";
+import { findUnsupported } from "./language-support";
+import { ServiceChoice } from "./service-choice";
+import { SetupNeed } from "./setup-need";
+
+afterEach(disconnect);
+
+const NOTHING: Capabilities = {
+  streaming: false,
+  languageDetection: false,
+  wordTimestamps: false,
+  context: false,
+  glossary: false,
+  styles: false,
+  speed: false,
+  stability: false,
+  similarity: false,
+  speakingStyle: false,
+  voiceCloning: false,
+};
+
+const job = (service: ServiceKind, model: string | null = null, languages: string[] = []): ServiceDescriptor => ({
+  service,
+  capabilities: NOTHING,
+  models: model ? [{ id: model, name: model, description: "" }] : [],
+  defaultModel: model,
+  languages,
+});
+
+const provider = (change: Partial<ProviderDescriptor> & Pick<ProviderDescriptor, "kind" | "name">): ProviderDescriptor => ({
+  summary: `What ${change.name} is.`,
+  services: [],
+  needsKey: true,
+  needsRegion: false,
+  customEndpoint: true,
+  defaultEndpoint: null,
+  keyUrl: "https://example.com/keys",
+  isLocal: false,
+  privacyNote: `Lines are sent to ${change.name}.`,
+  ...change,
+});
+
+const LOCAL = provider({
+  kind: "local",
+  name: "This computer",
+  services: [job("recognition"), job("translation"), job("speech")],
+  needsKey: false,
+  isLocal: true,
+});
+const OPENAI = provider({
+  kind: "open_ai",
+  name: "OpenAI",
+  services: [job("recognition", "gpt-transcribe"), job("translation", "gpt-luna"), job("speech", "gpt-audio")],
+});
+const DEEPL = provider({ kind: "deep_l", name: "DeepL", services: [job("translation", "automatic", ["en", "vi"])] });
+const AZURE = provider({ kind: "azure_speech", name: "Azure Speech", services: [job("speech")], needsRegion: true });
+const SERVER = provider({
+  kind: "open_ai_compatible",
+  name: "OpenAI-compatible server",
+  services: [job("recognition"), job("translation"), job("speech")],
+  needsKey: false,
+  keyUrl: null,
+});
+
+const connection = (kind: Connection["kind"], id: string, name: string, change: Partial<Connection> = {}): Connection => ({
+  id,
+  kind,
+  name,
+  endpoint: null,
+  region: null,
+  timeoutMs: 20_000,
+  maxRetries: 2,
+  models: { recognition: null, translation: null, speech: null },
+  hasKey: true,
+  builtin: false,
+  status: "ready",
+  statusMessage: null,
+  checkedAt: null,
+  ...change,
+});
+
+const HERE = connection("local", "local", "This computer", { builtin: true, hasKey: false });
+const ACCOUNT = connection("open_ai", "openai", "OpenAI");
+const KEY = "sk-very-secret";
+
+const localModel = (id: string, kind: LocalModel["kind"], languages: string[], installed: boolean): LocalModel => ({
+  id,
+  kind,
+  name: `Model ${id}`,
+  description: "",
+  languages,
+  downloadBytes: 500_000_000,
+  license: "MIT",
+  licenseUrl: null,
+  sourceUrl: "https://example.com/model",
+  speed: 4,
+  quality: 4,
+  recommended: false,
+  installed,
+});
+
+const MODELS = [
+  localModel("small", "recognition", ["en", "vi"], true),
+  localModel("wide", "recognition", ["en", "vi", "th"], false),
+  localModel("translator", "translation", [], true),
+];
+
+interface World {
+  connections?: Connection[];
+  settings?: (settings: Settings) => void;
+  commands?: NonNullable<Parameters<typeof startApp>[0]>["commands"];
+}
+
+/** A backend with these connections that saves, tests and deletes like the real one. */
+async function open(ui: React.ReactNode, { connections = [HERE, ACCOUNT], settings: change, commands }: World = {}) {
+  const settings = defaultSettings();
+  settings.general.setupDone = true;
+  change?.(settings);
+  let known = connections;
+  const backend = await startApp({
+    state: { settings, connections, providers: [LOCAL, OPENAI, DEEPL, AZURE, SERVER] },
+    commands: {
+      list_local_models: () => MODELS,
+      list_service_models: () => [],
+      test_connection: () => ({ ok: true, latencyMs: 212, message: "Connected.", error: null }),
+      save_connection: ({ input }) => {
+        const { apiKey, id, ...rest } = input as { apiKey: string | null; id: string | null } & Partial<Connection>;
+        const old = known.find((entry) => entry.id === id) ?? connection("open_ai", "new", "", { hasKey: false });
+        const saved: Connection = { ...old, ...rest, hasKey: old.hasKey || apiKey !== null, status: "unknown" };
+        known = [...known.filter((entry) => entry.id !== saved.id), saved];
+        void backend.emit({ type: "connections", connections: known });
+        return saved;
+      },
+      delete_connection: ({ id }) => {
+        known = known.filter((entry) => entry.id !== id);
+        void backend.emit({ type: "connections", connections: known });
+      },
+      ...commands,
+    },
+  });
+  render(ui, { wrapper: TooltipProvider });
+  await act(() => vi.waitFor(() => expect(getBackend().setup.status).not.toBeNull()));
+  return backend;
+}
+
+const button = (name: string | RegExp) => screen.getByRole("button", { name });
+const click = (name: string | RegExp) => userEvent.click(button(name));
+
+async function addProvider(name: RegExp) {
+  await click("Add provider");
+  await click(name);
+}
+
+const testFails = (error: AppError) => ({
+  test_connection: () => ({ ok: false, latencyMs: 90, message: error.message, error }),
+});
+
+it("sends a new key once and keeps nothing of it in the window", async () => {
+  const backend = await open(<ConnectionList />);
+  await addProvider(/^DeepL/);
+  expect(screen.getByText("Lines are sent to DeepL.")).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("API key"), KEY);
+  expect(screen.getByText("Not tested. You can save it anyway.")).toBeInTheDocument();
+  await click("Save");
+
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(backend.argsOf("save_connection")).toEqual([
+    { input: expect.objectContaining({ id: null, kind: "deep_l", name: "DeepL", apiKey: KEY, endpoint: null }) },
+  ]);
+  // The test after saving uses the stored key and gives the new row its state.
+  expect(backend.argsOf("test_connection")).toEqual([{ input: expect.objectContaining({ id: "new", apiKey: null }) }]);
+  expect(await screen.findByRole("heading", { name: "DeepL" })).toBeInTheDocument();
+  expect(document.documentElement.outerHTML).not.toContain(KEY);
+  expect(JSON.stringify(getBackend())).not.toContain(KEY);
+});
+
+it("hides the key while it is typed until somebody wants to see it", async () => {
+  await open(<ConnectionList />);
+  await addProvider(/^DeepL/);
+  const field = screen.getByLabelText("API key");
+  await userEvent.type(field, KEY);
+  expect(field).toHaveAttribute("type", "password");
+  await click("Show the key");
+  expect(field).toHaveAttribute("type", "text");
+});
+
+it("shows the answer of a test before anything is saved", async () => {
+  const backend = await open(<ConnectionList />);
+  await addProvider(/^DeepL/);
+  await userEvent.type(screen.getByLabelText("API key"), KEY);
+  await click("Test connection");
+  expect(await screen.findByText("Answered in 212 ms.")).toBeInTheDocument();
+  expect(backend.argsOf("save_connection")).toEqual([]);
+  // Another key has not been tested.
+  await userEvent.type(screen.getByLabelText("API key"), "x");
+  expect(screen.queryByText("Answered in 212 ms.")).not.toBeInTheDocument();
+});
+
+it("puts the problem with a key below the key, and one with the account next to the buttons", async () => {
+  let error = appError("invalid_api_key", "DeepL rejected the API key.", "Check the key.");
+  await open(<ConnectionList />, { commands: { test_connection: () => testFails(error).test_connection() } });
+  await addProvider(/^DeepL/);
+  const field = screen.getByLabelText("API key");
+  await userEvent.type(field, KEY);
+  await click("Test connection");
+  await waitFor(() => expect(field).toHaveAccessibleDescription(/^DeepL rejected the API key. Check the key./));
+  expect(field).toBeInvalid();
+
+  error = appError("quota_exceeded", "The account has no credit left.", "Add credit at DeepL.");
+  await click("Test connection");
+  expect(await screen.findByRole("alert")).toHaveTextContent("The account has no credit left.Add credit at DeepL.");
+  expect(field).toBeValid();
+});
+
+it("ignores the answer to a test of values that have changed meanwhile", async () => {
+  let answer: (value: unknown) => void = () => {};
+  await open(<ConnectionList />, { commands: { test_connection: () => new Promise((done) => (answer = done)) } });
+  await addProvider(/^DeepL/);
+  await userEvent.type(screen.getByLabelText("API key"), KEY);
+  await click("Test connection");
+  await userEvent.type(screen.getByLabelText("API key"), "x");
+  await act(async () => answer({ ok: true, latencyMs: 1, message: "Connected.", error: null }));
+  expect(screen.queryByText("Connected.")).not.toBeInTheDocument();
+  expect(screen.getByText("Not tested. You can save it anyway.")).toBeInTheDocument();
+});
+
+it("loads the models of a server at home and warns while it has none for any job", async () => {
+  const backend = await open(<ConnectionList />, {
+    commands: { list_service_models: () => [{ id: "gemma3:12b", name: "gemma3:12b", description: "" }] },
+  });
+  await addProvider(/^OpenAI-compatible server/);
+  await click("Ollama");
+  expect(screen.getByLabelText("Address of the server")).toHaveValue("http://localhost:11434/v1");
+  expect(screen.getByLabelText("Name")).toHaveValue("Ollama");
+  expect(screen.getByText("On this computer")).toBeInTheDocument();
+  expect(screen.getByText("Without a model, this server cannot do any job yet.")).toBeInTheDocument();
+
+  await click("Save and load models");
+  await userEvent.click(await screen.findByRole("combobox", { name: /^Translation/ }));
+  await userEvent.click(screen.getByRole("option", { name: /gemma3/ }));
+  expect(screen.getByText("Not available with this server: recognition and voice.")).toBeInTheDocument();
+  await click("Save");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(backend.argsOf("save_connection")[1]).toEqual({
+    input: expect.objectContaining({
+      id: "new",
+      endpoint: "http://localhost:11434/v1",
+      models: { recognition: null, translation: "gemma3:12b", speech: null },
+    }),
+  });
+});
+
+it("asks for a region only when there is no address of its own, and never lets a key travel openly", () => {
+  const draft = { ...newDraft(AZURE, []), apiKey: KEY };
+  expect(validate(draft, AZURE, false)).toEqual({ region: "Enter the region, for example westeurope." });
+  expect(validate({ ...draft, endpoint: "https://voice.example.com" }, AZURE, false)).toEqual({});
+  expect(validate({ ...draft, endpoint: "http://voice.example.com" }, AZURE, false)).toHaveProperty("endpoint");
+  expect(validate({ ...draft, endpoint: "http://localhost:5000" }, AZURE, false)).toEqual({});
+  // A stored key does not have to be entered again.
+  expect(validate({ ...draft, apiKey: "", region: "westeurope" }, AZURE, true)).toEqual({});
+});
+
+it("blames the address only when the user has entered one", () => {
+  const draft = newDraft(OPENAI, []);
+  const offline = appError("offline", "There is no connection.");
+  expect(fieldOf(offline, draft, OPENAI)).toBeNull();
+  expect(fieldOf(offline, { ...draft, endpoint: "https://proxy.example.com" }, OPENAI)).toBe("endpoint");
+});
+
+it("gives the focus back to the button that opened the dialog", async () => {
+  await open(<ConnectionList />);
+  await addProvider(/^DeepL/);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(button("Add provider")).toHaveFocus());
+});
+
+it("says what stops before a provider is deleted, and gives its jobs to this computer", async () => {
+  const voice = { connectionId: "openai", voiceId: "nova" };
+  const backend = await open(<ConnectionList />, {
+    settings: (settings) => {
+      settings.translation.service = { connectionId: "openai", model: "gpt-luna" };
+      settings.dubbing.voices = { vi: voice };
+    },
+  });
+  await click("Delete OpenAI");
+  const dialog = screen.getByRole("alertdialog", { name: "Delete OpenAI?" });
+  expect(dialog).toHaveTextContent("Translation uses it now and will change to the models on this computer.");
+  expect(dialog).toHaveTextContent("Where you have chosen one of its voices, LINGUA will choose another one.");
+  expect(dialog).toHaveTextContent("Its key is deleted from the Windows Credential Manager.");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Delete provider" }));
+
+  await waitFor(() => expect(backend.argsOf("update_settings")).toHaveLength(1));
+  await act(settingsSaved);
+  expect(backend.argsOf("delete_connection")).toEqual([{ id: "openai" }]);
+  const { translation, dubbing, recognition } = getBackend().settings;
+  expect(translation.service).toEqual({ connectionId: "local", model: null });
+  expect(dubbing.voices).toEqual({});
+  expect(recognition).toEqual(defaultSettings().recognition);
+  expect(screen.queryByRole("heading", { name: "OpenAI" })).not.toBeInTheDocument();
+});
+
+it("tests a saved provider with its stored key and shows the reason of a failure in the row", async () => {
+  const backend = await open(<ConnectionList />, {
+    commands: testFails(appError("invalid_api_key", "OpenAI rejected the API key.", "Create a new one.")),
+  });
+  await click("Test OpenAI");
+  expect(await screen.findByText(/OpenAI rejected the API key. Create a new one./)).toHaveTextContent(/^Failed/);
+  expect(backend.argsOf("test_connection")).toEqual([
+    { input: expect.objectContaining({ id: "openai", apiKey: null }) },
+  ]);
+});
+
+it("saves who does a job at once, with the default model and with a typed one", async () => {
+  await open(<ServiceChoice service="translation" />);
+  await userEvent.click(screen.getByRole("radio", { name: /^OpenAI/ }));
+  expect(screen.getByText("Lines are sent to OpenAI.")).toBeInTheDocument();
+  await act(settingsSaved);
+  expect(getBackend().settings.translation.service).toEqual({ connectionId: "openai", model: null });
+
+  await userEvent.click(screen.getByRole("combobox", { name: /^Model/ }));
+  await click("Type a name");
+  await userEvent.keyboard("ft:my-model{Enter}");
+  await act(settingsSaved);
+  expect(getBackend().settings.translation.service).toEqual({ connectionId: "openai", model: "ft:my-model" });
+});
+
+it("selects a provider for the job for which it was added", async () => {
+  await open(<ServiceChoice service="translation" />, { connections: [HERE] });
+  await click("Add a provider");
+  expect(screen.queryByRole("button", { name: /^Azure/ })).not.toBeInTheDocument();
+  await click(/^DeepL/);
+  await userEvent.type(screen.getByLabelText("API key"), KEY);
+  await click("Save");
+  await waitFor(() => expect(getBackend().settings.translation.service).toEqual({ connectionId: "new", model: null }));
+});
+
+it("offers only what stays on this computer when the user wants that", async () => {
+  const server = connection("open_ai_compatible", "ollama", "Ollama", { endpoint: "http://localhost:11434/v1" });
+  await open(<ServiceChoice service="translation" />, {
+    connections: [HERE, ACCOUNT, server],
+    settings: (settings) => {
+      settings.privacy.localOnly = true;
+    },
+  });
+  expect(screen.getByRole("radio", { name: /^OpenAI/ })).toBeDisabled();
+  expect(screen.getByText("Not allowed: your privacy settings keep everything on this computer.")).toBeInTheDocument();
+  expect(screen.getByRole("radio", { name: /^Ollama/ })).toBeEnabled();
+});
+
+it("names the providers and downloads that know a language which the chosen one lacks", () => {
+  const world = { providers: [LOCAL, OPENAI, DEEPL], models: MODELS, model: null };
+  expect(findUnsupported(LOCAL, "recognition", { source: "th", target: "vi" }, world)).toEqual([
+    { code: "th", others: [], downloads: ["Model wide"] },
+  ]);
+  expect(findUnsupported(LOCAL, "recognition", { source: "th", target: "vi" }, { ...world, model: "wide" })).toEqual([]);
+  // An unknown list of languages is no reason for a warning.
+  expect(findUnsupported(OPENAI, "translation", { source: "th", target: "vi" }, world)).toEqual([]);
+  expect(findUnsupported(DEEPL, "translation", { source: null, target: "th" }, world)).toMatchObject([{ code: "th" }]);
+});
+
+const notReady = (service: ServiceKind, problem: AppError, missingModels: string[] = []): ServiceState => ({
+  service,
+  ready: false,
+  provider: null,
+  problem,
+  missingModels,
+});
+
+it("leads from a missing key straight to the field for it, or to this computer", async () => {
+  const state = notReady("translation", appError("missing_api_key", "OpenAI has no API key."));
+  await open(<SetupNeed state={state} />, {
+    connections: [HERE, { ...ACCOUNT, hasKey: false, status: "needs_setup" }],
+    settings: (settings) => {
+      settings.translation.service = { connectionId: "openai", model: null };
+    },
+  });
+  await click("Enter a key");
+  expect(screen.getByLabelText("API key")).toHaveFocus();
+  await userEvent.keyboard("{Escape}");
+  await click("Choose another provider");
+  expect(routerStore.getState().entries.at(-1)).toEqual({ page: "settings", section: "translation" });
+  await click("Use this computer");
+  await act(settingsSaved);
+  expect(getBackend().settings.translation.service).toEqual({ connectionId: "local", model: null });
+});
+
+it("downloads the missing models of a job with one click", async () => {
+  const state = notReady("recognition", appError("model_not_installed", "A model is missing."), ["wide"]);
+  const backend = await open(<SetupNeed state={state} />, { commands: { download_models: () => null } });
+  await userEvent.click(await screen.findByRole("button", { name: "Download 500 MB" }));
+  expect(backend.argsOf("download_models")).toEqual([{ ids: ["wide"] }]);
+});
+
+it("offers the automatic model when the chosen one does not know the language", async () => {
+  const setup = readySetup();
+  setup.recognition = notReady("recognition", appError("unsupported_language", "Model small does not understand Thai."));
+  await open(<ServiceChoice service="recognition" />, {
+    settings: (settings) => {
+      settings.recognition.sourceLanguage = "th";
+      settings.recognition.service = { connectionId: "local", model: "small" };
+    },
+    commands: { setup_status: () => setup },
+  });
+  // Said once, by the backend.
+  expect(screen.getByText("Model small does not understand Thai.")).toBeInTheDocument();
+  expect(screen.queryByText(/The chosen model does not know Thai/)).not.toBeInTheDocument();
+  await click("Choose the model automatically");
+  await act(settingsSaved);
+  expect(getBackend().settings.recognition.service).toEqual({ connectionId: "local", model: null });
+});

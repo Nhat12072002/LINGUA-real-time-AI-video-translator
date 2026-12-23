@@ -74,7 +74,7 @@ if (params.get("gallery") === "voices") {
   const { showVoices } = await import("./VoicesGallery");
   await showVoices(params.get("part"));
 } else if (params.has("gallery")) {
-  installPreviewBackend(SCENARIOS.running, theme);
+  installPreviewBackend(SCENARIOS[isScenario(scenario) ? scenario : "running"], theme);
   const { showGallery } = await import("./Gallery");
   await showGallery();
 } else if (isScenario(scenario)) {

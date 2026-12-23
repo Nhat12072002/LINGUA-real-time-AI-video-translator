@@ -1,0 +1,190 @@
+import { Download, KeyRound, Laptop, Pencil, RotateCw, Shuffle, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import { TotalProgress, useModelSet } from "@/components/models/download-panel";
+import { cancelDownload, useStartDownloads } from "@/components/models/store";
+import { Button } from "@/components/ui/button";
+import { ErrorNotice } from "@/components/ui/error-notice";
+import { ExternalLink } from "@/components/ui/external-link";
+import { cn } from "@/lib/cn";
+import { formatBytes } from "@/lib/format";
+import { navigate } from "@/stores/router";
+import { useSettings } from "@/stores/settings";
+import { useSetup } from "@/stores/setup";
+import type { Connection, ProviderDescriptor, ServiceState } from "@/types";
+import { ConnectionDialog } from "./connection-dialog";
+import {
+  chooseService,
+  chosenService,
+  describeService,
+  isLocal,
+  LOCAL_CONNECTION,
+  SERVICE_WORDS,
+  useConnection,
+  useProvider,
+} from "./services";
+
+export interface SetupNeedProps {
+  /** From `useSetup().missing`, or `useSetup().status[service]`. Nothing is drawn when it is ready. */
+  state: ServiceState;
+  /** `false` where the user already sees the list of providers. */
+  offerChoice?: boolean;
+  className?: string;
+}
+
+/** "This job is not ready": the reason and the shortest way out. */
+export function SetupNeed({ state, offerChoice = true, className }: SetupNeedProps) {
+  if (state.ready) return null;
+  return state.missingModels.length > 0 ? (
+    <MissingModels state={state} offerChoice={offerChoice} className={className} />
+  ) : (
+    <MissingSetup state={state} offerChoice={offerChoice} className={className} />
+  );
+}
+
+const frame = "rounded-lg border border-warning/30 bg-warning/8 p-3.5";
+
+function Reason({ title, hint }: { title: string; hint?: string | null }) {
+  return (
+    <div className="flex items-start gap-2.5">
+      <TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden />
+      <div className="wrap-anywhere min-w-0 flex-1 select-text">
+        <p className="font-medium">{title}</p>
+        {hint && <p className="text-pretty text-ink-2 text-xs">{hint}</p>}
+      </div>
+    </div>
+  );
+}
+
+const fallbackTitle = (state: ServiceState) => `${SERVICE_WORDS[state.service].label} is not ready.`;
+
+function ChooseAnother({ service }: { service: ServiceState["service"] }) {
+  return (
+    <Button size="sm" icon={Shuffle} onClick={() => navigate({ page: "settings", section: SERVICE_WORDS[service].section })}>
+      Choose another provider
+    </Button>
+  );
+}
+
+function MissingModels({ state, offerChoice, className }: SetupNeedProps) {
+  const { models, sum, error, reload } = useModelSet(state.missingModels);
+  const { starting, start } = useStartDownloads();
+  const { checking, refresh } = useSetup();
+  if (error && !models) return <ErrorNotice compact error={error} onRetry={() => void reload()} className={className} />;
+  const open = models?.filter((model) => !model.installed) ?? [];
+  const failed = sum.failed[0]?.error;
+  const names = open.map((model) => model.name).join(", ");
+  return (
+    <section aria-label={fallbackTitle(state)} className={cn(frame, className)}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <div className="min-w-0 flex-1 basis-56">
+          <Reason
+            title={failed?.message ?? state.problem?.message ?? fallbackTitle(state)}
+            hint={failed ? failed.hint : names && `${names}. Works on this computer, without an account.`}
+          />
+        </div>
+        {sum.active > 0 ? (
+          <Button size="sm" onClick={() => open.forEach((model) => void cancelDownload(model.id))}>
+            Cancel download
+          </Button>
+        ) : models !== null && open.length === 0 ? (
+          // Everything is there by now, only the last check is older.
+          <Button size="sm" icon={RotateCw} busy={checking} onClick={() => void refresh()}>
+            Check again
+          </Button>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {offerChoice && <ChooseAnother service={state.service} />}
+            <Button
+              variant="primary"
+              size="sm"
+              icon={failed ? RotateCw : Download}
+              busy={starting || models === null}
+              onClick={() => void start(open.map((model) => model.id))}
+            >
+              {failed ? "Try again" : `Download ${formatBytes(sum.totalBytes - sum.loadedBytes)}`}
+            </Button>
+          </div>
+        )}
+      </div>
+      {sum.active > 0 && (
+        <div className="mt-3 pl-6.5">
+          <TotalProgress sum={sum} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** What the user can do about a connection. A key that is right does not help an account without credit. */
+function Fix({ state, connection, provider }: { state: ServiceState; connection: Connection; provider: ProviderDescriptor }) {
+  const [editing, setEditing] = useState(false);
+  const { checking, refresh } = useSetup();
+  const { service } = state;
+  const { model } = useSettings((settings) => chosenService(settings, service));
+  const code = state.problem?.code;
+  if (code === "unsupported_language" || (code === "not_found" && model !== null)) {
+    // Neither another key nor another check teaches a model a language.
+    return model === null ? null : (
+      <Button size="sm" variant="primary" onClick={() => void chooseService(service, { connectionId: connection.id, model: null })}>
+        {connection.id === LOCAL_CONNECTION ? "Choose the model automatically" : "Use the default model"}
+      </Button>
+    );
+  }
+  if (state.problem?.retryable || connection.builtin) {
+    return (
+      <Button size="sm" icon={RotateCw} busy={checking} onClick={() => void refresh()}>
+        Check again
+      </Button>
+    );
+  }
+  if (code === "quota_exceeded") {
+    return provider.keyUrl ? <ExternalLink href={provider.keyUrl}>Open your account</ExternalLink> : null;
+  }
+  const aboutKey = code === "missing_api_key" || code === "invalid_api_key";
+  return (
+    <>
+      <Button size="sm" variant="primary" icon={aboutKey ? KeyRound : Pencil} onClick={() => setEditing(true)}>
+        {code === "missing_api_key" ? "Enter a key" : aboutKey ? "Change the key" : `Set up ${connection.name}`}
+      </Button>
+      <ConnectionDialog open={editing} onOpenChange={setEditing} connection={connection} />
+    </>
+  );
+}
+
+function MissingSetup({ state, offerChoice, className }: SetupNeedProps) {
+  const { service, problem } = state;
+  const connection = useConnection(useSettings((settings) => chosenService(settings, service).connectionId));
+  const provider = useProvider(connection?.kind);
+  const localOnly = useSettings((settings) => settings.privacy.localOnly);
+  const localProvider = useProvider("local");
+  const blocked = localOnly && connection !== undefined && !isLocal(connection, provider);
+  const canUseLocal = connection?.id !== LOCAL_CONNECTION && describeService(localProvider, service) !== undefined;
+  return (
+    <section aria-label={fallbackTitle(state)} className={cn(frame, className)}>
+      <Reason
+        title={problem?.message ?? fallbackTitle(state)}
+        // The button next to it says the same.
+        hint={problem?.code === "missing_api_key" ? null : problem?.hint}
+      />
+      <div className="mt-3 flex flex-wrap items-center gap-2 pl-6.5 empty:hidden">
+        {blocked ? (
+          <Button size="sm" onClick={() => navigate({ page: "settings", section: "privacy" })}>
+            Privacy settings
+          </Button>
+        ) : (
+          connection && provider && <Fix state={state} connection={connection} provider={provider} />
+        )}
+        {canUseLocal && (
+          <Button
+            size="sm"
+            icon={Laptop}
+            onClick={() => void chooseService(service, { connectionId: LOCAL_CONNECTION, model: null })}
+          >
+            Use this computer
+          </Button>
+        )}
+        {offerChoice && <ChooseAnother service={service} />}
+      </div>
+    </section>
+  );
+}

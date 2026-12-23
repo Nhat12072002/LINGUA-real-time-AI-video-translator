@@ -1,0 +1,31 @@
+# Providers
+
+Accounts and servers, and who does which job. A **provider** is a kind of service, a **connection** is one configured account
+or server. See the parts with `?gallery&section=` and `connections`, `recognition`, `translation`, `speech`, `matrix` or `needs`
+in the preview.
+
+| Component | Props | Purpose |
+| --- | --- | --- |
+| `ConnectionList` (`connection-list`) | none | Panel with all connections: state, test, edit, delete, "Add provider" |
+| `ServiceChoice` (`service-choice`) | `service` | Who does one job, and with which model. Saves at once. Its rows reach the edges: `<Panel title="…" padded={false}><ServiceChoice service="translation"/></Panel>` |
+| `SetupNeed` (`setup-need`) | `state`, `offerChoice?`, `className?` | "This job is not ready" with the shortest way out. `useSetup().missing.map((state) => <SetupNeed key={state.service} state={state}/>)`. Draws nothing when the job is ready. `offerChoice={false}` where the list of providers is visible already |
+| `ConnectionDialog` (`connection-dialog`) | `open`, `onOpenChange`, `connection?`, `service?`, `onSaved?` | Adds a connection, or edits `connection`. `service` offers only providers that can do this job |
+| `CapabilityMatrix` (`capability-matrix`) | `service?` | What each provider can do. With `service` only this job, without it a switch. `<Panel title="…"><CapabilityMatrix/></Panel>` |
+| `ProviderMark`, `PlaceBadge`, `PrivacyNote` (`provider-mark`) | see the file | Tile, "Cloud" or "On this computer", and the sentence about what is sent where |
+
+| Hook or function (`services`) | Result |
+| --- | --- |
+| `SERVICES`, `SERVICE_WORDS[service]` | The three jobs in the order of the pipeline, and their `label`, `icon` and settings `section` |
+| `chosenService(settings, service)` | The `ServiceChoice` of a job |
+| `chooseService(service, { connectionId, model })` | Selects a connection for a job and saves it. `model: null` is the default |
+| `useConnection(id)`, `useProvider(kind)` | The connection, or the description of its provider |
+| `isLocal(connection, provider)` | True when nothing leaves this computer, also for a server on `localhost` |
+
+`useLanguageWarnings(provider, service, model)` (`language-support`) says which of the chosen languages a provider does not know.
+`useServiceModels(kind, service, connection)` (`use-service-models`) asks the account for its models.
+
+## Rules
+
+- A key lives only in the open form. It is sent once and forgotten when the form is saved or closed.
+- Messages about keys, credit and addresses come from the `AppError` of the backend. The form only finds the field they belong to.
+- What a provider can do comes from its descriptor. Only the words for it are in `capabilities.ts`.

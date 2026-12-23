@@ -30,6 +30,7 @@ import { showError, showSuccess } from "@/lib/notify";
 import { followTheme } from "@/lib/theme";
 import { start } from "@/stores/start";
 import { appError } from "@/test/backend";
+import { PROVIDER_SECTIONS } from "./ProvidersGallery";
 import { TranscriptGallery } from "./TranscriptGallery";
 
 const FONTS = ["Be Vietnam Pro", "Inter", "Segoe UI", "Arial", "Georgia"].map((name) => ({ value: name, label: name }));
@@ -287,15 +288,27 @@ function Gallery() {
   );
 }
 
+/** Parts that no page uses yet, about as wide as the settings: `?gallery&section=models`. */
+const SECTIONS: Record<string, ReactNode> = { ...PROVIDER_SECTIONS };
+
+function Section({ children }: { children: ReactNode }) {
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto flex max-w-190 flex-col gap-5 p-8">{children}</div>
+    </div>
+  );
+}
+
 /** The language list needs the stores, so they run here as well. */
 export async function showGallery() {
   followTheme();
   await start();
   const root = document.getElementById("root");
   if (!root) return;
+  const section = SECTIONS[new URLSearchParams(window.location.search).get("section") ?? ""];
   createRoot(root).render(
     <TooltipProvider>
-      <Gallery />
+      {section ? <Section>{section}</Section> : <Gallery />}
       <Toaster />
     </TooltipProvider>,
   );

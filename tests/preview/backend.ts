@@ -1,5 +1,15 @@
 /** Answers every command from memory, close enough to the real backend to click through the pages. */
-import type { AppEvent, EngineStatus, Session, Settings, SpeakerProfile, Theme, TranscriptSegment, VoiceRef } from "@/types";
+import type {
+  AppEvent,
+  Connection,
+  EngineStatus,
+  Session,
+  Settings,
+  SpeakerProfile,
+  Theme,
+  TranscriptSegment,
+  VoiceRef,
+} from "@/types";
 import { exampleStatus } from "@/test/app";
 import { appError, defaultSettings, mockBackend } from "@/test/backend";
 import * as data from "./data";
@@ -76,7 +86,8 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
   const stored = new Map(data.stateLines.map((line) => [line.id, line]));
   const addedSpeakers: SpeakerProfile[] = [];
   let voices = scenario.voices ?? data.voices;
-  let models = [...data.localModels];
+  const missing = Object.values(scenario.setup ?? {}).flatMap((state) => state.missingModels);
+  let models = data.localModels.map((model) => (missing.includes(model.id) ? { ...model, installed: false } : model));
   let timers: number[] = [];
 
   const emit = (event: AppEvent) => void backend.emit(event);
@@ -140,9 +151,12 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
     return models;
   }
 
+  const cancelled = new Set<string>();
   async function download(id: string) {
     const totalBytes = find(models, id).downloadBytes;
+    cancelled.delete(id);
     for (let part = 0; part < 1; part += 0.05) {
+      if (cancelled.has(id)) return;
       emit({
         type: "download",
         progress: {
@@ -217,34 +231,52 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
     save_connection: (args) => {
       const { apiKey, id, ...input } = object(args, "input");
       const known = connections.find((connection) => connection.id === id);
-      const base = known ?? { ...data.connections[2], id: newId(), builtin: false, hasKey: false };
-      const saved = Object.assign({ ...base }, input, { hasKey: base.hasKey || Boolean(apiKey), status: "unknown" });
-      if (known) connections.splice(connections.indexOf(known), 1, { ...known, ...saved });
-      emit({ type: "connections", connections: known ? connections : [...connections, { ...data.connections[2]!, ...saved }] });
+      const base = known ?? { ...data.connections[2]!, id: newId(), hasKey: false };
+      const state = { hasKey: base.hasKey || Boolean(apiKey), status: "unknown" as const, statusMessage: null, checkedAt: null };
+      const saved: Connection = Object.assign({ ...base }, input, state);
+      if (known) connections.splice(connections.indexOf(known), 1, saved);
+      else connections.push(saved);
+      emit({ type: "connections", connections: [...connections] });
       return saved;
     },
     delete_connection: (args) => {
       remove(connections, text(args, "id"));
       emit({ type: "connections", connections: [...connections] });
     },
-    test_connection: async () => {
+    /** A key with the word "wrong" is rejected. The result is stored when the connection exists. */
+    test_connection: async (args) => {
       await pause(700);
-      return { ok: true, latencyMs: 212, message: "Connected. 12 voices available.", error: null };
+      const input = object(args, "input");
+      const wrong = text(input, "apiKey").includes("wrong") || input["id"] === "elevenlabs";
+      const error = wrong ? appError("invalid_api_key", `${text(input, "name")} rejected the API key.`, "Check the key and what it is allowed to do.") : null;
+      const message = error?.message ?? "Connected. 12 models available.";
+      const known = connections.findIndex((connection) => connection.id === input["id"]);
+      if (known >= 0) {
+        const status = error ? ("failed" as const) : ("ready" as const);
+        connections.splice(known, 1, { ...connections[known]!, status, statusMessage: message, checkedAt: Date.now() });
+        emit({ type: "connections", connections: [...connections] });
+      }
+      return { ok: !wrong, latencyMs: 212, message, error };
     },
-    list_service_models: (args) =>
-      data.providers
-        .flatMap((provider) => provider.services)
-        .find((service) => service.service === args["service"] && service.models.length > 0)?.models ?? [],
+    list_service_models: async (args) => {
+      await pause(400);
+      const kind = connections.find((connection) => connection.id === args["connectionId"])?.kind;
+      if (kind === "open_ai_compatible") return data.serverModels;
+      const services = data.providers.find((provider) => provider.kind === kind)?.services;
+      return services?.find((service) => service.service === args["service"])?.models ?? [];
+    },
 
     list_local_models: () => models,
     download_models: ({ ids }) => {
       if (Array.isArray(ids)) for (const id of ids) void download(String(id));
     },
-    cancel_download: (args) =>
+    cancel_download: (args) => {
+      cancelled.add(text(args, "id"));
       emit({
         type: "download",
         progress: { modelId: text(args, "id"), state: "cancelled", downloadedBytes: 0, totalBytes: 1, bytesPerSecond: 0, error: null },
-      }),
+      });
+    },
     delete_model: (args) => setInstalled(text(args, "id"), false),
 
     list_voices: () => voices,
