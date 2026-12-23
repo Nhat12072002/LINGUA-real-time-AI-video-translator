@@ -3,7 +3,7 @@
 //! Knows which models are installed, creates the services that use them, and keeps the
 //! services, so that a model is loaded once and not for every session.
 
-use crate::catalog::{CATALOG, CatalogEntry};
+use crate::catalog::{self, CATALOG, CatalogEntry};
 use crate::download::ModelStore;
 use crate::recognition::{AutomaticRecognizer, LocalRecognizer, RecognitionModel};
 use crate::speech::{self, LocalVoices};
@@ -284,13 +284,13 @@ pub fn descriptor() -> ProviderDescriptor {
         name: "Automatic".into(),
         description: "Uses the best installed model for the language that is spoken.".into(),
     }];
-    recognizers.extend(RecognitionModel::ALL.iter().filter_map(|m| entry(m.id())).map(option));
+    recognizers.extend(RecognitionModel::ALL.iter().filter_map(|m| catalog::find(m.id())).map(option));
     let mut translators = vec![ModelOption {
         id: AUTOMATIC.into(),
         name: "Automatic".into(),
         description: "Uses the quick models where they are good enough, and the large one for everything else.".into(),
     }];
-    translators.extend(entry(TRANSLATION_MODEL).map(option));
+    translators.extend(catalog::find(TRANSLATION_MODEL).map(option));
     translators.push(ModelOption {
         id: QUICK.into(),
         name: QUICK_NAME.into(),
@@ -314,7 +314,8 @@ pub fn descriptor() -> ProviderDescriptor {
                 capabilities: Capabilities { context: true, glossary: true, ..Default::default() },
                 models: translators,
                 default_model: Some(AUTOMATIC.into()),
-                languages: entry(TRANSLATION_MODEL).map_or(vec![], |e| known_to(&|code| e.languages.contains(&code))),
+                languages: catalog::find(TRANSLATION_MODEL)
+                    .map_or(vec![], |e| known_to(&|code| e.languages.contains(&code))),
             },
             ServiceDescriptor {
                 service: ServiceKind::Speech,
@@ -322,7 +323,7 @@ pub fn descriptor() -> ProviderDescriptor {
                 // The voice decides about the model.
                 models: vec![],
                 default_model: None,
-                languages: known_to(&|code| speech::Model::ALL.iter().any(|m| m.speaks(code))),
+                languages: known_to(&|code| speech::MODELS.iter().any(|m| m.speaks(code))),
             },
         ],
         needs_key: false,
@@ -335,12 +336,8 @@ pub fn descriptor() -> ProviderDescriptor {
     }
 }
 
-fn entry(id: &str) -> Option<&'static CatalogEntry> {
-    CATALOG.iter().find(|e| e.id == id)
-}
-
 fn name_of(id: &str) -> &'static str {
-    entry(id).map_or(NAME, |e| e.name)
+    catalog::find(id).map_or(NAME, |e| e.name)
 }
 
 fn language_name(code: &str) -> &str {
@@ -398,17 +395,17 @@ fn speech_obstacle(
     voice_id: Option<&str>,
     language: Option<&str>,
 ) -> Option<Obstacle> {
-    let speaks = |m: &speech::Model| language.is_none_or(|code| m.speaks(code));
+    let speaks = |m: &&speech::Model| language.is_none_or(|code| m.speaks(code));
     // The model of the chosen voice, as long as it speaks the language.
     let chosen = voice_id.and_then(speech::Model::of_voice).filter(speaks);
     if let Some(model) = chosen {
-        return (!installed(model.id())).then(|| missing("The voice", &[model.id()]));
+        return (!installed(model.id)).then(|| missing("The voice", &[model.id]));
     }
-    if speech::Model::ALL.iter().any(|m| installed(m.id()) && speaks(m)) {
+    if speech::MODELS.iter().any(|m| installed(m.id) && speaks(&m)) {
         return None;
     }
-    Some(match speech::Model::ALL.iter().find(|m| speaks(m)) {
-        Some(model) => missing("The voice", &[model.id()]),
+    Some(match speech::MODELS.iter().find(speaks) {
+        Some(model) => missing("The voice", &[model.id]),
         None => {
             let language = language_name(language.unwrap_or_default());
             let message = format!("No voice on this computer speaks {language}.");
@@ -492,7 +489,7 @@ fn translation_obstacle(installed: &dyn Fn(&str) -> bool, job: &TranslationJob) 
 }
 
 fn missing(job: &str, ids: &[&str]) -> Obstacle {
-    let megabytes = ids.iter().filter_map(|id| entry(id)).map(|e| e.download_bytes()).sum::<u64>() / 1_000_000;
+    let megabytes = ids.iter().filter_map(|id| catalog::find(id)).map(|e| e.download_bytes()).sum::<u64>() / 1_000_000;
     let size =
         if megabytes >= 1000 { format!("{:.1} GB", megabytes as f32 / 1000.0) } else { format!("{megabytes} MB") };
     let (what, are) = if ids.len() == 1 { ("a model", "is") } else { ("models", "are") };

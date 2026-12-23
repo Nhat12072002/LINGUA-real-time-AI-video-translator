@@ -1,0 +1,145 @@
+//! The families of voices: how fast each one speaks clearly, and what runs it.
+
+use super::sentences::{self, Piece};
+use super::sherpa;
+use super::voices::{Preset, Speaker};
+use crate::catalog::{self, CatalogEntry};
+use lingua_types::AppResult;
+use std::path::Path;
+
+/// Effort of sentences that Supertonic cannot say as fast as others.
+const SHORT: usize = 30;
+const VERY_SHORT: usize = 15;
+
+pub struct Model {
+    /// Entry of the catalogue, and the first part of the voice ids.
+    pub id: &'static str,
+    pub name: &'static str,
+    /// Samples for each second.
+    pub rate: u32,
+    /// For a piece of this effort in a language.
+    pace: fn(language: &str, effort: usize) -> Pace,
+    open: fn(folder: &Path, threads: usize) -> AppResult<Box<dyn Engine>>,
+}
+
+/// A model in memory.
+pub trait Engine: Send {
+    /// Speaks a piece of a line. `speed` stays inside the limits of [`Pace`].
+    fn say(&mut self, text: &str, speaker: Speaker, language: &str, speed: f32) -> AppResult<Vec<f32>>;
+}
+
+/// Native speeds of a voice in one language.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pace {
+    /// Sounds natural and is understood best.
+    pub normal: f32,
+    /// Outside of these limits words get lost, so LINGUA changes the tempo of the audio instead.
+    pub slowest: f32,
+    pub fastest: f32,
+}
+
+/// Best first.
+pub static MODELS: &[Model] = &[
+    Model {
+        id: "supertonic-3",
+        name: "Supertonic 3",
+        rate: 44_100,
+        pace: supertonic_pace,
+        open: sherpa::open_supertonic,
+    },
+    Model {
+        id: "piper-vi-vais1000",
+        name: "Piper",
+        rate: 22_050,
+        pace: |_, _| Pace { normal: 1.0, slowest: 0.7, fastest: 1.3 },
+        open: sherpa::open_piper,
+    },
+];
+
+impl Model {
+    pub fn find(id: &str) -> Option<&'static Self> {
+        MODELS.iter().find(|m| m.id == id)
+    }
+
+    /// The model behind the id of a voice.
+    pub fn of_voice(voice_id: &str) -> Option<&'static Self> {
+        Preset::find(voice_id).map(|p| p.model())
+    }
+
+    pub fn entry(&self) -> &'static CatalogEntry {
+        catalog::find(self.id).expect("every voice model is in the catalogue")
+    }
+
+    pub fn speaks(&self, language: &str) -> bool {
+        self.entry().languages.iter().any(|l| l.eq_ignore_ascii_case(language))
+    }
+
+    pub fn is_installed(&self, root: &Path) -> bool {
+        self.is_complete(&root.join(self.id))
+    }
+
+    /// Whether all files are there. Some libraries end the whole program when one is missing.
+    pub fn is_complete(&self, folder: &Path) -> bool {
+        self.entry().files.iter().all(|f| folder.join(f.path).is_file())
+    }
+
+    pub fn open(&self, folder: &Path, threads: usize) -> AppResult<Box<dyn Engine>> {
+        (self.open)(folder, threads)
+    }
+
+    pub fn pace(&self, language: &str, piece: &Piece) -> Pace {
+        (self.pace)(language, sentences::effort(&piece.text))
+    }
+}
+
+/// Measured with a recogniser on eight sentences in each language, spoken by F1 and M2.
+/// Inside of these limits about 3 % of the characters are wrong at most. Not far above
+/// `fastest` it is 10 to 50 % in most languages. Slow Vietnamese loses words and gets
+/// pauses of several seconds.
+///
+/// Supertonic cannot hurry through a short sentence: it says only a part of it, or nothing.
+/// Measured with the same recogniser on one to eight words, spoken by two to ten voices.
+fn supertonic_pace(language: &str, effort: usize) -> Pace {
+    let (normal, slowest, fastest) = match language {
+        // At 1.4 only 23 of 52 very short sentences were understood, at 1.2 102 of 116, at 1.0 111 of 118.
+        "vi" if effort <= VERY_SHORT => (1.0, 0.8, 1.0),
+        "vi" => (1.4, 1.25, 1.65),
+        "fr" => (1.15, 0.9, 1.45),
+        "de" | "es" => (1.1, 0.9, 1.3),
+        "en" | "pt" => (1.05, 0.8, 1.25),
+        "it" => (1.0, 0.8, 1.25),
+        "id" | "ru" => (1.05, 0.9, 1.2),
+        "ko" => (1.0, 0.8, 1.2),
+        "hi" => (1.0, 0.8, 1.15),
+        "ja" => (0.95, 0.8, 1.1),
+        // Not measured.
+        _ => (1.05, 0.9, 1.2),
+    };
+    // For example Vietnamese: 27 of 28 at 1.4, 19 of 28 at 1.65.
+    Pace { normal, slowest, fastest: if effort <= SHORT { normal } else { fastest } }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_model_has_voices_and_files_to_download() {
+        for model in MODELS {
+            assert!(!model.entry().languages.is_empty() && !model.entry().files.is_empty(), "{}", model.id);
+            assert!(super::super::voices::PRESETS.iter().any(|p| p.model().id == model.id), "{}", model.id);
+        }
+    }
+
+    #[test]
+    fn the_normal_pace_is_inside_of_the_limits() {
+        for model in MODELS {
+            for language in model.entry().languages {
+                for effort in [1, VERY_SHORT, SHORT, 100] {
+                    let Pace { normal, slowest, fastest } = (model.pace)(language, effort);
+                    assert!(slowest < normal && normal <= fastest, "{} {language}", model.id);
+                }
+            }
+        }
+    }
+}

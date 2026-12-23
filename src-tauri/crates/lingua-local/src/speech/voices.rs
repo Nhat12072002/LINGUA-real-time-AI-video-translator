@@ -1,20 +1,24 @@
 //! The voices of the local models, with what their makers say about them.
 
-use super::Model;
+use super::models::Model;
 use lingua_types::{Gender, LOCAL_CONNECTION_ID, Voice};
 
-/// Languages of Supertonic 3, which uses the same codes as LINGUA.
-const SUPERTONIC_LANGUAGES: &[&str] = &[
-    "vi", "en", "ja", "ko", "fr", "de", "es", "pt", "it", "ru", "ar", "hi", "id", "nl", "pl", "tr", "uk", "cs", "sv",
-    "da", "fi", "el", "hu", "ro", "bg", "sk", "hr", "lt", "lv", "et", "sl",
-];
+/// The voice inside a model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Speaker(usize);
+
+impl Speaker {
+    pub fn number(self) -> i32 {
+        self.0 as i32
+    }
+}
 
 pub struct Preset {
     /// Part of the voice id, so it must never change.
     id: &'static str,
-    pub model: Model,
-    /// Number of the speaker inside the model.
-    pub speaker: i32,
+    /// Id of the model.
+    model: &'static str,
+    pub speaker: Speaker,
     name: &'static str,
     gender: Gender,
     age: Option<&'static str>,
@@ -25,14 +29,15 @@ pub struct Preset {
 
 const fn supertonic(
     id: &'static str,
-    speaker: i32,
+    speaker: usize,
     name: &'static str,
     age: Option<&'static str>,
     description: &'static str,
     tags: &'static [&'static str],
 ) -> Preset {
     let gender = if speaker < 5 { Gender::Female } else { Gender::Male };
-    Preset { id, model: Model::Supertonic, speaker, name, gender, age, accent: None, description, tags }
+    let speaker = Speaker(speaker);
+    Preset { id, model: "supertonic-3", speaker, name, gender, age, accent: None, description, tags }
 }
 
 /// Descriptions of the Supertonic voices: <https://github.com/supertone-inc/supertonic-py/blob/main/docs/voices.md>.
@@ -120,8 +125,8 @@ pub const PRESETS: &[Preset] = &[
     ),
     Preset {
         id: "vais1000",
-        model: Model::Piper,
-        speaker: 0,
+        model: "piper-vi-vais1000",
+        speaker: Speaker(0),
         name: "VAIS1000",
         gender: Gender::Female,
         age: None,
@@ -136,17 +141,22 @@ impl Preset {
         PRESETS.iter().find(|p| p.voice_id() == voice_id)
     }
 
+    pub fn model(&self) -> &'static Model {
+        Model::find(self.model).expect("every voice has a model")
+    }
+
     fn voice_id(&self) -> String {
-        format!("{}/{}", self.model.id(), self.id)
+        format!("{}/{}", self.model, self.id)
     }
 
     pub fn voice(&self, installed: bool) -> Voice {
+        let (model, entry) = (self.model(), self.model().entry());
         Voice {
             connection_id: LOCAL_CONNECTION_ID.into(),
             voice_id: self.voice_id(),
             name: self.name.into(),
-            provider_name: self.model.name().into(),
-            languages: languages(self.model).iter().map(|l| (*l).into()).collect(),
+            provider_name: model.name.into(),
+            languages: entry.languages.iter().map(|l| (*l).into()).collect(),
             accent: self.accent.map(Into::into),
             gender: self.gender,
             age: self.age.map(Into::into),
@@ -154,24 +164,16 @@ impl Preset {
             tags: self.tags.iter().map(|t| (*t).into()).collect(),
             styles: vec![],
             installed,
-            model_id: Some(self.model.id().into()),
-            license: Some(self.model.license().into()),
+            model_id: Some(model.id.into()),
+            license: Some(entry.license.into()),
             favorite: false,
         }
-    }
-}
-
-pub fn languages(model: Model) -> &'static [&'static str] {
-    match model {
-        Model::Supertonic => SUPERTONIC_LANGUAGES,
-        Model::Piper => &["vi"],
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lingua_types::find_language;
     use std::collections::HashSet;
 
     #[test]
@@ -180,13 +182,7 @@ mod tests {
         assert_eq!(ids.len(), PRESETS.len());
         assert!(ids.contains("supertonic-3/F1") && ids.contains("piper-vi-vais1000/vais1000"));
         let male = Preset::find("supertonic-3/M5").unwrap();
-        assert_eq!((male.speaker, male.gender), (9, Gender::Male));
+        assert_eq!((male.speaker.number(), male.gender), (9, Gender::Male));
         assert!(Preset::find("supertonic-3/X1").is_none());
-    }
-
-    #[test]
-    fn languages_are_known_to_lingua() {
-        assert_eq!(SUPERTONIC_LANGUAGES.len(), 31);
-        assert!(SUPERTONIC_LANGUAGES.iter().all(|l| find_language(l).is_some_and(|k| k.code == *l)));
     }
 }
