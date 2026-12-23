@@ -1,6 +1,6 @@
 //! Turns heard audio into lines of text, one after the other.
 
-use super::{Book, Session, needs_user, new_id, translate, wants_translation};
+use super::{Session, needs_user, new_id, translate, wants_translation};
 use crate::board::Work;
 use crate::language;
 use crate::queue::{Heard, HeardKind};
@@ -8,8 +8,8 @@ use crate::text::{self, Piece};
 use lingua_audio::dsp::pitch;
 use lingua_providers::{Recognition, RecognitionRequest};
 use lingua_types::{
-    AppError, ErrorCode, LatencyMode, Settings, TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceStatus,
-    Word, same_language,
+    AppError, ErrorCode, LatencyMode, SegmentLatency, Settings, TranscriptSegment, TranscriptionStatus,
+    TranslationStatus, VoiceStatus, Word, same_language,
 };
 use std::sync::Arc;
 use std::time::Instant;
@@ -175,24 +175,28 @@ impl Desk {
             line.source_language = language;
             if is_new {
                 line.original_text = text;
-                line.translation_status = TranslationStatus::Pending;
+                line.translation_status = waiting(line);
+                line.latency = SegmentLatency::default();
                 // Ends the work on the shorter text before it can take the new one.
                 guess = None;
             }
         };
         let partial = match &mut self.partial {
             Some(partial) if partial.index == heard.index => {
-                session.change(partial.sequence, fill);
+                session.reword(&mut session.book(), partial.sequence, fill);
                 partial
             }
             _ => {
                 self.drop_partial();
-                let sequence = session.add(fill);
+                let sequence = session.add(&mut session.book(), fill).sequence;
                 self.partial.insert(Partial { index: heard.index, sequence, guess: None })
             }
         };
         // The words so far are not the whole line. In the cloud a guess would be paid as well.
-        let is_free = || session.translation().on().is_some_and(|t| t.service.info.is_local);
+        let is_free = || {
+            let is_sketched = session.sketch().is_some_and(|s| s.is_final(&session));
+            !is_sketched && session.translation().on().is_some_and(|t| t.service.info.is_local)
+        };
         if is_new && settled && translate && is_free() {
             guess = Some(translate::guess(&session, partial.sequence));
         }
@@ -343,9 +347,14 @@ impl Desk {
         let (partial, mut guess) = self.partial.take().map_or((None, None), |p| (Some(p.sequence), p.guess));
 
         let mut guessed = false;
+        let delay_ms = (session.clock.now_ms() - piece.end_ms).max(0) as u32;
         let fill = |line: &mut TranscriptSegment| {
             let has_guess = matches!(line.translation_status, TranslationStatus::Translating | TranslationStatus::Done);
-            guessed = translate && has_guess && line.original_text == piece.text && line.target_language == target;
+            let is_same = line.original_text == piece.text && line.target_language == target;
+            guessed = translate && has_guess && is_same;
+            if translate && is_same && line.translated_text.is_some() {
+                line.latency.subtitle_delay_ms.get_or_insert(delay_ms);
+            }
             line.start_ms = piece.start_ms;
             line.end_ms = piece.end_ms;
             line.original_text = piece.text.clone();
@@ -357,7 +366,7 @@ impl Desk {
                 line.translated_text = None;
                 line.translation_status = TranslationStatus::Skipped;
             } else if !guessed {
-                line.translation_status = TranslationStatus::Pending;
+                line.translation_status = waiting(line);
             }
             if !guessed {
                 // Ends the work on the shorter text before somebody else can take the line.
@@ -367,43 +376,28 @@ impl Desk {
             line.words = words;
             line.latency.recognition_ms = Some(origin.recognition_ms);
         };
-        // The place in the spoken dialogue is taken now, because translations can arrive in
-        // another order.
-        let expect = |sequence| {
-            if let Some(voice) = &voice {
-                voice.expect(sequence, piece.end_ms);
-            }
-        };
-        let remember = |book: &mut Book, sequence| {
-            let name = book.speaker_name(origin.speaker_id.as_deref());
-            book.conversation.add(sequence, piece.end_ms, name, &piece.text);
-        };
-
-        let Some(sequence) = partial else {
-            let sequence = session.add(fill);
-            expect(sequence);
-            remember(&mut session.book(), sequence);
-            if translate {
-                translate::spawn(&session, sequence, None);
-            }
-            return;
-        };
-        // A guess can be finished at any moment, and then everything has to be in its place.
-        expect(sequence);
         let line = {
+            // A translation can be ready at any moment. Whoever brings it needs the book first,
+            // so by then the line has its place in the dialogue and in the queue of the voice.
             let mut book = session.book();
-            let line = session.change_in(&mut book, sequence, fill);
-            remember(&mut book, sequence);
+            let line = match partial {
+                Some(sequence) => session.reword(&mut book, sequence, fill),
+                None => Some(session.add(&mut book, fill)),
+            };
+            let Some(line) = line else { return };
+            if let Some(voice) = &voice {
+                voice.expect(line.sequence, piece.end_ms);
+            }
+            let name = book.speaker_name(origin.speaker_id.as_deref());
+            book.conversation.add(line.sequence, piece.end_ms, name, &piece.text);
             line
         };
         if let Some(guess) = guess {
             guess.disarm();
         }
-        if !guessed {
-            if translate {
-                translate::spawn(&session, sequence, None);
-            }
-        } else if let Some(line) = line.filter(|l| l.translation_status == TranslationStatus::Done) {
+        if translate && !guessed {
+            translate::spawn(&session, line.sequence, None);
+        } else if guessed && line.translation_status == TranslationStatus::Done {
             session.stats().subtitle_delay.record(line.latency.subtitle_delay_ms.unwrap_or_default());
             translate::complete(&session, &line);
         }
@@ -440,14 +434,19 @@ impl Desk {
                 self.session.change(partial.sequence, fill);
             }
             None => {
-                self.session.add(fill);
+                self.session.add(&mut self.session.book(), fill);
             }
         }
         self.session.board.problem("A line could not be recognised", &error);
     }
 }
 
-fn needs_translation(language: Option<&str>, settings: &Settings) -> bool {
+/// Status of a line that got new words. The translation of the old ones stays visible for now.
+fn waiting(line: &TranscriptSegment) -> TranslationStatus {
+    if line.translated_text.is_some() { TranslationStatus::Draft } else { TranslationStatus::Pending }
+}
+
+pub(super) fn needs_translation(language: Option<&str>, settings: &Settings) -> bool {
     let is_foreign = language.is_none_or(|l| !same_language(l, &settings.translation.target_language));
     is_foreign && wants_translation(settings)
 }

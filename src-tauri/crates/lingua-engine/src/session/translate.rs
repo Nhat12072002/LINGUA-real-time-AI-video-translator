@@ -1,12 +1,12 @@
 //! Translates finished lines.
 
-use super::{Breaker, Session, Slot, unix_ms};
+use super::{Book, Breaker, Session, Slot, unix_ms};
 use crate::board::Work;
 use crate::context::matching_glossary;
 use crate::ports::Service;
 use lingua_providers::{TranslationRequest, Translator};
 use lingua_types::{
-    AppError, AppEvent, AppResult, ErrorCode, TranscriptSegment, TranscriptionStatus, TranslationStatus,
+    AppError, AppEvent, AppResult, ErrorCode, Settings, TranscriptSegment, TranscriptionStatus, TranslationStatus,
 };
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -65,14 +65,18 @@ pub(super) fn guess(session: &Arc<Session>, sequence: i64) -> DropGuard {
         if outcome.is_ok() || cancel.is_cancelled() {
             return;
         }
-        let line = session.change(sequence, |l| {
-            if l.translation_status == TranslationStatus::Translating {
-                l.translation_status = TranslationStatus::Pending;
-            }
-        });
+        let line = {
+            let mut book = session.book();
+            let is_draft = book.drafts.contains_key(&sequence);
+            session.change_in(&mut book, sequence, |l| {
+                if l.translation_status == TranslationStatus::Translating {
+                    l.translation_status = if is_draft { TranslationStatus::Draft } else { TranslationStatus::Pending };
+                }
+            })
+        };
         // The finished line tries again, and then the user hears about it.
         let waits = |l: &TranscriptSegment| {
-            l.transcription_status == TranscriptionStatus::Final && l.translation_status == TranslationStatus::Pending
+            l.transcription_status == TranscriptionStatus::Final && l.translation_status.is_open()
         };
         if line.is_some_and(|l| waits(&l)) {
             spawn(&session, sequence, None);
@@ -126,16 +130,16 @@ async fn translate(
             .with_hint("Choose a faster translation provider."));
     }
 
-    let Some(request) = take(session, sequence, cancel) else { return Ok(()) };
+    let Some((request, visible)) = take(session, sequence, cancel) else { return Ok(()) };
     let is_new = before.is_none();
-    let draft = Arc::new(Draft {
+    let growing = Arc::new(Growing {
         session: session.clone(),
         sequence,
         original: request.text.clone(),
-        before,
+        before: visible,
         shown: Mutex::new(Some(Instant::now())),
     });
-    let _end_of_draft = EndOfDraft(draft.clone());
+    let _end = EndOfGrowth(growing.clone());
     let started = Instant::now();
     let line_end_ms = session.book().line(sequence).map_or(0, |l| l.end_ms);
     let translated = {
@@ -143,8 +147,8 @@ async fn translate(
         session
             .patiently(&stage.breaker, stage.service.info.is_local, line_end_ms, || {
                 let (worker, request) = (stage.service.worker.clone(), request.clone());
-                let (cancel, draft) = (cancel.clone(), draft.clone());
-                async move { worker.translate_live(&request, &cancel, Arc::new(move |text| draft.show(text))).await }
+                let (cancel, growing) = (cancel.clone(), growing.clone());
+                async move { worker.translate_live(&request, &cancel, Arc::new(move |text| growing.show(text))).await }
             })
             .await?
     };
@@ -155,7 +159,8 @@ async fn translate(
     let delay_ms = (session.clock.now_ms() - line_end_ms).max(0) as u32;
     session.stats().translation.record(translation_ms);
     let mut current = false;
-    let line = session.change(sequence, |l| {
+    let mut book = session.book();
+    let line = session.change_in(&mut book, sequence, |l| {
         // The line got more words, or the user was faster and has corrected it.
         current = l.original_text == request.text && l.translation_status == TranslationStatus::Translating;
         if current {
@@ -164,13 +169,18 @@ async fn translate(
             l.translation_status = TranslationStatus::Done;
             l.error = None;
             l.latency.translation_ms = Some(translation_ms);
-            l.latency.subtitle_delay_ms = Some(delay_ms);
+            // A draft of the same words was there earlier.
+            l.latency.subtitle_delay_ms.get_or_insert(delay_ms);
         }
     });
+    if current {
+        book.drafts.remove(&sequence);
+    }
+    drop(book);
     // A line that is still being spoken is completed when it ends.
     if let Some(line) = line.filter(|l| current && l.transcription_status == TranscriptionStatus::Final) {
         if is_new {
-            session.stats().subtitle_delay.record(delay_ms);
+            session.stats().subtitle_delay.record(line.latency.subtitle_delay_ms.unwrap_or(delay_ms));
         }
         complete(session, &line);
     }
@@ -178,17 +188,17 @@ async fn translate(
 }
 
 /// A translation that is still being written. The windows see it grow, but it is not stored.
-struct Draft {
+struct Growing {
     session: Arc<Session>,
     sequence: i64,
     original: String,
-    /// The translation the line had before, when it is translated again.
+    /// The translation the line had before.
     before: Option<String>,
     /// Time of the last state that was shown. `None` after the end.
     shown: Mutex<Option<Instant>>,
 }
 
-impl Draft {
+impl Growing {
     fn show(&self, text: &str) {
         let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
         if shown.is_none_or(|at| at.elapsed() < DRAFT_PACE) {
@@ -198,10 +208,13 @@ impl Draft {
         self.write(Some(text.to_owned()));
     }
 
-    /// Does nothing when somebody else has finished the line. A longer text that is visible
-    /// already stays until this one has caught up with it.
+    /// Does nothing when somebody else has finished the line. A draft of the whole line is better
+    /// than half a translation, and a longer text stays until this one has caught up with it.
     fn write(&self, text: Option<String>) {
         let mut book = self.session.book();
+        if book.line(self.sequence).is_none_or(|l| book.has_draft(l)) {
+            return;
+        }
         let Some(line) = book.lines.get_mut(&self.sequence) else { return };
         let is_behind = match (&line.translated_text, &text) {
             (Some(visible), Some(text)) => text.len() <= visible.len(),
@@ -219,9 +232,9 @@ impl Draft {
 }
 
 /// Takes half a translation back when the work ends without a result.
-struct EndOfDraft(Arc<Draft>);
+struct EndOfGrowth(Arc<Growing>);
 
-impl Drop for EndOfDraft {
+impl Drop for EndOfGrowth {
     fn drop(&mut self) {
         // The model may still write for a moment.
         *self.0.shown.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -229,16 +242,25 @@ impl Drop for EndOfDraft {
     }
 }
 
-/// Takes a line that waits. The look and the mark happen under one lock, because the line can be
-/// finished at any moment, and then somebody else works on it.
-fn take(session: &Session, sequence: i64, cancel: &CancellationToken) -> Option<TranslationRequest> {
-    let settings = session.settings();
+/// Takes a line that waits, and tells which translation of it is visible. The look and the mark
+/// happen under one lock, because the line can be finished at any moment, and then somebody else
+/// works on it.
+fn take(session: &Session, sequence: i64, cancel: &CancellationToken) -> Option<(TranslationRequest, Option<String>)> {
     let mut book = session.book();
-    let waits = book.line(sequence)?.translation_status == TranslationStatus::Pending;
-    if !waits || cancel.is_cancelled() {
+    if !waits(book.line(sequence)?) || cancel.is_cancelled() {
         return None;
     }
     let line = session.change_in(&mut book, sequence, |l| l.translation_status = TranslationStatus::Translating)?;
+    Some((request(&book, &line, &session.settings()), line.translated_text))
+}
+
+/// Nobody works on the line.
+fn waits(line: &TranscriptSegment) -> bool {
+    matches!(line.translation_status, TranslationStatus::Pending | TranslationStatus::Draft)
+}
+
+/// What a translator should know about a line.
+pub(super) fn request(book: &Book, line: &TranscriptSegment, settings: &Settings) -> TranslationRequest {
     let target = settings.translation.target_language.clone();
     let source = line.source_language.as_deref();
     let glossary = if settings.translation.use_glossary {
@@ -247,43 +269,59 @@ fn take(session: &Session, sequence: i64, cancel: &CancellationToken) -> Option<
         vec![]
     };
     let count = settings.translation.context_lines as usize;
-    Some(TranslationRequest {
+    TranslationRequest {
         text: line.original_text.clone(),
         source_language: line.source_language.clone(),
         style: settings.translation.style,
         speaker: book.speaker_name(line.speaker_id.as_deref()),
-        context: book.conversation.before(sequence, line.start_ms, count),
+        context: book.conversation.before(line.sequence, line.start_ms, count),
         glossary,
         target_language: target,
-    })
+    }
 }
 
 fn waiting_behind(session: &Session, sequence: i64) -> usize {
-    let book = session.book();
-    let waits = |l: &TranscriptSegment| {
-        l.translation_status == TranslationStatus::Pending && l.transcription_status != TranscriptionStatus::Partial
-    };
-    book.lines.range(sequence + 1..).filter(|(_, l)| waits(l)).count()
+    let is_final = |l: &TranscriptSegment| l.transcription_status != TranscriptionStatus::Partial;
+    session.book().lines.range(sequence + 1..).filter(|(_, l)| is_final(l) && waits(l)).count()
 }
 
 fn skip(session: &Session, sequence: i64) {
-    session.change(sequence, |l| l.translation_status = TranslationStatus::Skipped);
+    let mut book = session.book();
+    let was_draft = book.drafts.remove(&sequence).is_some();
+    session.change_in(&mut book, sequence, |l| {
+        l.translation_status = TranslationStatus::Skipped;
+        if was_draft {
+            l.translated_text = None;
+        }
+    });
+    drop(book);
     if let Some(voice) = session.voice().on() {
         voice.forget(sequence);
     }
 }
 
-/// The original stays visible, the translation does not come.
+/// The original stays visible, and so does the draft when there is one for all words of the line.
 fn failed(session: &Session, sequence: i64, before: Option<String>, error: &AppError) {
     if error.is_cancelled() {
         return;
     }
-    session.change(sequence, |l| {
-        l.translation_status = TranslationStatus::Failed;
-        l.translated_text = before;
-        l.error = Some(error.message.clone());
+    let mut book = session.book();
+    let has_draft = book.line(sequence).is_some_and(|l| book.has_draft(l));
+    let line = session.change_in(&mut book, sequence, |l| {
+        if has_draft {
+            l.translation_status = TranslationStatus::Done;
+        } else {
+            l.translation_status = TranslationStatus::Failed;
+            l.translated_text = before;
+            l.error = Some(error.message.clone());
+        }
     });
-    if let Some(voice) = session.voice().on() {
+    book.drafts.remove(&sequence);
+    drop(book);
+    if let Some(line) = line.filter(|_| has_draft) {
+        session.stats().subtitle_delay.record(line.latency.subtitle_delay_ms.unwrap_or_default());
+        complete(session, &line);
+    } else if let Some(voice) = session.voice().on() {
         voice.forget(sequence);
     }
     session.board.problem("A line could not be translated", error);

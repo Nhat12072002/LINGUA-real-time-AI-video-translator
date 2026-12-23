@@ -222,6 +222,10 @@ impl Services for Desk {
         })
     }
 
+    fn quick_translator(&self, _: &Settings) -> Option<Service<dyn Translator>> {
+        None
+    }
+
     fn synthesizer(&self, settings: &Settings) -> AppResult<Service<dyn SpeechSynthesizer>> {
         let target = &settings.translation.target_language;
         let account = self.speaking(settings)?;

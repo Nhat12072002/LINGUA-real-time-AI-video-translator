@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! listen (thread) ─ HeardQueue ─ recognize ─ translate ─ voice
-//!             └ write (thread) ┘
+//!             └ write (thread) ┘         └ sketch
 //! ```
 //!
 //! The stages share a [`Session`]. Every change of a line goes through
@@ -13,6 +13,7 @@ mod listen;
 mod monitor;
 mod recognize;
 mod reconfigure;
+mod sketch;
 mod translate;
 mod voice;
 mod write;
@@ -32,11 +33,12 @@ use lingua_types::{
     AppError, AppEvent, AppResult, CaptureInfo, CaptureSource, EngineState, ErrorCode, GlossaryEntry, SegmentLatency,
     Settings, SpeakerProfile, TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceStatus,
 };
+use sketch::Sketch;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 pub(crate) use translate::Translation;
@@ -64,6 +66,8 @@ pub(crate) struct Session {
     /// Ends only the listening, so that the last lines can still be finished.
     pub hush: CancellationToken,
     pub stats: Mutex<Stats>,
+    /// A line has words that nobody has translated yet.
+    new_words: Notify,
     tasks: TaskTracker,
     record: Mutex<lingua_types::Session>,
     settings: watch::Sender<Arc<Settings>>,
@@ -84,6 +88,7 @@ struct Stages {
     recognition: Arc<Recognition>,
     identifier: Option<Arc<dyn SpeakerIdentifier>>,
     translation: Slot<Translation>,
+    sketch: Option<Arc<Sketch>>,
     voice: Slot<Voice>,
 }
 
@@ -124,6 +129,8 @@ impl<T> Slot<T> {
 pub(crate) struct Book {
     lines: BTreeMap<i64, TranscriptSegment>,
     next: i64,
+    /// For lines that nobody has finished: the words that their visible translation belongs to.
+    drafts: BTreeMap<i64, String>,
     pub conversation: Conversation,
     pub speakers: SpeakerTracker,
     pub language: LanguageTracker,
@@ -292,6 +299,7 @@ impl Session {
             cancel: CancellationToken::new(),
             hush: CancellationToken::new(),
             stats: Mutex::default(),
+            new_words: Notify::new(),
             tasks: TaskTracker::new(),
             record: Mutex::new(record),
             settings: watch::Sender::new(Arc::new(settings)),
@@ -301,6 +309,7 @@ impl Session {
                 recognition: Arc::new(Recognition { service: recognizer.clone(), breaker: Breaker::default() }),
                 identifier: identifier.clone(),
                 translation: Slot::Off,
+                sketch: None,
                 voice: Slot::Off,
             }),
             failure: watch::Sender::new(None),
@@ -311,16 +320,19 @@ impl Session {
         // From here on, every early return has to end what was started.
         let guard = session.cancel.clone().drop_guard();
 
-        let (stream, (), (), translation, voice) = tokio::try_join!(
+        let quick = sketch::wanted(&session, &session.settings());
+        let (stream, (), (), translation, sketch, voice) = tokio::try_join!(
             session.open_capture(),
             recognizer.worker.prepare(),
             async { if let Some(i) = identifier { i.prepare().await } else { Ok(()) } },
             optional(translator, Translation::open),
+            async { Ok(Sketch::open(quick).await) },
             optional(synthesizer, |s| Voice::open(&session, s)),
         )?;
         {
             let mut stages = session.stages_mut();
             stages.translation = translation.map_or(Slot::Off, Slot::On);
+            stages.sketch = sketch;
             stages.voice = voice.map_or(Slot::Off, Slot::On);
         }
         let live = recognizer.worker.listen().await?;
@@ -356,6 +368,7 @@ impl Session {
         self.capture_changed(info, stream.control.clone());
         listen::spawn(self.clone(), stream, detector, live);
         self.tasks.spawn(recognize::run(self.clone()));
+        self.tasks.spawn(sketch::run(self.clone()));
         self.tasks.spawn(monitor::run(self.clone()));
         self.tasks.spawn(reconfigure::run(self.clone()));
     }
@@ -436,14 +449,17 @@ impl Session {
         self.stages().translation.clone()
     }
 
+    fn sketch(&self) -> Option<Arc<Sketch>> {
+        self.stages().sketch.clone()
+    }
+
     pub fn voice(&self) -> Slot<Voice> {
         self.stages().voice.clone()
     }
 
-    /// Adds a line at the end of the dialogue and returns its position.
-    fn add(&self, fill: impl FnOnce(&mut TranscriptSegment)) -> i64 {
+    /// Adds a line at the end of the dialogue.
+    fn add(&self, book: &mut Book, fill: impl FnOnce(&mut TranscriptSegment)) -> TranscriptSegment {
         let now = unix_ms();
-        let mut book = self.book();
         let sequence = book.next;
         book.next += 1;
         let mut line = TranscriptSegment {
@@ -469,11 +485,11 @@ impl Session {
         };
         fill(&mut line);
         self.publish(&line);
-        book.lines.insert(sequence, line);
+        book.lines.insert(sequence, line.clone());
         if book.lines.len() > MAX_LINES {
             book.lines.pop_first();
         }
-        sequence
+        line
     }
 
     /// Changes a line. `None` when the line does not exist any more.
@@ -499,12 +515,32 @@ impl Session {
         Some(line.clone())
     }
 
+    /// Gives a line other words. A translation that is visible belongs to the words before.
+    fn reword(
+        &self,
+        book: &mut Book,
+        sequence: i64,
+        edit: impl FnOnce(&mut TranscriptSegment),
+    ) -> Option<TranscriptSegment> {
+        let before = book.line(sequence)?;
+        let words = before.translated_text.is_some().then(|| before.original_text.clone());
+        let line = self.change_in(book, sequence, edit)?;
+        if let Some(words) = words.filter(|words| *words != line.original_text) {
+            book.drafts.entry(sequence).or_insert(words);
+        }
+        if !line.translation_status.is_open() {
+            book.drafts.remove(&sequence);
+        }
+        Some(line)
+    }
+
     /// Always called with the book locked, so receivers see the changes in order.
     fn publish(&self, line: &TranscriptSegment) {
         if line.transcription_status != TranscriptionStatus::Partial {
             self.ports.journal.segment(line);
         }
         self.ports.events.event(AppEvent::Segment { segment: line.clone() });
+        self.new_words.notify_one();
     }
 
     /// Removes a line that turned out to be nothing. Finished lines stay.
@@ -513,6 +549,7 @@ impl Session {
         if book.line(sequence).is_some_and(|l| l.transcription_status == TranscriptionStatus::Partial)
             && let Some(line) = book.lines.remove(&sequence)
         {
+            book.drafts.remove(&sequence);
             self.ports.events.event(AppEvent::SegmentRemoved { segment_id: line.id });
         }
     }
@@ -655,10 +692,20 @@ impl Session {
         let open: Vec<i64> = self.book().lines.keys().copied().collect();
         for sequence in open {
             self.remove_partial(sequence);
-            self.change(sequence, |l| {
-                if matches!(l.translation_status, TranslationStatus::Pending | TranslationStatus::Translating) {
+            let mut book = self.book();
+            let has_draft = book.line(sequence).is_some_and(|l| book.has_draft(l));
+            let words = book.drafts.remove(&sequence);
+            self.change_in(&mut book, sequence, |l| {
+                if !l.translation_status.is_open() {
+                    // Somebody has finished this line.
+                } else if has_draft {
+                    l.translation_status = TranslationStatus::Done;
+                } else {
                     l.translation_status = TranslationStatus::Failed;
                     l.error = Some("LINGUA was stopped before this line was translated.".into());
+                    if words.is_some() {
+                        l.translated_text = None;
+                    }
                 }
                 if matches!(
                     l.voice_status,

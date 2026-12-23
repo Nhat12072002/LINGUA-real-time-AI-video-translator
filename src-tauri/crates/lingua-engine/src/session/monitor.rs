@@ -42,7 +42,8 @@ fn metrics(session: &Session, cpu_percent: f32, memory_mb: u32, connected: bool)
     // Older lines are finished long ago.
     for line in session.book().lines.values().rev().take(100) {
         let done = line.transcription_status != TranscriptionStatus::Partial;
-        waiting_translation += u32::from(done && line.translation_status == TranslationStatus::Pending);
+        let waits = matches!(line.translation_status, TranslationStatus::Pending | TranslationStatus::Draft);
+        waiting_translation += u32::from(done && waits);
         waiting_voice += u32::from(matches!(line.voice_status, VoiceStatus::Pending | VoiceStatus::Ready));
     }
     let stats = session.stats();

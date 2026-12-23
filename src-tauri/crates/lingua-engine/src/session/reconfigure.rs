@@ -1,6 +1,9 @@
 //! Carries changed settings into the running session.
 
-use super::{Breaker, Recognition, Session, Slot, Translation, Voice, listen, listening_source, wants_translation};
+use super::{
+    Breaker, Recognition, Session, Sketch, Slot, Translation, Voice, listen, listening_source, sketch,
+    wants_translation,
+};
 use lingua_types::{ActiveService, AppResult, Settings};
 use std::sync::Arc;
 
@@ -67,7 +70,12 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, stale: &[
         let identifier = wanted.then(|| session.ports.services.speaker_identifier(new)).flatten();
         session.stages_mut().identifier = identifier;
     }
-    let translation = |s: &Settings| (wants_translation(s), s.translation.service.clone());
+    // On this computer the mode and the languages decide which model translates.
+    let model = |s: &Settings| {
+        let (target, source) = (s.translation.target_language.clone(), s.recognition.source_language.clone());
+        (s.recognition.latency_mode, target, source)
+    };
+    let translation = |s: &Settings| (wants_translation(s), s.translation.service.clone(), model(s));
     let renewed = match session.translation() {
         Slot::On(stage) => is_stale(&stage.service.info),
         Slot::Broken(_) => !stale.is_empty(),
@@ -75,6 +83,12 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, stale: &[
     };
     if general || renewed || translation(old) != translation(new) {
         change_translation(session, new).await;
+    }
+    let drafts = |s: &Settings| (wants_translation(s), s.recognition.live_preview, model(s));
+    if general || !stale.is_empty() || drafts(old) != drafts(new) {
+        let sketch = Sketch::open(sketch::wanted(session, new)).await;
+        session.stages_mut().sketch = sketch;
+        session.new_words.notify_one();
     }
     let speech = |s: &Settings| {
         let language = &s.translation.target_language;

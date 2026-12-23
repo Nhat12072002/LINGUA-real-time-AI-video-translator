@@ -301,6 +301,12 @@ pub struct Script {
     pub hold_translation: AtomicBool,
     /// The translator shows half a translation before the whole one.
     pub drafts: AtomicBool,
+    /// Name of a quick translator. It is the chosen one when they have the same name.
+    pub quick: Mutex<Option<String>>,
+    /// What the quick translator was asked for.
+    pub sketched: Mutex<Vec<String>>,
+    /// The quick translator does not know the language.
+    pub cannot_sketch: AtomicBool,
     pub prints: AtomicUsize,
     pub refuse_translator: Mutex<Option<AppError>>,
     pub released: AtomicUsize,
@@ -383,6 +389,8 @@ struct FakeServices(Arc<Script>);
 
 struct Worker(Arc<Script>, String);
 
+struct QuickWorker(Arc<Script>);
+
 impl FakeServices {
     fn service<T: ?Sized>(&self, worker: Arc<T>, name: &str) -> Service<T> {
         let is_local = !self.0.is_cloud.load(Ordering::Relaxed);
@@ -402,6 +410,10 @@ impl Services for FakeServices {
         }
         let name = settings.translation.service.model.clone().unwrap_or("Tongue".into());
         Ok(self.service(Arc::new(Worker(self.0.clone(), name.clone())) as Arc<dyn Translator>, &name))
+    }
+    fn quick_translator(&self, _: &Settings) -> Option<Service<dyn Translator>> {
+        let name = lock(&self.0.quick).clone()?;
+        Some(self.service(Arc::new(QuickWorker(self.0.clone())) as Arc<dyn Translator>, &name))
     }
     fn synthesizer(&self, _: &Settings) -> AppResult<Service<dyn SpeechSynthesizer>> {
         let worker = Arc::new(Worker(self.0.clone(), "Voice".into())) as Arc<dyn SpeechSynthesizer>;
@@ -486,6 +498,21 @@ impl Translator for Worker {
             show("half a");
         }
         self.translate(request, cancel).await
+    }
+}
+
+#[async_trait]
+impl Translator for QuickWorker {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
+    }
+    /// Takes everything for a whole sentence, like small models do.
+    async fn translate(&self, request: &TranslationRequest, _: &CancellationToken) -> AppResult<String> {
+        lock(&self.0.sketched).push(request.text.clone());
+        if self.0.cannot_sketch.load(Ordering::Relaxed) {
+            return Err(problem(lingua_types::ErrorCode::UnsupportedLanguage));
+        }
+        Ok(format!("quick: {}.", request.text.trim_end_matches(['.', '?'])))
     }
 }
 

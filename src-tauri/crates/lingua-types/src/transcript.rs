@@ -18,6 +18,8 @@ pub enum TranscriptionStatus {
 #[ts(export)]
 pub enum TranslationStatus {
     Pending,
+    /// A quick translation is visible. More words or a better translation will change it.
+    Draft,
     Translating,
     Done,
     Edited,
@@ -25,6 +27,13 @@ pub enum TranslationStatus {
     Failed,
     /// Source and target language are the same, or translation is off.
     Skipped,
+}
+
+impl TranslationStatus {
+    /// Whether the translation is still to come, or can still change by itself.
+    pub fn is_open(self) -> bool {
+        matches!(self, Self::Pending | Self::Draft | Self::Translating)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

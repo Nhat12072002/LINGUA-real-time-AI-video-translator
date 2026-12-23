@@ -11,6 +11,15 @@ fn ends_sentence(c: char) -> bool {
     matches!(c, '.' | '!' | '?' | '…' | '。' | '！' | '？' | '｡' | '।' | '؟' | '۔')
 }
 
+/// A translator takes the first words of a sentence for a whole one and ends them with a period.
+pub fn draft_of<'a>(words: &str, translated: &'a str) -> &'a str {
+    let translated = translated.trim();
+    if words.trim_end().ends_with(ends_sentence) {
+        return translated;
+    }
+    translated.trim_end_matches(['.', '。', '｡', '।', '۔']).trim_end()
+}
+
 /// Removes everything that was not said: sound descriptions, music notes, and
 /// loops that recognisers produce on noise. An empty result means "nobody spoke".
 pub fn clean(raw: &str) -> String {
@@ -260,6 +269,15 @@ pub fn join(carried: &str, text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_draft_ends_only_where_the_sentence_ends() {
+        assert_eq!(draft_of("Where are", " Ở đâu. "), "Ở đâu");
+        assert_eq!(draft_of("東京", "Tokyo。"), "Tokyo");
+        assert_eq!(draft_of("Where are you?", "Bạn ở đâu?"), "Bạn ở đâu?");
+        assert_eq!(draft_of("I waited.", "Tôi đã đợi."), "Tôi đã đợi.");
+        assert_eq!(draft_of("Hm", "..."), "");
+    }
 
     #[test]
     fn removes_what_was_not_said() {
