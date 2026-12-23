@@ -1,10 +1,11 @@
-//! Voices that run on this computer: Supertonic 3 for 31 languages, and the
-//! small Piper voice for Vietnamese.
+//! Voices that run on this computer.
 
 mod icu;
+mod models;
 mod normalize;
 mod polish;
 mod sentences;
+mod sherpa;
 mod vietnamese;
 mod voices;
 
@@ -12,149 +13,21 @@ use async_trait::async_trait;
 use lingua_audio::dsp::stretch::stretch;
 use lingua_providers::{SpeechRequest, SpeechStream, SpeechSynthesizer};
 use lingua_types::{AppError, AppResult, Capabilities, ErrorCode, Voice, find_language};
+use models::{Engine, Pace};
 use sentences::Piece;
-use sherpa_onnx::{GenerationConfig, OfflineTts, OfflineTtsConfig};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokio::sync::{Mutex, OwnedMutexGuard, mpsc};
 use tokio_util::sync::CancellationToken;
-use vietnamese::Syllables;
 use voices::{PRESETS, Preset};
+
+pub use models::{MODELS, Model};
 
 /// Pause after a sentence and after a comma, at normal speed.
 const SENTENCE_PAUSE_MS: f32 = 220.0;
 const COMMA_PAUSE_MS: f32 = 60.0;
-/// Steps of the Supertonic model. More take longer and sound the same.
-const STEPS: i32 = 5;
-
-/// Effort of sentences that Supertonic cannot say as fast as others.
-const SHORT: usize = 30;
-const VERY_SHORT: usize = 15;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Model {
-    Supertonic,
-    Piper,
-}
-
-/// Native speeds of a voice in one language.
-#[derive(Debug, Clone, Copy, PartialEq)]
-struct Pace {
-    /// Sounds natural and is understood best.
-    normal: f32,
-    /// Outside of these limits words get lost, so LINGUA changes the tempo of the audio instead.
-    slowest: f32,
-    fastest: f32,
-}
-
-impl Model {
-    /// Best first.
-    pub const ALL: [Self; 2] = [Self::Supertonic, Self::Piper];
-
-    pub fn id(self) -> &'static str {
-        match self {
-            Self::Supertonic => "supertonic-3",
-            Self::Piper => "piper-vi-vais1000",
-        }
-    }
-
-    pub fn speaks(self, language: &str) -> bool {
-        voices::languages(self).iter().any(|l| l.eq_ignore_ascii_case(language))
-    }
-
-    /// The model behind the id of a voice.
-    pub fn of_voice(voice_id: &str) -> Option<Self> {
-        Preset::find(voice_id).map(|p| p.model)
-    }
-
-    fn name(self) -> &'static str {
-        match self {
-            Self::Supertonic => "Supertonic 3",
-            Self::Piper => "Piper",
-        }
-    }
-
-    fn license(self) -> &'static str {
-        match self {
-            Self::Supertonic => "OpenRAIL-M",
-            Self::Piper => "CC BY 4.0",
-        }
-    }
-
-    fn files(self) -> &'static [&'static str] {
-        match self {
-            Self::Supertonic => &[
-                "duration_predictor.int8.onnx",
-                "text_encoder.int8.onnx",
-                "vector_estimator.int8.onnx",
-                "vocoder.int8.onnx",
-                "tts.json",
-                "unicode_indexer.bin",
-                "voice.bin",
-            ],
-            Self::Piper => &["vi_VN-vais1000-medium.onnx", "tokens.txt", "lexicon-vi.txt"],
-        }
-    }
-
-    fn rate(self) -> u32 {
-        match self {
-            Self::Supertonic => 44_100,
-            Self::Piper => 22_050,
-        }
-    }
-
-    /// Measured with a recogniser on eight sentences in each language, spoken by F1 and M2.
-    /// Inside of these limits about 3 % of the characters are wrong at most. Not far above
-    /// `fastest` it is 10 to 50 % in most languages. Slow Vietnamese loses words and gets
-    /// pauses of several seconds.
-    fn pace(self, language: &str) -> Pace {
-        let (normal, slowest, fastest) = match (self, language) {
-            (Self::Piper, _) => (1.0, 0.7, 1.3),
-            (_, "vi") => (1.4, 1.25, 1.65),
-            (_, "fr") => (1.15, 0.9, 1.45),
-            (_, "de" | "es") => (1.1, 0.9, 1.3),
-            (_, "en" | "pt") => (1.05, 0.8, 1.25),
-            (_, "it") => (1.0, 0.8, 1.25),
-            (_, "id" | "ru") => (1.05, 0.9, 1.2),
-            (_, "ko") => (1.0, 0.8, 1.2),
-            (_, "hi") => (1.0, 0.8, 1.15),
-            (_, "ja") => (0.95, 0.8, 1.1),
-            // Not measured.
-            _ => (1.05, 0.9, 1.2),
-        };
-        Pace { normal, slowest, fastest }
-    }
-
-    /// Supertonic cannot hurry through a short sentence: it says only a part of it, or nothing.
-    /// Measured with the same recogniser on one to eight words, spoken by two to ten voices.
-    fn pace_of(self, language: &str, piece: &Piece) -> Pace {
-        let pace = self.pace(language);
-        match (self, language, sentences::effort(&piece.text)) {
-            // At 1.4 only 23 of 52 sentences were understood, at 1.2 102 of 116, at 1.0 111 of 118.
-            (Self::Supertonic, "vi", 0..=VERY_SHORT) => Pace { normal: 1.0, slowest: 0.8, fastest: 1.0 },
-            // For example Vietnamese: 27 of 28 at 1.4, 19 of 28 at 1.65.
-            (Self::Supertonic, _, 0..=SHORT) => Pace { fastest: pace.normal, ..pace },
-            _ => pace,
-        }
-    }
-
-    /// The number that makes the model speak at `speed`.
-    fn speed_setting(self, speed: f32) -> f32 {
-        match self {
-            Self::Supertonic => speed,
-            // Piper rounds every sound up to whole frames, so its setting changes only about
-            // half of the length. Measured from 0.5 to 1.8: length = 0.47 + 0.53 / setting.
-            Self::Piper => 0.53 / (1.0 / speed - 0.47),
-        }
-    }
-
-    fn is_installed(self, root: &Path) -> bool {
-        let folder = root.join(self.id());
-        self.files().iter().all(|f| folder.join(f).is_file())
-    }
-}
 
 /// Speaks with the models in `<root>/<model id>/`. Only one line is generated at a time.
 pub struct LocalVoices {
@@ -163,13 +36,8 @@ pub struct LocalVoices {
     engines: Arc<Mutex<Engines>>,
 }
 
-type Engines = HashMap<Model, Engine>;
-
-struct Engine {
-    tts: OfflineTts,
-    /// Only the Piper voice needs help with foreign words.
-    syllables: Option<Syllables>,
-}
+/// The loaded models by their ids.
+type Engines = HashMap<&'static str, Box<dyn Engine>>;
 
 impl LocalVoices {
     pub fn new(root: impl Into<PathBuf>, threads: usize) -> Self {
@@ -186,8 +54,8 @@ impl SpeechSynthesizer for LocalVoices {
     async fn voices(&self) -> AppResult<Vec<Voice>> {
         let root = self.root.clone();
         blocking(move || {
-            let installed = Model::ALL.map(|m| (m, m.is_installed(&root)));
-            Ok(PRESETS.iter().map(|p| p.voice(installed.contains(&(p.model, true)))).collect())
+            let installed: Vec<_> = MODELS.iter().filter(|m| m.is_installed(&root)).map(|m| m.id).collect();
+            Ok(PRESETS.iter().map(|p| p.voice(installed.contains(&p.model().id))).collect())
         })
         .await
     }
@@ -197,19 +65,20 @@ impl SpeechSynthesizer for LocalVoices {
         let mut engines = self.engines.clone().lock_owned().await;
         let (root, threads) = (self.root.clone(), self.threads);
         blocking(move || {
-            if engines.contains_key(&preset.model) {
+            let model = preset.model();
+            if engines.contains_key(model.id) {
                 return Ok(());
             }
-            let language = voices::languages(preset.model)[0];
+            let language = model.entry().languages[0];
             // The first run of a model is slower than the others.
-            engine(&mut engines, preset.model, &root, threads)?.say("a", preset, language, 1.0).map(drop)
+            engine(&mut engines, model, &root, threads)?.say("a", preset.speaker, language, 1.0).map(drop)
         })
         .await
     }
 
     async fn synthesize(&self, request: &SpeechRequest, cancel: &CancellationToken) -> AppResult<SpeechStream> {
         let preset = find(&request.voice_id)?;
-        let language = supported(preset.model, &request.language)?;
+        let language = supported(preset.model(), &request.language)?;
         let engines = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err(AppError::cancelled()),
@@ -219,7 +88,7 @@ impl SpeechSynthesizer for LocalVoices {
         let (root, threads) = (self.root.clone(), self.threads);
         let first = blocking(move || {
             let mut line = Line::new(engines, preset, language, &text, speed);
-            engine(&mut line.engines, preset.model, &root, threads)?;
+            engine(&mut line.engines, preset.model(), &root, threads)?;
             let first = line.next_sound()?;
             Ok((line, first))
         });
@@ -228,7 +97,7 @@ impl SpeechSynthesizer for LocalVoices {
             () = cancel.cancelled() => return Err(AppError::cancelled()),
             result = first => result?,
         };
-        let rate = preset.model.rate();
+        let rate = preset.model().rate;
         let Some(first) = first else { return Ok(SpeechStream::complete(vec![], rate)) };
         if line.pieces.is_empty() {
             return Ok(SpeechStream::complete(first, rate));
@@ -284,9 +153,10 @@ impl Line {
 
     /// Generates the next piece that makes a sound, with the pause before it.
     fn next_sound(&mut self) -> AppResult<Option<Vec<f32>>> {
-        let rate = self.preset.model.rate();
+        let model = self.preset.model();
+        let rate = model.rate;
         while let Some(piece) = self.pieces.pop_front() {
-            let pace = self.preset.model.pace_of(self.language, &piece);
+            let pace = model.pace(self.language, &piece);
             let (native, mut rest) = share_speed(pace, self.speed);
             let mut samples = self.say(&piece, native)?;
             if polish::is_too_short(&samples, rate, sentences::effort(&piece.text)) {
@@ -313,10 +183,11 @@ impl Line {
         Ok(None)
     }
 
-    fn say(&self, piece: &Piece, speed: f32) -> AppResult<Vec<f32>> {
-        let engine = self.engines.get(&self.preset.model).ok_or_else(not_loaded)?;
-        let samples = engine.say(&piece.text, self.preset, self.language, speed)?;
-        Ok(polish::polish(&samples, self.preset.model.rate()))
+    fn say(&mut self, piece: &Piece, speed: f32) -> AppResult<Vec<f32>> {
+        let model = self.preset.model();
+        let engine = self.engines.get_mut(model.id).ok_or_else(not_loaded)?;
+        let samples = engine.say(&piece.text, self.preset.speaker, self.language, speed)?;
+        Ok(polish::polish(&samples, model.rate))
     }
 }
 
@@ -328,68 +199,29 @@ fn share_speed(pace: Pace, speed: f32) -> (f32, f32) {
 }
 
 /// The loaded model. Loads it when it is needed for the first time.
-fn engine<'a>(engines: &'a mut Engines, model: Model, root: &Path, threads: usize) -> AppResult<&'a Engine> {
-    Ok(match engines.entry(model) {
+fn engine<'a>(
+    engines: &'a mut Engines,
+    model: &'static Model,
+    root: &Path,
+    threads: usize,
+) -> AppResult<&'a mut dyn Engine> {
+    let engine = match engines.entry(model.id) {
         Entry::Occupied(loaded) => loaded.into_mut(),
-        Entry::Vacant(empty) => empty.insert(Engine::load(model, &root.join(model.id()), threads)?),
-    })
+        Entry::Vacant(empty) => empty.insert(load(model, &root.join(model.id), threads)?),
+    };
+    Ok(engine.as_mut())
 }
 
-impl Engine {
-    fn load(model: Model, folder: &Path, threads: usize) -> AppResult<Self> {
-        if !folder.is_dir() {
-            return Err(AppError::new(
-                ErrorCode::ModelNotInstalled,
-                format!("The voices of {} are not installed.", model.name()),
-            )
+fn load(model: &Model, folder: &Path, threads: usize) -> AppResult<Box<dyn Engine>> {
+    if !folder.is_dir() {
+        let message = format!("The voices of {} are not installed.", model.name);
+        return Err(AppError::new(ErrorCode::ModelNotInstalled, message)
             .with_hint("Download the model in Settings, under Models."));
-        }
-        // sherpa-onnx ends the whole program when it cannot read a file.
-        if !model.files().iter().all(|f| folder.join(f).is_file()) {
-            return Err(not_loaded());
-        }
-        let file = |name: &str| Some(folder.join(name).to_string_lossy().into_owned());
-        let mut config = OfflineTtsConfig::default();
-        config.model.num_threads = threads as i32;
-        let mut syllables = None;
-        match model {
-            Model::Supertonic => {
-                let supertonic = &mut config.model.supertonic;
-                supertonic.duration_predictor = file("duration_predictor.int8.onnx");
-                supertonic.text_encoder = file("text_encoder.int8.onnx");
-                supertonic.vector_estimator = file("vector_estimator.int8.onnx");
-                supertonic.vocoder = file("vocoder.int8.onnx");
-                supertonic.tts_json = file("tts.json");
-                supertonic.unicode_indexer = file("unicode_indexer.bin");
-                supertonic.voice_style = file("voice.bin");
-            }
-            Model::Piper => {
-                config.model.vits.model = file("vi_VN-vais1000-medium.onnx");
-                config.model.vits.tokens = file("tokens.txt");
-                config.model.vits.lexicon = file("lexicon-vi.txt");
-                let list = std::fs::read_to_string(folder.join("lexicon-vi.txt")).map_err(|_| not_loaded())?;
-                syllables = Some(Syllables::parse(&list));
-            }
-        }
-        let tts = OfflineTts::create(&config).ok_or_else(not_loaded)?;
-        Ok(Self { tts, syllables })
     }
-
-    fn say(&self, text: &str, preset: &Preset, language: &str, speed: f32) -> AppResult<Vec<f32>> {
-        let respelled = self.syllables.as_ref().map(|s| s.respell(text));
-        let config = GenerationConfig {
-            sid: preset.speaker,
-            speed: preset.model.speed_setting(speed),
-            num_steps: STEPS,
-            extra: Some([("lang".to_owned(), language.into())].into()),
-            ..Default::default()
-        };
-        let audio = self
-            .tts
-            .generate_with_config(respelled.as_deref().unwrap_or(text), &config, None::<fn(&[f32], f32) -> bool>)
-            .ok_or_else(|| AppError::new(ErrorCode::ProviderFailed, "The local voice could not speak this line."))?;
-        Ok(audio.samples().to_vec())
+    if !model.is_complete(folder) {
+        return Err(not_loaded());
     }
+    model.open(folder, threads)
 }
 
 fn find(voice_id: &str) -> AppResult<&'static Preset> {
@@ -399,8 +231,8 @@ fn find(voice_id: &str) -> AppResult<&'static Preset> {
     })
 }
 
-fn supported(model: Model, language: &str) -> AppResult<&'static str> {
-    voices::languages(model).iter().copied().find(|l| l.eq_ignore_ascii_case(language)).ok_or_else(|| {
+fn supported(model: &Model, language: &str) -> AppResult<&'static str> {
+    model.entry().languages.iter().copied().find(|l| l.eq_ignore_ascii_case(language)).ok_or_else(|| {
         let name = find_language(language).map_or(language, |l| l.name);
         AppError::new(ErrorCode::UnsupportedLanguage, format!("The selected voice does not speak {name}."))
             .with_hint("Choose a voice for this language in the voice library.")
@@ -410,6 +242,10 @@ fn supported(model: Model, language: &str) -> AppResult<&'static str> {
 fn not_loaded() -> AppError {
     AppError::new(ErrorCode::ModelLoadFailed, "The local voice could not be loaded.")
         .with_hint("Delete the model in Settings, under Models, and download it again.")
+}
+
+fn cannot_speak() -> AppError {
+    AppError::new(ErrorCode::ProviderFailed, "The local voice could not speak this line.")
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
@@ -454,30 +290,17 @@ mod tests {
 
     #[test]
     fn short_sentences_are_not_hurried() {
-        let pace = |model: Model, language, text| model.pace_of(language, &sentences::split(text)[0]);
-        let (supertonic, piper) = (Model::Supertonic, Model::Piper);
+        let pace = |model, language, text| Model::find(model).unwrap().pace(language, &sentences::split(text)[0]);
+        let supertonic = |language, text| pace("supertonic-3", language, text);
         // The model speaks slower, and the tempo of the audio does the rest.
-        assert_eq!(share_speed(pace(supertonic, "vi", "Có."), 1.5), (1.0, 1.5));
-        assert_eq!(share_speed(pace(supertonic, "vi", "Chúng ta phải đi ngay."), 1.0), (1.4, 1.0));
-        assert_eq!(share_speed(pace(supertonic, "fr", "Il faut partir."), 1.2), (1.15, 1.2));
-        assert_eq!(share_speed(pace(supertonic, "ja", "早く逃げて！"), 0.9), (0.95 * 0.9, 1.0));
+        assert_eq!(share_speed(supertonic("vi", "Có."), 1.5), (1.0, 1.5));
+        assert_eq!(share_speed(supertonic("vi", "Chúng ta phải đi ngay."), 1.0), (1.4, 1.0));
+        assert_eq!(share_speed(supertonic("fr", "Il faut partir."), 1.2), (1.15, 1.2));
+        assert_eq!(share_speed(supertonic("ja", "早く逃げて！"), 0.9), (0.95 * 0.9, 1.0));
         let long = "Chúng ta phải rời khỏi nơi này trước khi trời sáng.";
-        assert_eq!(pace(supertonic, "vi", long), supertonic.pace("vi"));
-        assert_eq!(pace(piper, "vi", "Có."), piper.pace("vi"));
-    }
-
-    #[test]
-    fn every_speed_can_be_set() {
-        assert!((Model::Piper.speed_setting(1.0) - 1.0).abs() < 1e-3);
-        for language in voices::languages(Model::Supertonic) {
-            for model in [Model::Supertonic, Model::Piper] {
-                let pace = model.pace(language);
-                assert!(pace.slowest < pace.normal && pace.normal < pace.fastest);
-                for speed in [pace.slowest, pace.fastest] {
-                    assert!((0.5..2.0).contains(&model.speed_setting(speed)), "{language}");
-                }
-            }
-        }
+        assert_eq!(share_speed(supertonic("vi", long), 1.1), (1.4 * 1.1, 1.0));
+        let piper = |text| pace("piper-vi-vais1000", "vi", text);
+        assert_eq!(piper("Có."), piper(long));
     }
 
     #[tokio::test]

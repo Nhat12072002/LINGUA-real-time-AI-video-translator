@@ -76,6 +76,10 @@ macro_rules! hugging_face {
 
 pub static CATALOG: LazyLock<Vec<CatalogEntry>> = LazyLock::new(|| [MODELS, quick::PACKS].concat());
 
+pub fn find(id: &str) -> Option<&'static CatalogEntry> {
+    CATALOG.iter().find(|entry| entry.id == id)
+}
+
 const MODELS: &[CatalogEntry] = &[
     CatalogEntry {
         id: "cohere-transcribe-2-nano",
