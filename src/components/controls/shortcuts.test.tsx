@@ -68,6 +68,15 @@ describe("the field", () => {
     expect(getBackend().settings.shortcuts).toHaveLength(5);
   });
 
+  it("keeps the shortcuts from working while it records", async () => {
+    const backend = await open();
+    await userEvent.click(field());
+    expect(backend.argsOf("pause_shortcuts")).toEqual([{ paused: true }]);
+    pressLetter("k", { altKey: true });
+    await waitFor(() => expect(backend.argsOf("pause_shortcuts")).toEqual([{ paused: true }, { paused: false }]));
+    expect(saved()).toBe("Ctrl+Alt+K");
+  });
+
   it("refuses keys that LINGUA uses already and goes on recording", async () => {
     const backend = await open();
     await userEvent.click(field());

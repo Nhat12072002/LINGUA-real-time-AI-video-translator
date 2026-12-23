@@ -398,6 +398,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
     },
     delete_glossary_entry: (args) => remove(glossary, text(args, "id")),
 
+    pause_shortcuts: () => null,
     reset_overlay_position: () => null,
     set_overlay_locked: () => null,
     hide_overlay: () => null,

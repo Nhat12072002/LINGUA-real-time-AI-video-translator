@@ -43,6 +43,13 @@ pub fn start(handle: &AppHandle, app: &App) {
     app.tell_later(Notice { message: Some(message), ..Notice::new(NoticeLevel::Warning, title) });
 }
 
+/// While the user records new keys. Windows would keep known ones from the page and carry them out.
+pub fn pause(handle: &AppHandle, paused: bool) {
+    let wanted = if paused { vec![] } else { handle.state::<App>().settings().shortcuts };
+    // What is refused now was refused before, and the user knows about it.
+    register(handle, &wanted);
+}
+
 /// Replaces all shortcuts. When a changed one is not available, everything stays as it was.
 /// One that did not work before must not keep the user from changing another.
 pub fn replace(handle: &AppHandle, old: &[Shortcut], new: &[Shortcut]) -> AppResult<()> {
@@ -99,9 +106,8 @@ pub async fn save<T>(
     let old = handle.state::<App>().settings().shortcuts;
     replace(handle, &old, wanted)?;
     let saved = save.await;
-    if saved.is_err() {
-        register(handle, &old);
-    }
+    // Somebody who left the field meanwhile has brought the old ones back.
+    register(handle, if saved.is_ok() { wanted } else { &old });
     saved
 }
 

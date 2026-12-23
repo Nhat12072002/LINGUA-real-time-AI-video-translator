@@ -50,6 +50,7 @@
     "allow-list-glossary",
     "allow-save-glossary-entry",
     "allow-delete-glossary-entry",
+    "allow-pause-shortcuts",
     "allow-reset-overlay-position",
     "allow-open-folder",
     "allow-open-url"

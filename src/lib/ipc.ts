@@ -120,6 +120,8 @@ export const ipc = {
   saveGlossaryEntry: (input: GlossaryInput) => call<GlossaryEntry>("save_glossary_entry", { input }),
   deleteGlossaryEntry: (id: string) => call("delete_glossary_entry", { id }),
 
+  /** While new keys are recorded, or known ones would do their work instead of reaching the page. */
+  pauseShortcuts: (paused: boolean) => call("pause_shortcuts", { paused }),
   resetOverlayPosition: () => call("reset_overlay_position"),
   setOverlayLocked: (locked: boolean) => call("set_overlay_locked", { locked }),
   hideOverlay: () => call("hide_overlay"),
