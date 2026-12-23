@@ -27,6 +27,10 @@ fn done(engine: &Engine, count: usize) -> bool {
     engine.segments().iter().filter(|l| l.translation_status == TranslationStatus::Done).count() >= count
 }
 
+fn texts(engine: &Engine) -> Vec<String> {
+    engine.segments().into_iter().map(|l| l.original_text).collect()
+}
+
 const LINE: [Take; 2] = [Speech(1_600), Silence(800)];
 
 #[tokio::test(flavor = "multi_thread")]
@@ -40,8 +44,7 @@ async fn a_dialogue_becomes_translated_lines() {
     engine.stop().await;
 
     let lines = engine.segments();
-    let texts: Vec<_> = lines.iter().map(|l| (l.sequence, l.original_text.as_str())).collect();
-    assert_eq!(texts, [(0, "Where have you been?"), (1, "I missed the bus.")]);
+    assert_eq!(texts(&engine), ["Where have you been?", "I missed the bus."]);
     assert_eq!(lines[1].translated_text.as_deref(), Some("Tongue:vi: I missed the bus."));
     assert!(lines[0].end_ms <= lines[1].start_ms && lines[0].end_ms > 1_500);
     assert!(lines.iter().all(|l| l.latency.subtitle_delay_ms.is_some() && l.voice_status == VoiceStatus::Off));
@@ -52,7 +55,7 @@ async fn a_dialogue_becomes_translated_lines() {
 
     // Everything was stored, the last state included.
     let stored = fakes.recorder.stored.lock().unwrap();
-    assert_eq!(stored.iter().rfind(|l| l.sequence == 1), lines.last());
+    assert_eq!(stored.iter().rfind(|l| l.id == lines[1].id), lines.last());
     let sessions = fakes.recorder.sessions.lock().unwrap();
     assert_eq!((sessions.len(), sessions[1].segment_count, sessions[1].word_count), (2, 2, 8));
     assert!(sessions[1].ended_at.is_some());
@@ -232,9 +235,7 @@ async fn a_recogniser_that_writes_along_finishes_its_own_lines() {
     eventually("the first sentence is translated while somebody speaks", || done(&engine, 1)).await;
     fakes.sound.go_on();
     eventually("three translated lines", || done(&engine, 3)).await;
-    let texts: Vec<_> = engine.segments().into_iter().map(|l| (l.sequence, l.original_text)).collect();
-    let wanted = ["Where have you been?", "I waited.", "Let us go."];
-    assert_eq!(texts, wanted.iter().enumerate().map(|(i, t)| (i as i64, t.to_string())).collect::<Vec<_>>());
+    assert_eq!(texts(&engine), ["Where have you been?", "I waited.", "Let us go."]);
     assert_eq!(fakes.script.recognised.load(Ordering::Relaxed), 0, "nothing is recognised twice");
     eventually("all are spoken", || fakes.sound.played.lock().unwrap().len() == 3).await;
     let lines = engine.segments();
@@ -348,21 +349,94 @@ async fn live_text_can_be_hidden() {
     }
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn a_draft_is_replaced_by_the_careful_text() {
+/// Somebody writes this dialogue along, but the finished lines come from another recogniser.
+fn drafted(takes: &[Take], dialogue: Dialogue, careful: &[&str]) -> (Engine, Fakes) {
     let mut s = settings(false);
     s.recognition.live_preview = true;
-    let (engine, fakes) = engine(&[Speech(1_600), Gate, Silence(800)], s);
+    let (engine, fakes) = engine(takes, s);
     fakes.script.is_draft.store(true, Ordering::Relaxed);
-    *fakes.script.dialogue.lock().unwrap() = Some(vec![vec![(200, " wear"), (700, " are you")]]);
-    fakes.say(&["Where are you?"]);
+    *fakes.script.dialogue.lock().unwrap() = Some(dialogue);
+    fakes.say(careful);
+    (engine, fakes)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_draft_is_replaced_by_the_careful_text() {
+    let dialogue = vec![vec![(200, " wear"), (700, " are you")]];
+    let (engine, fakes) = drafted(&[Speech(1_600), Gate, Silence(800)], dialogue, &["Where are you?"]);
     engine.start().await.unwrap();
-    let text = || engine.segments().first().map(|l| l.original_text.clone());
-    eventually("the draft", || text().as_deref() == Some("wear are you")).await;
+    eventually("the draft", || texts(&engine) == ["wear are you"]).await;
+    let id = engine.segments().remove(0).id;
     fakes.sound.go_on();
     eventually("a translated line", || done(&engine, 1)).await;
-    assert_eq!(text().as_deref(), Some("Where are you?"));
-    assert_eq!(engine.segments().len(), 1);
+    assert_eq!(texts(&engine), ["Where are you?"]);
+    assert_eq!(engine.segments()[0].id, id, "the line must not jump to another place");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_next_words_appear_while_the_last_line_is_recognised() {
+    let takes = [Speech(4_000), Silence(800), Speech(1_600), Gate, Silence(800)];
+    let dialogue = vec![vec![(200, " eye have been"), (3_000, " looking")], vec![(300, " hear i"), (900, " am")]];
+    let careful = "I have been looking for you since this morning. \
+                   Nobody could tell me where you were, and your mother was worried as well.";
+    let (engine, fakes) = drafted(&takes, dialogue, &[careful, "Here I am."]);
+    fakes.script.hold_recognition.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    eventually("the words of both lines", || texts(&engine) == ["eye have been looking", "hear i am"]).await;
+    let open = engine.segments().remove(1).id;
+    fakes.script.hold_recognition.store(false, Ordering::Relaxed);
+    eventually("the careful text", || engine.segments().len() == 3).await;
+    fakes.sound.go_on();
+    eventually("three translated lines", || done(&engine, 3)).await;
+    let texts = texts(&engine);
+    assert_eq!((texts[..2].join(" ").as_str(), texts[2].as_str()), (careful, "Here I am."));
+    assert_eq!(engine.segments()[2].id, open, "a line of two pieces must not push the next one away");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn new_words_go_on_after_the_careful_text() {
+    let takes = [Speech(1_600), Silence(128), Gate, Speech(1_600), Gate, Silence(800)];
+    let dialogue = vec![vec![(200, " eye told"), (700, " you"), (2_300, " not to"), (2_700, " come")]];
+    let (engine, fakes) = drafted(&takes, dialogue, &["I told you.", "I told you not to come."]);
+    engine.start().await.unwrap();
+    eventually("the careful text", || texts(&engine) == ["I told you."]).await;
+    fakes.sound.go_on();
+    eventually("the words after it", || texts(&engine) == ["I told you not to come"]).await;
+    fakes.sound.go_on();
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert_eq!(texts(&engine), ["I told you not to come."]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn visible_words_get_the_beginning_of_their_sentence() {
+    // Nonstop speech is cut at its quietest moment.
+    let takes = [Speech(6_000), Silence(64), Speech(2_000), Gate, Silence(800)];
+    let first = [(200, " eye told you not to come hear again."), (5_500, " but you")];
+    let dialogue = vec![first.into_iter().chain([(6_600, " never listen to me")]).collect()];
+    let careful = ["I told you not to come here again. But you", "never listen to me."];
+    let (engine, fakes) = drafted(&takes, dialogue, &careful);
+    fakes.script.hold_recognition.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    let draft = ["eye told you not to come hear again. but you", "never listen to me"];
+    eventually("the words of both lines", || texts(&engine) == draft).await;
+    fakes.script.hold_recognition.store(false, Ordering::Relaxed);
+    let joined = ["I told you not to come here again.", "But you never listen to me"];
+    eventually("the sentence is whole", || texts(&engine) == joined).await;
+    assert_eq!(engine.segments()[1].transcription_status, TranscriptionStatus::Partial);
+    fakes.sound.go_on();
+    eventually("two translated lines", || done(&engine, 2)).await;
+    assert_eq!(texts(&engine), ["I told you not to come here again.", "But you never listen to me."]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn previews_help_where_nobody_writes_along() {
+    // The writer does not know the language, for example.
+    let (engine, fakes) = drafted(&[Speech(1_600), Gate, Silence(800)], vec![vec![]], &["Where are you?"]);
+    engine.start().await.unwrap();
+    eventually("a preview", || texts(&engine) == ["so far"]).await;
+    fakes.sound.go_on();
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert_eq!(texts(&engine), ["Where are you?"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -502,7 +576,8 @@ async fn lines_are_spoken_in_order_and_the_original_is_turned_down() {
     engine.start().await.unwrap();
     eventually("three spoken lines", || fakes.sound.played.lock().unwrap().len() == 3).await;
     let played = fakes.sound.played.lock().unwrap().clone();
-    assert_eq!(played.iter().map(|p| p.sequence).collect::<Vec<_>>(), [0, 1, 2]);
+    let order: Vec<_> = engine.segments().iter().map(|l| l.sequence).collect();
+    assert_eq!(played.iter().map(|p| p.sequence).collect::<Vec<_>>(), order);
     assert!(played.iter().all(|p| p.speed >= 1.2 && p.pitch == 2.0 && p.samples == 12_000), "{played:?}");
     eventually("the original is back", || fakes.sound.volumes.lock().unwrap().last() == Some(&1.0)).await;
     assert!(fakes.sound.volumes.lock().unwrap().contains(&0.2));
@@ -812,8 +887,9 @@ async fn a_slow_translator_loses_the_oldest_lines() {
     let given_up: Vec<_> = engine
         .segments()
         .into_iter()
-        .filter(|l| l.translation_status == TranslationStatus::Failed)
-        .map(|l| l.sequence)
+        .enumerate()
+        .filter(|(_, l)| l.translation_status == TranslationStatus::Failed)
+        .map(|(at, _)| at)
         .collect();
     assert_eq!(given_up, [1, 2]);
 }

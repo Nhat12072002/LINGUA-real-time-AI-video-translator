@@ -32,6 +32,11 @@ pub struct Written {
 }
 
 impl Heard {
+    /// True for the text of a line that is still being spoken.
+    fn is_text(&self) -> bool {
+        self.written.is_some() && matches!(self.kind, HeardKind::Preview { .. })
+    }
+
     /// True for a settled preview of a line that is finished now, without another word.
     pub fn has_words_of(&self, finished: &Self) -> bool {
         self.kind == HeardKind::Preview { settled: true }
@@ -53,6 +58,9 @@ pub enum HeardKind {
 #[derive(Default)]
 struct State {
     items: VecDeque<Heard>,
+    /// The newest text of every open line that somebody writes along. It must neither wait for the
+    /// sound of a line nor replace it.
+    texts: VecDeque<Heard>,
     closed: bool,
 }
 
@@ -60,6 +68,8 @@ struct State {
 pub struct HeardQueue {
     state: Mutex<State>,
     changed: Notify,
+    /// The same for `texts`, because somebody may wait for each of them.
+    written: Notify,
 }
 
 /// Finished lines that may wait. At about four seconds per line this is half a
@@ -79,6 +89,13 @@ impl HeardQueue {
             if state.closed {
                 return dropped;
             }
+            if item.is_text() {
+                state.texts.retain(|text| text.index != item.index);
+                state.texts.push_back(item);
+                drop(state);
+                self.written.notify_one();
+                return dropped;
+            }
             // Anything newer makes a waiting preview pointless.
             state.items.retain(|i| !matches!(i.kind, HeardKind::Preview { .. }));
             state.items.push_back(item);
@@ -91,7 +108,8 @@ impl HeardQueue {
         dropped
     }
 
-    /// Waits for the next line. `None` after [`HeardQueue::close`] once everything was taken.
+    /// Waits for the next line, or for text when no line is waiting. `None` after
+    /// [`HeardQueue::close`] once every line was taken.
     pub async fn next(&self) -> Option<Heard> {
         loop {
             {
@@ -102,8 +120,25 @@ impl HeardQueue {
                 if state.closed {
                     return None;
                 }
+                if let Some(text) = state.texts.pop_front() {
+                    return Some(text);
+                }
             }
-            self.changed.notified().await;
+            tokio::select! {
+                _ = self.changed.notified() => {}
+                _ = self.written.notified() => {}
+            }
+        }
+    }
+
+    /// Waits for the text of an open line, and leaves the lines where they are.
+    pub async fn text(&self) -> Heard {
+        loop {
+            let text = self.lock().texts.pop_front();
+            match text {
+                Some(text) => return text,
+                None => self.written.notified().await,
+            }
         }
     }
 
@@ -166,6 +201,49 @@ mod tests {
         assert_eq!(q.next().await.unwrap().index, 2);
         q.close();
         assert_eq!(q.next().await, None);
+    }
+
+    /// Somebody has written so many words of the line.
+    fn text(index: u64, words: usize) -> Heard {
+        let recognition = Recognition { text: "word ".repeat(words), ..Default::default() };
+        Heard { written: Some(Written { recognition, took_ms: 0 }), ..item(index, PREVIEW) }
+    }
+
+    #[tokio::test]
+    async fn text_neither_replaces_a_line_nor_waits_for_it() {
+        let q = HeardQueue::default();
+        q.push(item(1, SETTLED));
+        q.push(text(1, 1));
+        q.push(text(2, 1));
+        q.push(text(2, 2));
+        assert_eq!(q.text().await, text(1, 1));
+        assert_eq!(q.next().await.unwrap().kind, SETTLED, "lines go first");
+        assert_eq!(q.next().await, Some(text(2, 2)), "only the newest text of a line counts");
+        q.push(text(2, 3));
+        q.close();
+        assert_eq!(q.next().await, None);
+    }
+
+    #[tokio::test]
+    async fn everybody_who_waits_wakes_up_for_the_right_thing() {
+        let q = Arc::new(HeardQueue::default());
+        let running = item(1, SETTLED);
+        let (reader, worker) = (q.clone(), q.clone());
+        let text_came = tokio::spawn(async move { reader.text().await });
+        let overtaken = tokio::spawn(async move { worker.overtaken(&running).await });
+        tokio::task::yield_now().await;
+        q.push(text(2, 1));
+        assert_eq!(text_came.await.unwrap(), text(2, 1));
+        assert!(!overtaken.is_finished(), "text is no reason to stop");
+        q.push(item(2, FINAL));
+        overtaken.await.unwrap();
+
+        let consumer = q.clone();
+        assert_eq!(q.next().await.unwrap().kind, FINAL);
+        let next = tokio::spawn(async move { consumer.next().await });
+        tokio::task::yield_now().await;
+        q.push(text(3, 1));
+        assert_eq!(next.await.unwrap(), Some(text(3, 1)));
     }
 
     #[tokio::test]

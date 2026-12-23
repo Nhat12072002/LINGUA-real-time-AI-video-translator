@@ -7,7 +7,7 @@ use super::write::{Speech, Writer};
 use crate::queue::{Heard, HeardKind};
 use lingua_audio::capture::{CaptureEvent, CaptureStream};
 use lingua_audio::dsp::level::{LevelControl, Meter};
-use lingua_audio::dsp::segmenter::{SegmentEnd, SegmentEvent, Segmenter, SegmenterConfig};
+use lingua_audio::dsp::segmenter::{Fresh, SegmentEnd, SegmentEvent, Segmenter, SegmenterConfig};
 use lingua_audio::dsp::{FRAME_LEN, SPEECH_RATE, rms};
 use lingua_providers::{Live, VoiceDetector};
 use lingua_types::{AppError, AudioLevels, CaptureSource, ErrorCode, LatencyMode, NoticeLevel};
@@ -152,16 +152,16 @@ impl Ears {
                 self.loudest = self.loudest.max(loudness);
             }
             self.segmenter.push(&frame, self.speech, &mut self.events);
-            if let Some(writer) = &self.writer {
-                // What ends a line must come before the sound of the next one.
-                self.events.drain(..).for_each(|event| writer.line(heard(event, &mut self.loudest)));
-                if let Some((index, start_ms, samples)) = self.segmenter.fresh() {
-                    writer.hear(Speech { index, start_ms, samples: samples.to_vec(), level: self.loudest });
-                }
+            session.clock.heard(self.segmenter.now_ms());
+            // What ends a line must come before the sound of the next one.
+            self.report(session);
+            if let Some(writer) = &self.writer
+                && let Some(Fresh { index, start_ms, speech_end_ms, samples }) = self.segmenter.fresh()
+            {
+                let (samples, level) = (samples.to_vec(), self.loudest);
+                writer.hear(Speech { index, start_ms, speech_end_ms, samples, level });
             }
         }
-        session.clock.heard(self.segmenter.now_ms());
-        self.hand_over(session);
         let hearing = self.segmenter.is_open();
         session.board.activity(|a| a.hearing_speech = hearing);
     }
@@ -179,10 +179,16 @@ impl Ears {
         }
     }
 
-    fn hand_over(&mut self, session: &Session) {
+    /// Passes on what the segmenter has found. A line waits only for somebody who writes it, not
+    /// for a draft.
+    fn report(&mut self, session: &Session) {
         for event in self.events.drain(..) {
             let heard = heard(event, &mut self.loudest);
             match &self.writer {
+                Some(writer) if writer.is_draft => {
+                    writer.line(heard.clone());
+                    session.hand_over(heard);
+                }
                 Some(writer) => writer.line(heard),
                 None => session.hand_over(heard),
             }
@@ -192,7 +198,7 @@ impl Ears {
     /// Finishes the open line, because what comes next does not belong to it.
     fn interrupt(&mut self, session: &Session) {
         self.segmenter.flush(&mut self.events);
-        self.hand_over(session);
+        self.report(session);
         self.detector.reset();
         self.rest.clear();
         self.speech = false;
@@ -202,9 +208,11 @@ impl Ears {
     /// Lets another recogniser write along. The one before finishes its lines first.
     fn write_with(&mut self, session: &Arc<Session>, live: Option<Live>) {
         if let Some(writer) = self.writer.take() {
-            writer.finish();
+            // It may have found more lines than the ears.
+            self.segmenter.count_from(writer.finish());
         }
-        match live.map(|live| Writer::spawn(session, live)).transpose() {
+        let first = self.segmenter.next_index();
+        match live.map(|live| Writer::spawn(session, live, first)).transpose() {
             Ok(writer) => self.writer = writer,
             Err(error) => session.fail(error),
         }

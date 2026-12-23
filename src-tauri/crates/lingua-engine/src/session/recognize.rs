@@ -1,9 +1,12 @@
 //! Turns heard audio into lines of text, one after the other.
+//!
+//! While one line is being recognised, the words of the next ones already appear, when somebody
+//! writes them along.
 
-use super::{Session, needs_user, new_id, sketch, translate, wants_translation};
+use super::{Recognition as Stage, Session, needs_user, new_id, sketch, translate, wants_translation};
 use crate::board::Work;
 use crate::language;
-use crate::queue::{Heard, HeardKind};
+use crate::queue::{Heard, HeardKind, Written};
 use crate::text::{self, Piece};
 use lingua_audio::dsp::pitch;
 use lingua_providers::{Recognition, RecognitionRequest};
@@ -11,6 +14,7 @@ use lingua_types::{
     AppError, ErrorCode, LatencyMode, SegmentLatency, Settings, TranscriptSegment, TranscriptionStatus,
     TranslationStatus, VoiceStatus, Word, same_language,
 };
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Instant;
 use tokio_util::sync::DropGuard;
@@ -22,25 +26,37 @@ const MAX_PREVIEW_PACE: f32 = 0.25;
 const MAX_SETTLED_PACE: f32 = 0.5;
 /// Previous text that is sent along as a hint, in characters.
 const HINT_CHARS: usize = 200;
+/// Numbers for the lines of one piece of audio. The words of the next piece can be visible before
+/// anybody knows how many lines this one makes, and their order must be right from the start.
+const ROOM: i64 = 1_000;
+
+/// Number of the first line of a piece of audio.
+fn first_line(index: u64) -> i64 {
+    index as i64 * ROOM
+}
 
 pub(super) async fn run(session: Arc<Session>) {
-    let mut desk = Desk { session, partial: None, carried: None, early: vec![], pace: 0.0 };
+    let mut desk =
+        Desk { session, partials: BTreeMap::new(), done: 0, latest: None, carried: None, early: vec![], pace: 0.0 };
     while let Some(heard) = desk.next().await {
         match heard.kind {
+            HeardKind::Preview { .. } if heard.written.is_some() => desk.words(heard),
             HeardKind::Preview { settled } => desk.preview(heard, settled).await,
             HeardKind::Final { cut } => desk.line(heard, cut).await,
             HeardKind::Discarded => {
-                desk.drop_partial();
+                desk.finish(heard.index);
                 desk.publish_carried();
             }
         }
     }
-    desk.drop_partial();
+    desk.drop_partials(i64::MAX);
     desk.publish_carried();
 }
 
 /// The beginning of a sentence whose rest is in the next piece of audio.
 struct Carried {
+    /// Number of its line, when nothing follows.
+    sequence: i64,
     /// Index of the audio that continues the sentence.
     next: u64,
     text: String,
@@ -57,16 +73,6 @@ struct Origin {
     recognition_ms: u32,
 }
 
-/// The line that shows what is being said.
-struct Partial {
-    /// Index of the audio.
-    index: u64,
-    /// Position in the dialogue.
-    sequence: i64,
-    /// Work on the translation of the text so far.
-    guess: Option<DropGuard>,
-}
-
 /// What was recognised when a pause began. It is valid if nobody said another word.
 struct Early {
     heard: Heard,
@@ -77,7 +83,12 @@ struct Early {
 
 struct Desk {
     session: Arc<Session>,
-    partial: Option<Partial>,
+    /// Lines that show what is being said, each with the work on the translation of its text so far.
+    partials: BTreeMap<i64, Option<DropGuard>>,
+    /// Everything before this index is finished. Words that come later than that are of no use.
+    done: u64,
+    /// The newest words that somebody has written along.
+    latest: Option<Heard>,
     carried: Option<Carried>,
     /// One for each pause in the open line.
     early: Vec<Early>,
@@ -105,47 +116,85 @@ impl Desk {
         }
     }
 
+    /// Does some work, and meanwhile shows the words that somebody writes along.
+    async fn meanwhile<T>(&mut self, work: impl Future<Output = T>) -> T {
+        let session = self.session.clone();
+        let mut work = std::pin::pin!(work);
+        loop {
+            tokio::select! {
+                biased;
+                done = &mut work => return done,
+                words = session.heard.text() => self.words(words),
+            }
+        }
+    }
+
+    /// Shows what somebody has written along.
+    fn words(&mut self, heard: Heard) {
+        let settings = self.session.settings();
+        let Some(Written { recognition, .. }) = &heard.written else { return };
+        if heard.index < self.done || !settings.recognition.live_preview {
+            return;
+        }
+        // The careful text is better, as far as it goes.
+        match self.early.iter().rfind(|early| early.heard.index == heard.index) {
+            Some(early) if early.heard.speech_end_ms >= heard.speech_end_ms => {}
+            Some(early) => {
+                let after_ms = early.heard.speech_end_ms - heard.start_ms;
+                let news = recognition.words.iter().skip_while(|w| w.start_ms < after_ms).map(|w| w.text.as_str());
+                let text = news.fold(early.recognition.text.clone(), |text, word| text::append(&text, word));
+                self.show(&heard, &Recognition { text, words: vec![], ..recognition.clone() }, false, &settings);
+            }
+            None => self.show(&heard, recognition, false, &settings),
+        }
+        self.latest = Some(heard);
+    }
+
     /// Recognises a line that is still being spoken. A settled one may be complete.
     async fn preview(&mut self, heard: Heard, settled: bool) {
         let session = self.session.clone();
         let settings = session.settings();
-        if let Some(written) = &heard.written {
-            if settings.recognition.live_preview {
-                self.show(&heard, &written.recognition, false, &settings);
-            }
-            return;
-        }
         let stage = session.recognition();
         let too_slow = self.pace > if settled { MAX_SETTLED_PACE } else { MAX_PREVIEW_PACE };
+        // Somebody who writes along is good enough until the speaker pauses.
+        let is_written = self.latest.as_ref().is_some_and(|words| words.index == heard.index);
+        let is_useful = settled || settings.recognition.live_preview && !is_written;
         // With a cloud service every preview would be paid like a finished line.
-        if !stage.service.info.is_local || too_slow || !(settled || settings.recognition.live_preview) {
+        if !stage.service.info.is_local || too_slow || !is_useful {
             return;
         }
         let words = settled && stage.service.worker.capabilities().word_timestamps;
         let request = self.request(&heard, &settings, words, !settled);
         let cancel = session.cancel.child_token();
         let started = Instant::now();
-        let (result, print) = {
+        let done = self.meanwhile(async {
             let _busy = session.board.busy(Work::Transcribing);
             let print = async { if settled { voice_print(&session, &heard).await } else { None } };
             tokio::select! {
-                done = async { tokio::join!(stage.service.worker.transcribe(request, &cancel), print) } => done,
+                done = async { tokio::join!(stage.service.worker.transcribe(request, &cancel), print) } => Some(done),
                 _ = session.heard.overtaken(&heard) => {
                     cancel.cancel();
-                    return;
+                    None
                 }
             }
-        };
+        });
+        let Some((result, print)) = done.await else { return };
         self.measure(&heard, started);
         // An error will come up again with the finished line.
         let Ok(recognition) = result else { return };
-        if settings.recognition.live_preview {
+        let newer = self.latest.take_if(|words| words.index == heard.index);
+        let is_old = newer.as_ref().is_some_and(|words| !settled || words.speech_end_ms > heard.speech_end_ms);
+        if settings.recognition.live_preview && !is_old {
             self.show(&heard, &recognition, settled, &settings);
         }
         if settled {
             self.early.retain(|e| e.heard.index == heard.index);
             let recognition_ms = started.elapsed().as_millis() as u32;
             self.early.push(Early { heard, recognition, print, recognition_ms });
+        }
+        // The speaker may have gone on meanwhile.
+        if let Some(words) = newer {
+            self.words(words);
         }
     }
 
@@ -162,18 +211,19 @@ impl Desk {
         };
         let language = settings.recognition.source_language.clone().or_else(|| {
             let guess = recognition.language.as_ref().map(|l| l.code.clone());
-            guess.or_else(|| session.book().language.current().map(Into::into))
+            let known = || session.book().language.current().map(Into::into);
+            guess.or_else(known).or_else(|| language::evident(&text))
         });
         let translate = needs_translation(language.as_deref(), settings);
-        let same_line = self.partial.as_mut().filter(|p| p.index == heard.index);
-        let mut guess = same_line.and_then(|p| p.guess.take());
-        let mut is_new = false;
+        let sequence = first_line(heard.index);
+        let partial = self.partials.remove(&sequence);
+        let is_visible = partial.is_some();
+        let mut guess = partial.flatten();
         let fill = |line: &mut TranscriptSegment| {
-            is_new = line.original_text != text;
             line.start_ms = start_ms;
             line.end_ms = heard.end_ms;
             line.source_language = language;
-            if is_new {
+            if line.original_text != text {
                 line.original_text = text;
                 line.translation_status = waiting(line);
                 line.latency = SegmentLatency::default();
@@ -181,28 +231,22 @@ impl Desk {
                 guess = None;
             }
         };
-        let partial = match &mut self.partial {
-            Some(partial) if partial.index == heard.index => {
-                session.reword(&mut session.book(), partial.sequence, fill);
-                partial
-            }
-            _ => {
-                self.drop_partial();
-                let sequence = session.add(&mut session.book(), fill).sequence;
-                self.partial.insert(Partial { index: heard.index, sequence, guess: None })
-            }
-        };
+        if is_visible {
+            session.reword(&mut session.book(), sequence, fill);
+        } else {
+            session.add(&mut session.book(), sequence, fill);
+        }
         // The words so far are not the whole line. In the cloud a guess would be paid as well.
         let is_wanted = || {
             let is_free = session.translation().on().is_some_and(|t| t.service.info.is_local);
             let book = session.book();
             let is_sketched = |l| sketch::is_final(&session, &translate::request(&book, l, settings));
-            is_free && !book.line(partial.sequence).is_some_and(is_sketched)
+            is_free && !book.line(sequence).is_some_and(is_sketched)
         };
-        if is_new && settled && translate && is_wanted() {
-            guess = Some(translate::guess(&session, partial.sequence));
+        if settled && translate && guess.is_none() && is_wanted() {
+            guess = Some(translate::guess(&session, sequence));
         }
-        partial.guess = guess;
+        self.partials.insert(sequence, guess);
     }
 
     fn measure(&mut self, heard: &Heard, started: Instant) {
@@ -211,32 +255,47 @@ impl Desk {
         self.pace = if self.pace == 0.0 { pace } else { self.pace * 0.7 + pace * 0.3 };
     }
 
-    fn drop_partial(&mut self) {
-        if let Some(partial) = self.partial.take() {
-            self.session.remove_partial(partial.sequence);
+    /// Takes away the unfinished lines before this number.
+    fn drop_partials(&mut self, before: i64) {
+        let later = self.partials.split_off(&before);
+        for sequence in std::mem::replace(&mut self.partials, later).into_keys() {
+            self.session.remove_partial(sequence);
         }
+    }
+
+    /// Nothing more will be written about this piece of audio, nor about those before it.
+    fn finish(&mut self, index: u64) {
+        self.done = index + 1;
+        self.early.clear();
+        self.drop_partials(first_line(self.done));
     }
 
     async fn line(&mut self, mut heard: Heard, cut: bool) {
         let session = self.session.clone();
         let settings = session.settings();
-        if self.partial.as_ref().is_some_and(|p| p.index != heard.index) {
-            self.drop_partial();
-        }
+        self.drop_partials(first_line(heard.index));
         if self.carried.as_ref().is_some_and(|c| c.next != heard.index) {
             self.publish_carried();
         }
 
-        let early = std::mem::take(&mut self.early).into_iter().find(|e| e.heard.has_words_of(&heard));
+        let early = self.early.iter().position(|e| e.heard.has_words_of(&heard)).map(|at| self.early.remove(at));
         let (recognition, print, recognition_ms) = match (heard.written.take(), early) {
-            (Some(written), _) => (written.recognition, voice_print(&session, &heard).await, written.took_ms),
+            (Some(written), _) => {
+                (written.recognition, self.meanwhile(voice_print(&session, &heard)).await, written.took_ms)
+            }
             (None, Some(early)) => (early.recognition, early.print, early.recognition_ms),
             (None, None) => {
                 let started = Instant::now();
-                let (result, print) = {
+                let stage = session.recognition();
+                // Word times are free on this computer and slow in the cloud.
+                let words = stage.service.worker.capabilities().word_timestamps
+                    && (stage.service.info.is_local || settings.recognition.latency_mode == LatencyMode::Accuracy);
+                let request = self.request(&heard, &settings, words, false);
+                let work = async {
                     let _busy = session.board.busy(Work::Transcribing);
-                    tokio::join!(self.recognize(&heard, &settings), voice_print(&session, &heard))
+                    tokio::join!(recognize(&session, &stage, heard.end_ms, request), voice_print(&session, &heard))
                 };
+                let (result, print) = self.meanwhile(work).await;
                 self.measure(&heard, started);
                 match result {
                     Ok(recognition) => (recognition, print, started.elapsed().as_millis() as u32),
@@ -249,7 +308,7 @@ impl Desk {
         let duration_ms = heard.end_ms - heard.start_ms;
         let text = text::clean(&recognition.text);
         if text.is_empty() || text::is_implausible(&text, duration_ms, heard.level) {
-            self.drop_partial();
+            self.finish(heard.index);
             return self.publish_carried();
         }
         let origin = Origin {
@@ -264,34 +323,26 @@ impl Desk {
         let (complete, unfinished) = if cut { text::split_unfinished(&text) } else { (text.as_str(), "") };
         let end_ms = text::moment_after(complete, &text, start_ms, heard.end_ms);
         let pieces = text::split_long(complete, start_ms, end_ms);
+        let mut sequence = first_line(heard.index);
         for (piece, words) in text::with_words(pieces, words) {
-            self.publish(piece, words, &origin);
+            self.publish(sequence, piece, words, &origin);
+            sequence += 1;
         }
+        self.finish(heard.index);
         if !unfinished.is_empty() {
             self.carried = Some(Carried {
+                sequence,
                 next: heard.index + 1,
                 text: unfinished.to_owned(),
                 start_ms: end_ms,
                 end_ms: heard.end_ms,
                 origin,
             });
+            // The rest of the sentence may be visible already. Now it gets its beginning.
+            if let Some(words) = self.latest.take_if(|words| words.index == heard.index + 1) {
+                self.words(words);
+            }
         }
-    }
-
-    async fn recognize(&self, heard: &Heard, settings: &Settings) -> Result<Recognition, AppError> {
-        let session = &self.session;
-        let stage = session.recognition();
-        let is_local = stage.service.info.is_local;
-        // Word times are free on this computer and slow in the cloud.
-        let words = stage.service.worker.capabilities().word_timestamps
-            && (is_local || settings.recognition.latency_mode == LatencyMode::Accuracy);
-        let request = self.request(heard, settings, words, false);
-        session
-            .patiently(&stage.breaker, is_local, heard.end_ms, || {
-                let (worker, request, cancel) = (stage.service.worker.clone(), request.clone(), session.cancel.clone());
-                async move { worker.transcribe(request, &cancel).await }
-            })
-            .await
     }
 
     /// Language of the line. Automatic detection is smoothed over several lines.
@@ -340,13 +391,15 @@ impl Desk {
     }
 
     /// Makes a finished line and sends it on to the translation.
-    fn publish(&mut self, piece: Piece, words: Vec<Word>, origin: &Origin) {
+    fn publish(&mut self, sequence: i64, piece: Piece, words: Vec<Word>, origin: &Origin) {
         let session = self.session.clone();
         let settings = session.settings();
         let target = settings.translation.target_language.clone();
         let translate = needs_translation(origin.language.as_deref(), &settings);
         let voice = session.voice().on().cloned().filter(|_| translate);
-        let (partial, mut guess) = self.partial.take().map_or((None, None), |p| (Some(p.sequence), p.guess));
+        let partial = self.partials.remove(&sequence);
+        let is_visible = partial.is_some();
+        let mut guess = partial.flatten();
 
         let mut guessed = false;
         let delay_ms = (session.clock.now_ms() - piece.end_ms).max(0) as u32;
@@ -382,9 +435,10 @@ impl Desk {
             // A translation can be ready at any moment. Whoever brings it needs the book first,
             // so by then the line has its place in the dialogue and in the queue of the voice.
             let mut book = session.book();
-            let line = match partial {
-                Some(sequence) => session.reword(&mut book, sequence, fill),
-                None => Some(session.add(&mut book, fill)),
+            let line = if is_visible {
+                session.reword(&mut book, sequence, fill)
+            } else {
+                Some(session.add(&mut book, sequence, fill))
             };
             let Some(line) = line else { return };
             if let Some(voice) = &voice {
@@ -408,7 +462,7 @@ impl Desk {
     fn publish_carried(&mut self) {
         if let Some(c) = self.carried.take() {
             let piece = Piece { text: c.text, start_ms: c.start_ms, end_ms: c.end_ms };
-            self.publish(piece, vec![], &c.origin);
+            self.publish(c.sequence, piece, vec![], &c.origin);
         }
     }
 
@@ -416,7 +470,7 @@ impl Desk {
     fn failed(&mut self, heard: &Heard, error: AppError) {
         self.publish_carried();
         if error.is_cancelled() {
-            return self.drop_partial();
+            return self.finish(heard.index);
         }
         if needs_user(error.code) || error.code == ErrorCode::UnsupportedLanguage {
             // Without recognition there is nothing left to do.
@@ -431,16 +485,29 @@ impl Desk {
             line.translation_status = TranslationStatus::Skipped;
             line.error = Some(error.message.clone());
         };
-        match self.partial.take() {
-            Some(partial) => {
-                self.session.change(partial.sequence, fill);
-            }
-            None => {
-                self.session.add(&mut self.session.book(), fill);
-            }
+        let sequence = first_line(heard.index);
+        if self.partials.remove(&sequence).is_some() {
+            self.session.change(sequence, fill);
+        } else {
+            self.session.add(&mut self.session.book(), sequence, fill);
         }
+        self.finish(heard.index);
         self.session.board.problem("A line could not be recognised", &error);
     }
+}
+
+async fn recognize(
+    session: &Session,
+    stage: &Stage,
+    end_ms: i64,
+    request: RecognitionRequest,
+) -> Result<Recognition, AppError> {
+    session
+        .patiently(&stage.breaker, stage.service.info.is_local, end_ms, || {
+            let (worker, request, cancel) = (stage.service.worker.clone(), request.clone(), session.cancel.clone());
+            async move { worker.transcribe(request, &cancel).await }
+        })
+        .await
 }
 
 /// Status of a line that got new words. The translation of the old ones stays visible for now.

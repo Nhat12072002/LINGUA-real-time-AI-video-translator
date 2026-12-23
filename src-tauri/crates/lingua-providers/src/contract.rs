@@ -8,6 +8,7 @@ use lingua_types::{
     ProviderDescriptor, Secret, ServiceKind, TranslationStyle, Voice, VoiceTuning, Word,
 };
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -66,8 +67,9 @@ pub struct Live {
 
 /// Takes the sound as it comes. The calls block while the model works.
 pub trait LiveRecognizer: Send {
-    /// Forgets everything and starts anew. `language` is the spoken one, when it is known.
-    fn begin(&mut self, language: Option<&str>);
+    /// Somebody starts to speak. `written` and its times count from here. `language` is the spoken
+    /// one, when it is known. `silence` is the time since the last sound, `None` for the first one.
+    fn begin(&mut self, language: Option<&str>, silence: Option<Duration>);
 
     /// The next sound, 16 kHz mono and of any length.
     fn hear(&mut self, samples: &[f32]) -> AppResult<()>;
