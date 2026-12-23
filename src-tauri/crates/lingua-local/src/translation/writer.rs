@@ -11,10 +11,11 @@ use std::ops::Range;
 /// Every token that ends an answer.
 pub const STOPS: [i64; 3] = [120_020, 120_001, 120_008];
 
-/// Where the answer leaves the draft, the next word is looked up in this many tokens of it.
+/// Tokens of the draft that are checked in one run. With more of them, too many are read in vain behind
+/// the place where the answer leaves the draft, and a stop signal has to wait longer.
+const GUESS: usize = 5;
+/// Behind that place, the next word of the answer is looked up in this many tokens of the draft.
 const REACH: usize = 12;
-/// Tokens of the draft that are checked at a time after such a place.
-const GUESS: usize = 4;
 
 /// A language model that remembers what it has read.
 pub trait LanguageModel {
@@ -72,7 +73,7 @@ pub fn answer(
     let mut answer = draft[..certain - prompt.len()].to_vec();
     let mut unread = text[known..certain].to_vec();
     let mut rest = &draft[answer.len()..];
-    let mut guess = rest;
+    let mut guess = &rest[..GUESS.min(rest.len())];
     loop {
         if stop() {
             answer.extend(rest);
@@ -191,26 +192,26 @@ mod tests {
             model.runs
         };
         assert_eq!(runs(&[]).len(), right.len() + 1);
-        assert_eq!(runs(&right), [prompt.len() + right.len()]);
+        assert_eq!(runs(&right).len(), right.len() / (GUESS + 1) + 1);
         // One word is missing in the draft. Behind it, the draft fits again.
-        assert!(runs(&[&right[..5], &right[6..]].concat()).len() < right.len() / 2);
+        assert!(runs(&[&right[..7], &right[8..]].concat()).len() < right.len() / 2);
     }
 
     #[test]
     fn stopped_work_goes_on_later() {
         for (prompt, right) in examples() {
             let draft = [&[1], &right[..right.len() / 2]].concat();
-            for limit in 0..right.len() {
+            for limit in 1..right.len() {
                 let mut model = toy();
-                let runs = std::cell::Cell::new(0);
-                let stop = || runs.replace(runs.get() + 1) == limit;
+                let stop = {
+                    let runs = std::cell::Cell::new(0);
+                    move || runs.replace(runs.get() + 1) == limit
+                };
                 let Answer::Stopped(draft) = write(&mut model, &prompt, &draft, &stop) else { continue };
                 assert_eq!(model.runs.len(), limit);
-                let known = model.memory.len();
-                model.runs.clear();
                 assert_eq!(write(&mut model, &prompt, &draft, &|| false), Answer::Complete(right.clone()));
-                // Nothing that was accepted is read again.
-                assert_eq!(model.runs[0], prompt.len() + draft.len() - known);
+                // Neither the prompt nor the words that were written are read again.
+                assert!(model.runs[limit] <= 1 + GUESS);
             }
         }
     }

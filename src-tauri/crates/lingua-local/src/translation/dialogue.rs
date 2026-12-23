@@ -425,9 +425,10 @@ mod tests {
         let answer = translator.translate(&request("good morning", &[]), &|| false, &show).unwrap();
         assert_eq!(answer.unwrap(), "GOOD MORNING");
         assert_eq!(translator.chat(), "good morning>GOOD MORNING");
-        // Four new letters, the mark behind them and the last answer. After that, one letter at a time.
-        assert_eq!(translator.model.runs, [4 + 1 + 8, 1, 1, 1, 1]);
-        assert_eq!(*drafts.borrow(), ["GOOD MORN", "GOOD MORNI", "GOOD MORNIN", "GOOD MORNING"]);
+        // Four new letters and the mark behind them, together with the first part of the last answer. Then the
+        // rest of that answer, and the new letters one by one.
+        assert_eq!(translator.model.runs, [4 + 1 + 5, 1 + 2, 1, 1, 1, 1]);
+        assert_eq!(*drafts.borrow(), ["GOOD M", "GOOD MORN", "GOOD MORNI", "GOOD MORNIN", "GOOD MORNING"]);
         // Nothing has changed, so there is nothing to do.
         assert_eq!(translator.finish(&request("good morning", &[])), "GOOD MORNING");
         assert!(translator.model.runs.is_empty());
