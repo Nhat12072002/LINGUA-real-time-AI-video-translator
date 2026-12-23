@@ -30,6 +30,7 @@ import { showError, showSuccess } from "@/lib/notify";
 import { followTheme } from "@/lib/theme";
 import { start } from "@/stores/start";
 import { appError } from "@/test/backend";
+import { ControlsGallery } from "./ControlsGallery";
 import { PROVIDER_SECTIONS } from "./ProvidersGallery";
 import { TranscriptGallery } from "./TranscriptGallery";
 
@@ -284,6 +285,7 @@ function Gallery() {
         <Buttons />
         <Messages />
       </div>
+      <ControlsGallery />
     </div>
   );
 }

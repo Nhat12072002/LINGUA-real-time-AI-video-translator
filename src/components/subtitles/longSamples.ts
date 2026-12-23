@@ -1,0 +1,21 @@
+/** Two sentences of dialogue, long enough to judge the width and the number of lines. */
+export const LONG_SAMPLES: Readonly<Record<string, string>> = {
+  vi: "Hồi đó chẳng ai tin ông ấy cả. Nhưng cuối cùng, người gác hải đăng già đã nói đúng về cơn bão.",
+  en: "Nobody believed him back then. But in the end the old lighthouse keeper was right about the storm.",
+  "zh-Hans": "那时候没有人相信他。可是到头来，关于那场暴风雨，老灯塔看守人说得一点没错。",
+  "zh-Hant": "那時候沒有人相信他。可是到頭來，關於那場暴風雨，老燈塔看守人說得一點沒錯。",
+  yue: "嗰陣時冇人信佢。但係到最後，關於嗰場風暴，老燈塔看守人講得一啲都冇錯。",
+  ja: "あの頃は誰も彼の言うことを信じなかった。でも結局、嵐のことは年老いた灯台守の言うとおりだった。",
+  ko: "그때는 아무도 그 사람 말을 믿지 않았어요. 하지만 결국 폭풍에 대해서는 늙은 등대지기가 옳았어요.",
+  th: "ตอนนั้นไม่มีใครเชื่อเขาเลย แต่สุดท้ายแล้ว คนเฝ้าประภาคารชราก็พูดถูกเรื่องพายุ",
+  fr: "Personne ne le croyait à l'époque. Mais finalement, le vieux gardien du phare avait raison pour la tempête.",
+  de: "Damals hat ihm niemand geglaubt. Aber am Ende hatte der alte Leuchtturmwärter mit dem Sturm recht.",
+  es: "En aquel entonces nadie le creía. Pero al final, el viejo farero tenía razón sobre la tormenta.",
+  pt: "Naquela época ninguém acreditava nele. Mas no fim, o velho faroleiro tinha razão sobre a tempestade.",
+  it: "Allora nessuno gli credeva. Ma alla fine il vecchio guardiano del faro aveva ragione sulla tempesta.",
+  ru: "Тогда ему никто не верил. Но в конце концов старый смотритель маяка оказался прав насчёт шторма.",
+  ar: "لم يصدقه أحد في ذلك الوقت. لكن في النهاية كان حارس المنارة العجوز محقًا بشأن العاصفة.",
+  hi: "उस समय किसी ने उस पर विश्वास नहीं किया। लेकिन आख़िर में तूफ़ान के बारे में बूढ़ा प्रकाशस्तंभ रक्षक सही निकला।",
+  id: "Waktu itu tidak ada yang percaya padanya. Tapi akhirnya penjaga mercusuar tua itu benar soal badainya.",
+  ms: "Waktu itu tiada siapa percaya kepadanya. Tetapi akhirnya penjaga rumah api tua itu betul tentang ribut itu.",
+};

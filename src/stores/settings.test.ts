@@ -42,16 +42,21 @@ it("takes a change back and tells the user when saving fails", async () => {
 });
 
 it("combines fast changes into few saves and ends with the last one", async () => {
-  const backend = await startApp();
-  for (let size = 20; size <= 60; size += 1) {
-    void updateSection("subtitles", { fontSize: size });
-    if (size % 10 === 0) await new Promise((resolve) => setTimeout(resolve, 1));
-  }
+  // The first save takes until all changes are made, however fast the computer is.
+  let finishFirst: () => void = () => {};
+  const first = new Promise<void>((resolve) => (finishFirst = resolve));
+  const backend = await startApp({
+    commands: { update_settings: ({ patch }) => first.then(() => Object.assign(defaultSettings(), patch)) },
+  });
+  const calls = () => backend.argsOf("update_settings");
+  void updateSection("subtitles", { fontSize: 20 });
+  await vi.waitFor(() => expect(calls()).toHaveLength(1));
+  for (let size = 21; size <= 60; size += 1) void updateSection("subtitles", { fontSize: size });
   void updateSection("audio", { duckLevel: 0.5 });
+  finishFirst();
   await settingsSaved();
-  const calls = backend.argsOf("update_settings");
-  expect(calls.length).toBeLessThanOrEqual(3);
-  expect(calls.at(-1)).toMatchObject({ patch: { subtitles: { fontSize: 60 }, audio: { duckLevel: 0.5 } } });
+  expect(calls()).toHaveLength(2);
+  expect(calls().at(-1)).toMatchObject({ patch: { subtitles: { fontSize: 60 }, audio: { duckLevel: 0.5 } } });
   expect(fontSize()).toBe(60);
 });
 

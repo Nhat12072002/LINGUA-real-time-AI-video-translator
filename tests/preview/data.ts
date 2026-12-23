@@ -127,7 +127,7 @@ export const providers: ProviderDescriptor[] = [
     "This computer",
     "Models that run on your processor. They need a download, but no account and no internet connection.",
     [
-      service("recognition", { languageDetection: true }),
+      service("recognition", { languageDetection: true, wordTimestamps: true }),
       service("translation", { context: true, glossary: true }),
       service("speech", { streaming: true, speed: true }),
     ],
@@ -434,9 +434,13 @@ const app = (processId: number, name: string, executable: string, change: Partia
   ...change,
 });
 
+const appIcon = (color: string) =>
+  `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7" fill="${color}"/><path d="M5 9a3 3 0 0 1 6 0" fill="none" stroke="white" stroke-width="1.6"/></svg>`)}`;
+
 export const audioApps: AudioApp[] = [
-  app(4120, "Microsoft Edge", "msedge.exe", { isActive: true, peak: 0.42 }),
-  app(9032, "Spotify", "Spotify.exe", { volume: 0.6 }),
+  app(4120, "Microsoft Edge", "msedge.exe", { isActive: true, peak: 0.42, icon: appIcon("#1b8fd6") }),
+  app(2208, "Mozilla Firefox", "firefox.exe", { muted: true, icon: appIcon("#e66000") }),
+  app(9032, "Spotify", "Spotify.exe", { volume: 0.6, icon: appIcon("#1db954") }),
   app(1188, "VLC media player", "vlc.exe"),
 ];
 

@@ -1,0 +1,132 @@
+import { act, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, expect, it } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { getBackend } from "@/stores/backend";
+import { routerStore } from "@/stores/router";
+import { settingsSaved } from "@/stores/settings";
+import { disconnect } from "@/stores/start";
+import { readySetup, startApp } from "@/test/app";
+import { defaultSettings } from "@/test/backend";
+import type { Capabilities, Connection, ProviderDescriptor, ProviderKind, Settings } from "@/types";
+import { LivePreviewSetting, VoiceSensitivitySetting } from "./recognition";
+import { ContextLinesSetting, TranslationStyleSetting } from "./translation";
+
+afterEach(disconnect);
+
+const NOTHING: Capabilities = {
+  streaming: false,
+  languageDetection: false,
+  wordTimestamps: false,
+  context: false,
+  glossary: false,
+  styles: false,
+  speed: false,
+  stability: false,
+  similarity: false,
+  speakingStyle: false,
+  voiceCloning: false,
+};
+
+const translator = (kind: ProviderKind, name: string, change: Partial<Capabilities>): ProviderDescriptor => ({
+  kind,
+  name,
+  summary: "",
+  services: [
+    { service: "translation", capabilities: { ...NOTHING, ...change }, models: [], defaultModel: null, languages: [] },
+  ],
+  needsKey: false,
+  needsRegion: false,
+  customEndpoint: false,
+  defaultEndpoint: null,
+  keyUrl: null,
+  isLocal: kind === "local",
+  privacyNote: "",
+});
+
+const connection = (id: string, kind: ProviderKind): Connection => ({
+  id,
+  kind,
+  name: id,
+  endpoint: null,
+  region: null,
+  timeoutMs: 1000,
+  maxRetries: 0,
+  models: { recognition: null, translation: null, speech: null },
+  hasKey: false,
+  builtin: false,
+  status: "ready",
+  statusMessage: null,
+  checkedAt: null,
+});
+
+const providers = [
+  translator("local", "This computer", { context: true }),
+  translator("open_ai", "OpenAI", { context: true, styles: true }),
+  translator("google_cloud", "Google Cloud", {}),
+];
+const connections = [connection("local", "local"), connection("cloud", "open_ai"), connection("google", "google_cloud")];
+
+async function open(element: React.ReactElement, change: (settings: Settings) => void = () => {}, commands = {}) {
+  const settings = defaultSettings();
+  change(settings);
+  const backend = await startApp({ state: { settings, providers, connections }, commands });
+  render(element, { wrapper: TooltipProvider });
+  return backend;
+}
+
+const settings = () => getBackend().settings;
+
+it("offers translation styles only when the provider has them", async () => {
+  await open(<TranslationStyleSetting compact />);
+  expect(screen.queryByRole("combobox")).toBeNull();
+  expect(screen.getByText(/one natural style\. You can choose one with OpenAI\./)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Change provider" }));
+  expect(routerStore.getState().entries.at(-1)).toEqual({ page: "settings", section: "translation" });
+});
+
+it("changes the style and the context of a provider that supports them", async () => {
+  const cloud = (all: Settings) => {
+    all.translation.service.connectionId = "cloud";
+  };
+  await open(
+    <>
+      <TranslationStyleSetting />
+      <ContextLinesSetting />
+    </>,
+    cloud,
+  );
+  screen.getByRole("combobox", { name: /Translation style/ }).focus();
+  await userEvent.keyboard("{Enter}");
+  await userEvent.click(screen.getByRole("option", { name: /Cinematic/ }));
+  screen.getByRole("slider", { name: "Context" }).focus();
+  await userEvent.keyboard("{Home}");
+  await act(settingsSaved);
+  expect(settings().translation).toMatchObject({ style: "cinematic", contextLines: 0 });
+});
+
+it("says that a provider without context translates every line on its own", async () => {
+  await open(<ContextLinesSetting />, (all) => {
+    all.translation.service.connectionId = "google";
+  });
+  expect(screen.queryByRole("slider")).toBeNull();
+  expect(screen.getByText(/Google Cloud translates every line on its own/)).toBeInTheDocument();
+});
+
+it("hears more when the sensitivity is raised", async () => {
+  await open(<VoiceSensitivitySetting />);
+  screen.getByRole("slider", { name: "Voice sensitivity" }).focus();
+  await userEvent.keyboard("{ArrowRight}");
+  await act(settingsSaved);
+  expect(settings().recognition.voiceThreshold).toBe(0.45);
+});
+
+it("does not promise a live preview with a cloud service", async () => {
+  const setup = readySetup();
+  setup.recognition.provider = { connectionId: "cloud", name: "OpenAI", model: null, isLocal: false };
+  await open(<LivePreviewSetting />, undefined, { setup_status: () => setup });
+  expect(await screen.findByText(/OpenAI would charge for every attempt/)).toBeInTheDocument();
+  const preview = screen.getByRole("switch", { name: "Live preview" });
+  expect(preview).toBeDisabled();
+  expect(preview).not.toBeChecked();
+});
