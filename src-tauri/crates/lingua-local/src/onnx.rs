@@ -27,11 +27,30 @@ impl<T> From<ort::Error<T>> for Failure {
 }
 
 /// Settings for the sessions of one model.
+#[derive(Debug, Clone)]
 pub struct Graph {
-    pub threads: usize,
+    threads: usize,
+    entries: Vec<(&'static str, String)>,
 }
 
 impl Graph {
+    pub fn new(threads: usize) -> Self {
+        // Waiting threads must not burn CPU time that the video needs.
+        Self { threads: threads.max(1), entries: vec![] }.with("session.intra_op.allow_spinning", "0")
+    }
+
+    /// Adds an entry from `onnxruntime_session_options_config_keys.h`. The last one with a key counts.
+    pub fn with(mut self, key: &'static str, value: impl Into<String>) -> Self {
+        self.entries.push((key, value.into()));
+        self
+    }
+
+    /// For a model that makes many short runs one after the other: threads wait awake for the next
+    /// piece of work, and sleep as soon as the run is over.
+    pub fn eager(self) -> Self {
+        self.with("session.intra_op.allow_spinning", "1").with("session.force_spinning_stop", "1")
+    }
+
     pub fn open(&self, file: &Path) -> Result<Session> {
         Ok(self.builder()?.commit_from_file(file)?)
     }
@@ -42,11 +61,11 @@ impl Graph {
     }
 
     fn builder(&self) -> Result<SessionBuilder> {
-        Ok(Session::builder(environment()?)?
-            .with_intra_threads(self.threads)?
-            .with_inter_threads(1)?
-            // Waiting threads must not burn CPU time that the video needs.
-            .with_intra_op_spinning(false)?)
+        let mut builder = Session::builder(environment()?)?.with_intra_threads(self.threads)?.with_inter_threads(1)?;
+        for (key, value) in &self.entries {
+            builder = builder.with_config_entry(key, value)?;
+        }
+        Ok(builder)
     }
 }
 
