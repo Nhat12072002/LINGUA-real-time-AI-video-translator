@@ -89,7 +89,7 @@ fn next(session: &Session) -> Option<(Arc<Sketch>, i64, TranslationRequest)> {
             && recognize::needs_translation(l.source_language.as_deref(), &settings)
             && !sketch.has_refused(l, &settings)
     };
-    let line = book.lines.values().rev().take(NEWEST_LINES).filter(can_help).next_back()?;
+    let line = book.lines.values().rev().take(NEWEST_LINES).rfind(can_help)?;
     let request = translate::request(&book, line, &settings);
     Some((sketch, line.sequence, request))
 }
