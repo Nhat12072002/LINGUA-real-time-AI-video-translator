@@ -271,8 +271,10 @@ impl App {
     }
 }
 
-/// The models take about 3 GB, and the video needs room as well.
+/// The models take up to 4.5 GB, and the video needs room as well.
 const ENOUGH_MEMORY: u64 = 12_000_000_000;
+/// Computers with 16 GB. They report a little less, because some of it belongs to the devices.
+const ENOUGH_FOR_INSTANT_TEXT: u64 = 14_000_000_000;
 
 fn memory_bytes() -> u64 {
     let mut status = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };

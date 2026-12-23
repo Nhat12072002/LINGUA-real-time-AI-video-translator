@@ -18,6 +18,8 @@ export function deletionEffect({ kind, name, languages: [language] }: LocalModel
       return recognition.service.connectionId === "local"
         ? "It recognises speech right now. LINGUA cannot listen until you download a model again or choose another provider."
         : "LINGUA can then no longer recognise speech on this computer.";
+    case "instant_text":
+      return "Words then appear later, and a few at a time. The finished lines stay as good as they are.";
     case "translation":
       if (other) return `LINGUA then translates with ${other}.`;
       return translation.service.connectionId === "local"

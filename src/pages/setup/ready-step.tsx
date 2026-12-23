@@ -11,11 +11,12 @@ import { useSettings } from "@/stores/settings";
 import { requiredServices, useSetup } from "@/stores/setup";
 import type { ShortcutAction } from "@/types";
 import { Downloads } from "./downloads";
+import type { WantedModels } from "./wanted-models";
 
 /** The ones that help while a video fills the screen. The others are in the settings. */
 const SHOWN_SHORTCUTS: readonly ShortcutAction[] = ["toggle_listening", "toggle_overlay", "cycle_mode"];
 
-export function ReadyStep({ models }: { models: string[] }) {
+export function ReadyStep({ wanted }: { wanted: WantedModels }) {
   const { missing, error, refresh } = useSetup();
   const problems = missing.filter((state) => state.missingModels.length === 0);
   return (
@@ -24,7 +25,7 @@ export function ReadyStep({ models }: { models: string[] }) {
       {problems.map((state) => (
         <SetupNeed key={state.service} state={state} />
       ))}
-      <Downloads models={models} />
+      <Downloads wanted={wanted} />
       <div className="grid grid-cols-2 items-start gap-5">
         <Shortcuts />
         <Privacy />

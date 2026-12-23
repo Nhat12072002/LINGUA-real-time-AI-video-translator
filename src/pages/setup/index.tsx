@@ -33,7 +33,8 @@ export default function SetupPage() {
   const [step, setStep] = useState<StepName>(() => firstStep(setupDone, status === null || ready));
   const [moved, setMoved] = useState(false);
   const place = usePlace();
-  const models = useWantedModels();
+  const wanted = useWantedModels();
+  const models = [...wanted.models, ...wanted.extras];
   const { sum } = useModelSet(models);
   const content = useRef<HTMLDivElement>(null);
   const summaries = useSummaries();
@@ -64,7 +65,7 @@ export default function SetupPage() {
   const canStart = ready && !active;
   const loading = sum.active > 0;
   const showsDownload = step === "ready" || (step === "place" && place.place === "local");
-  const downloadWaits = !loading && sum.installed < models.length;
+  const downloadWaits = !loading && missing.some((state) => state.missingModels.length > 0);
   // Whatever makes LINGUA ready is the main action. "Continue" and "Go to the dashboard" then step back.
   const hasMainAction =
     step === "place"
@@ -125,15 +126,15 @@ export default function SetupPage() {
     >
       <aside className="-ml-2.5 flex w-56 shrink-0 flex-col gap-6">
         <StepList steps={entries} current={step} onChange={open} />
-        {!showsDownload && <DownloadNote key={models.join()} models={models} />}
+        {!showsDownload && <DownloadNote models={models} />}
       </aside>
       <div className="-mr-8 -mb-6 flex min-w-0 flex-1 flex-col">
         <div ref={content} className="min-h-0 flex-1 overflow-y-auto pr-8 pb-6 pl-1">
           <Step key={step} takesFocus={moved} {...texts[step]}>
             {step === "languages" && <LanguagesStep />}
-            {step === "place" && <PlaceStep control={place} models={models} />}
+            {step === "place" && <PlaceStep control={place} wanted={wanted} />}
             {step === "voice" && <VoiceStep />}
-            {step === "ready" && <ReadyStep models={models} />}
+            {step === "ready" && <ReadyStep wanted={wanted} />}
           </Step>
         </div>
         <footer className="flex shrink-0 items-center gap-2 border-line border-t py-4 pr-8 pl-1">

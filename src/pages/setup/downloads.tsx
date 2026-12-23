@@ -1,11 +1,7 @@
 import { DownloadPanel } from "@/components/models/download-panel";
-import { useSetup } from "@/stores/setup";
+import type { WantedModels } from "./wanted-models";
 
-/** Everything that the current choices need. A translation can start without the model that tells speakers apart. */
-export function Downloads({ models }: { models: string[] }) {
-  const { ready } = useSetup();
-  // A changed set starts again, so that a model which is not needed any more disappears.
-  return (
-    <DownloadPanel key={models.join()} modelIds={models} title={ready ? "Optional: tell speakers apart" : undefined} />
-  );
-}
+/** Everything that the current choices need, and what makes LINGUA better. */
+export const Downloads = ({ wanted: { models, extras } }: { wanted: WantedModels }) => (
+  <DownloadPanel modelIds={models} optionalIds={extras} />
+);

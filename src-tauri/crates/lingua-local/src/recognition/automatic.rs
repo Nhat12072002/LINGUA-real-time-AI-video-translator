@@ -1,8 +1,8 @@
 //! Chooses a model for every line.
 
-use super::{LocalRecognizer, RecognitionModel, known};
+use super::{LiveModel, LocalRecognizer, RecognitionModel, known};
 use async_trait::async_trait;
-use lingua_providers::{Recognition, RecognitionRequest, SpeechRecognizer};
+use lingua_providers::{Live, Recognition, RecognitionRequest, SpeechRecognizer};
 use lingua_types::{AppError, AppResult, Capabilities, ErrorCode};
 use std::sync::{Arc, Mutex};
 use tokio_util::sync::CancellationToken;
@@ -10,13 +10,15 @@ use tokio_util::sync::CancellationToken;
 /// "Automatic": passes every line to the best installed model for its language.
 pub struct AutomaticRecognizer {
     models: Vec<Arc<LocalRecognizer>>,
+    /// Shows the words until the line is finished.
+    live: Option<Arc<LiveModel>>,
     preferred: Mutex<Option<String>>,
 }
 
 impl AutomaticRecognizer {
     /// `models` are the installed ones, best first. [`RecognitionModel::ALL`] has a good order.
-    pub fn new(models: Vec<Arc<LocalRecognizer>>) -> Self {
-        Self { models, preferred: Mutex::new(None) }
+    pub fn new(models: Vec<Arc<LocalRecognizer>>, live: Option<Arc<LiveModel>>) -> Self {
+        Self { models, live, preferred: Mutex::new(None) }
     }
 
     /// The language the next session will ask for, `None` when it is detected. Call this before
@@ -75,14 +77,28 @@ impl SpeechRecognizer for AutomaticRecognizer {
         for other in self.models.iter().filter(|m| !Arc::ptr_eq(m, chosen)) {
             other.release().await;
         }
-        chosen.prepare().await
+        let writes_along = async {
+            // Everything works without it, only later. The reason is in the log already.
+            if let Some(live) = &self.live {
+                let _ = live.prepare().await;
+            }
+        };
+        tokio::join!(chosen.prepare(), writes_along).0
     }
 
     async fn transcribe(&self, request: RecognitionRequest, cancel: &CancellationToken) -> AppResult<Recognition> {
         self.choose(request.language.as_deref())?.transcribe(request, cancel).await
     }
 
+    async fn listen(&self) -> AppResult<Option<Live>> {
+        let Some(live) = &self.live else { return Ok(None) };
+        Ok(live.listen().await.ok().map(|writer| Live { writer, is_draft: true }))
+    }
+
     async fn release(&self) {
+        if let Some(live) = &self.live {
+            live.release().await;
+        }
         for model in &self.models {
             model.release().await;
         }
@@ -104,7 +120,7 @@ mod tests {
                 Ok(Box::new(Fake { name: model.id(), log: log.clone() }))
             }))
         });
-        (AutomaticRecognizer::new(models.collect()), log)
+        (AutomaticRecognizer::new(models.collect(), None), log)
     }
 
     fn chosen(models: &[RecognitionModel], language: Option<&str>) -> RecognitionModel {

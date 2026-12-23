@@ -1,21 +1,23 @@
 import { Check, CircleAlert, Download, HardDrive } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Progress, Skeleton } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { formatBytes, formatSpeed } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
 import type { LocalModel } from "@/types";
-import { describeDownload, formatRemaining, MODEL_JOBS, type SetProgress, sumUp } from "./describe";
+import { decline, useDeclined } from "./declined";
+import { describeDownload, EXTRAS, formatRemaining, MODEL_JOBS, type SetProgress, sumUp, totalSize } from "./describe";
 import { cancelDownload, isActive, useDownload, useLocalModels, useStartDownloads } from "./store";
 
 const countModels = (count: number) => (count === 1 ? "1 model" : `${count} models`);
 
 /**
- * The models with these ids and every one that was asked for before. `useSetup().missingModels` gets
- * shorter with each finished download, and the panel must not forget what it has already loaded.
+ * The models with these ids, and the ones from before that were downloaded meanwhile. `useSetup().missingModels`
+ * gets shorter with each finished download, and the panel must not forget what it has already loaded.
  */
 export function useModelSet(ids: readonly string[]) {
   const [known, setKnown] = useState(ids);
@@ -23,7 +25,8 @@ export function useModelSet(ids: readonly string[]) {
   if (added.length > 0) setKnown([...known, ...added]);
   const { models, error, reload } = useLocalModels();
   const downloads = useBackend((backend) => backend.downloads);
-  const wanted = models?.filter((model) => known.includes(model.id)) ?? null;
+  const isLoaded = (id: string) => known.includes(id) && downloads[id] !== undefined && downloads[id].state !== "cancelled";
+  const wanted = models?.filter(({ id }) => ids.includes(id) || isLoaded(id)) ?? null;
   return { models: wanted, sum: sumUp(wanted ?? [], downloads), error, reload };
 }
 
@@ -72,25 +75,76 @@ export function TotalProgress({ sum }: { sum: SetProgress }) {
   );
 }
 
-function headline({ active, installed, failed }: SetProgress, count: number): string {
-  if (installed === count) return count === 1 ? "The model is ready" : "All models are ready";
+interface RowProps {
+  model: LocalModel;
+  /** The user can leave it out. */
+  optional: boolean;
+  wanted: boolean;
+}
+
+function Row({ model, optional, wanted }: RowProps) {
+  const id = useId();
+  const purpose = (optional && EXTRAS[model.kind]) || MODEL_JOBS[model.kind];
+  const frame = "flex min-w-0 flex-1 items-center gap-3";
+  const text = (
+    <>
+      <span className="min-w-0 truncate text-ink">{model.name}</span>
+      <span className="min-w-0 flex-1 truncate text-ink-3">{purpose}</span>
+    </>
+  );
+  return (
+    <li className="flex min-h-9 items-center gap-3 border-line border-t text-xs">
+      {optional ? (
+        <>
+          <Checkbox
+            id={id}
+            label={`${model.name}: ${purpose}`}
+            checked={wanted}
+            onChange={(on) => decline([model.id], on)}
+          />
+          <label htmlFor={id} className={cn(frame, "self-stretch")}>
+            {text}
+          </label>
+        </>
+      ) : (
+        <span className={frame}>{text}</span>
+      )}
+      <span className="flex shrink-0 tabular-nums">
+        <State model={model} />
+      </span>
+    </li>
+  );
+}
+
+function headline({ active, installed, failed }: SetProgress, count: number, needed: readonly LocalModel[]): string {
+  if (installed > 0 && installed === count) return count === 1 ? "The model is ready" : "All models are ready";
   if (active > 0) return `Downloading ${countModels(count)}`;
   if (failed.length > 0) return `${countModels(failed.length)} could not be downloaded`;
-  return `LINGUA needs ${countModels(count - installed)}`;
+  if (needed.length === 0) return "Extras for LINGUA";
+  return `LINGUA needs ${countModels(needed.length)}, ${formatBytes(totalSize(needed))}`;
+}
+
+function explain({ active, installed }: SetProgress, count: number, needed: readonly LocalModel[]): string {
+  if (active > 0) return "You can keep using LINGUA meanwhile. If you cancel, the unfinished part is removed.";
+  if (needed.length === 0 && installed < count) return "It works without them, and you can still add them in the settings later.";
+  const once = installed === count && installed > 0 ? "" : " You download it once.";
+  return `Works on this computer, without an account and without internet.${once}`;
 }
 
 export interface DownloadPanelProps {
-  /** Ids of the models, mostly `useSetup().missingModels`. */
+  /** Ids of the models that are needed, mostly `useSetup().missingModels`. */
   modelIds: readonly string[];
-  /** Takes the place of "LINGUA needs 3 models". */
-  title?: string;
+  /** Ids of models that LINGUA works without, mostly `useSetup().optionalModels`. The user can leave them out. */
+  optionalIds?: readonly string[];
   className?: string;
 }
 
 /** Downloads a set of models with one click and shows how far it is. Nothing is drawn for an empty set. */
-export function DownloadPanel({ modelIds, title, className }: DownloadPanelProps) {
-  const { models, sum, error, reload } = useModelSet(modelIds);
+export function DownloadPanel({ modelIds, optionalIds = [], className }: DownloadPanelProps) {
+  const { models, error, reload } = useModelSet([...modelIds, ...optionalIds]);
   const { starting, start } = useStartDownloads();
+  const downloads = useBackend((backend) => backend.downloads);
+  const declined = useDeclined();
 
   if (models === null) {
     if (error) return <ErrorNotice error={error} onRetry={() => void reload()} className={className} />;
@@ -98,10 +152,18 @@ export function DownloadPanel({ modelIds, title, className }: DownloadPanelProps
   }
   if (models.length === 0) return null;
 
-  const open = models.filter((model) => !model.installed);
-  const done = open.length === 0;
+  const isExtra = ({ id, installed }: LocalModel) => !installed && optionalIds.includes(id) && !modelIds.includes(id);
+  const chosen = models.filter((model) => !isExtra(model) || !declined.includes(model.id) || isActive(downloads[model.id]));
+  const sum = sumUp(chosen, downloads);
+  const open = chosen.filter((model) => !model.installed);
+  const needed = open.filter((model) => !isExtra(model));
   const busy = sum.active > 0;
-  const missingBytes = sum.totalBytes - sum.loadedBytes;
+  const done = sum.installed > 0 && open.length === 0;
+  const canChoose = !busy && !done;
+  const shown = [
+    ...models.filter((model) => !isExtra(model)),
+    ...(canChoose ? models : chosen).filter(isExtra),
+  ];
   const cancelAll = () => open.forEach((model) => void cancelDownload(model.id));
 
   return (
@@ -120,23 +182,24 @@ export function DownloadPanel({ modelIds, title, className }: DownloadPanelProps
         </span>
         <div className="min-w-0 flex-1 basis-60">
           <h3 className="font-semibold text-md" aria-live="polite">
-            {title && !busy && !done && sum.failed.length === 0 ? title : headline(sum, models.length)}
-            {!done && !busy && <span className="text-ink-2">, {formatBytes(missingBytes)}</span>}
+            {headline(sum, chosen.length, needed)}
           </h3>
-          <p className="text-pretty text-ink-2 text-xs">
-            {done
-              ? "Works on this computer, without an account and without internet."
-              : busy
-                ? "You can keep using LINGUA meanwhile. If you cancel, the unfinished part is removed."
-                : "Works on this computer, without an account and without internet. You download it once."}
-          </p>
+          <p className="text-pretty text-ink-2 text-xs">{explain(sum, chosen.length, needed)}</p>
         </div>
         {!done &&
           (busy ? (
             <Button onClick={cancelAll}>Cancel download</Button>
           ) : (
-            <Button variant="primary" icon={Download} busy={starting} onClick={() => void start(open.map((m) => m.id))}>
-              {sum.failed.length > 0 ? "Try again" : "Download"}
+            <Button
+              variant={needed.length > 0 ? "primary" : "secondary"}
+              icon={Download}
+              busy={starting}
+              disabled={open.length === 0}
+              onClick={() => void start(open.map((model) => model.id))}
+            >
+              {sum.failed.length > 0
+                ? "Try again"
+                : `Download${open.length > 0 ? ` ${formatBytes(sum.totalBytes - sum.loadedBytes)}` : ""}`}
             </Button>
           ))}
       </div>
@@ -146,14 +209,8 @@ export function DownloadPanel({ modelIds, title, className }: DownloadPanelProps
         </div>
       )}
       <ul className="mt-4 -mb-2 flex flex-col">
-        {models.map((model) => (
-          <li key={model.id} className="flex min-h-9 items-center gap-3 border-line border-t text-xs">
-            <span className="min-w-0 truncate text-ink">{model.name}</span>
-            <span className="min-w-0 flex-1 truncate text-ink-3">{MODEL_JOBS[model.kind]}</span>
-            <span className="flex shrink-0 tabular-nums">
-              <State model={model} />
-            </span>
-          </li>
+        {shown.map((model) => (
+          <Row key={model.id} model={model} optional={canChoose && isExtra(model)} wanted={chosen.includes(model)} />
         ))}
       </ul>
       {!busy &&

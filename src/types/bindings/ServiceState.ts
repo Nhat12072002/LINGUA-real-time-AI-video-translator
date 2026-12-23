@@ -16,6 +16,10 @@ provider: ActiveService | null,
  */
 problem: AppError | null, 
 /**
- * Ids of local models to download.
+ * Ids of local models without which it cannot work.
  */
-missingModels: Array<string>, };
+missingModels: Array<string>, 
+/**
+ * Ids of local models that are not there either, and would make it faster or better.
+ */
+optionalModels: Array<string>, };

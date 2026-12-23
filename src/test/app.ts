@@ -53,7 +53,7 @@ export function exampleStatus(state: EngineState, change: Partial<EngineStatus> 
 }
 
 export function readySetup(): SetupStatus {
-  const ready = { ready: true, problem: null, missingModels: [] };
+  const ready = { ready: true, problem: null, missingModels: [], optionalModels: [] };
   return {
     recognition: { ...ready, service: "recognition", provider: local("Cohere Transcribe 2 Nano") },
     translation: { ...ready, service: "translation", provider: local("Hy-MT3 1.8B") },

@@ -34,8 +34,10 @@ pub struct ServiceState {
     pub provider: Option<ActiveService>,
     /// Why it is not ready.
     pub problem: Option<AppError>,
-    /// Ids of local models to download.
+    /// Ids of local models without which it cannot work.
     pub missing_models: Vec<String>,
+    /// Ids of local models that are not there either, and would make it faster or better.
+    pub optional_models: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

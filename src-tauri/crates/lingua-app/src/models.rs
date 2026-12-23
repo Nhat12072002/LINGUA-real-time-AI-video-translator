@@ -65,7 +65,7 @@ impl App {
             return false;
         }
         let service = match model.kind {
-            LocalModelKind::Recognition => status.recognition,
+            LocalModelKind::Recognition | LocalModelKind::InstantText => status.recognition,
             LocalModelKind::Translation | LocalModelKind::QuickTranslation => status.translation,
             LocalModelKind::Voice => status.speech,
             LocalModelKind::SpeakerIdentification => return true,

@@ -52,10 +52,10 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, stale: &[
     let general = general(old) != general(new);
     let is_stale = |service: &ActiveService| stale.contains(&service.connection_id);
 
-    // The mode decides which model writes along.
+    // The mode decides which model writes along, and without live text nobody does.
     let recognition = |s: &Settings| {
         let r = &s.recognition;
-        (r.service.clone(), r.source_language.clone(), r.latency_mode)
+        (r.service.clone(), r.source_language.clone(), r.latency_mode, r.live_preview)
     };
     if general || recognition(old) != recognition(new) || is_stale(&session.recognition().service.info) {
         change_recognition(session, new).await;

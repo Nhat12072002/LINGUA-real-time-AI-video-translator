@@ -8,10 +8,18 @@ const MINUTE = 60_000;
 /** The job of a kind of model, as a person would call it. */
 export const MODEL_JOBS: Record<LocalModelKind, string> = {
   recognition: "Speech recognition",
+  instant_text: "Instant text",
   translation: "Translation",
   quick_translation: "Quick translation",
   voice: "Voices",
   speaker_identification: "Telling speakers apart",
+};
+
+/** What a model adds when LINGUA works without it. */
+export const EXTRAS: Partial<Record<LocalModelKind, string>> = {
+  instant_text: "Shows words while they are spoken",
+  quick_translation: "Translates before a sentence has ended",
+  speaker_identification: "Gives every speaker a colour and a voice",
 };
 
 /** Full minutes, because a countdown of seconds would jump with every change of the speed. */

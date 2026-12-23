@@ -7,6 +7,8 @@ use ts_rs::TS;
 #[ts(export)]
 pub enum LocalModelKind {
     Recognition,
+    /// Writes along while somebody speaks. A model for recognition still writes the finished lines.
+    InstantText,
     /// One model for all languages. It knows the conversation.
     Translation,
     /// Small models for English and one other language.
