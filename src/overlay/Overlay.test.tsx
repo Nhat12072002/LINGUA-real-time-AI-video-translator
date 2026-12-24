@@ -4,7 +4,7 @@ import { appError, defaultSettings, emptyBootstrap, mockBackend } from "@/test/b
 import type { AppError, AppEvent, Bootstrap, EngineState, OverlaySettings, Settings } from "@/types";
 import { Overlay } from "./Overlay";
 import { segment, speaking, translated, writing } from "./testSegment";
-import { ENDING_MS } from "./useOverlay";
+import { ENDING_MS, FAILURE_MS } from "./useOverlay";
 
 // The overlay stops listening a moment after it is gone. The stand-in for the backend has to live that long.
 afterEach(async () => {
@@ -157,7 +157,9 @@ describe("the end of a session", () => {
       await send({ type: "segment", segment: translated(1) });
       await send(status("failed", null, lost));
       expect(screen.getByRole("alert")).toHaveTextContent("LINGUA has stopped. The playback device disappeared.");
-      act(() => vi.advanceTimersByTime(ENDING_MS));
+      act(() => vi.advanceTimersByTime(FAILURE_MS - 100));
+      expect(screen.getByRole("alert")).toBeVisible();
+      act(() => vi.advanceTimersByTime(100));
       expect(screen.queryByRole("alert")).toBeNull();
     }));
 
