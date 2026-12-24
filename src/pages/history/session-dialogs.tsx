@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { ErrorNotice } from "@/components/ui/error-notice";
@@ -8,24 +8,6 @@ import { ipc, toAppError } from "@/lib/ipc";
 import { showSuccess } from "@/lib/notify";
 import type { AppError, Session } from "@/types";
 import { lineCount, sessionCount } from "./describe";
-
-/**
- * A dialog that was opened from a menu cannot give the focus back, because the entry of the menu is gone.
- * The button of the menu gets it then: `ref={menuButton}`.
- */
-export function useFocusAfter(dialogOpen: boolean) {
-  const menuButton = useRef<HTMLButtonElement>(null);
-  const wasOpen = useRef(false);
-  useEffect(() => {
-    if (wasOpen.current && !dialogOpen) {
-      window.setTimeout(() => {
-        if (document.activeElement === document.body) menuButton.current?.focus();
-      });
-    }
-    wasOpen.current = dialogOpen;
-  }, [dialogOpen]);
-  return menuButton;
-}
 
 interface DialogProps {
   open: boolean;

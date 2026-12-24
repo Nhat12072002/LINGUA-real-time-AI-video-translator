@@ -35,6 +35,14 @@ function focusContent(event: Event) {
   (first ?? currentTarget).focus();
 }
 
+/** The last element of the page with the focus. An entry of a menu or a list is gone before its dialog closes. */
+let lastOnPage: HTMLElement | null = null;
+document.addEventListener("focusin", ({ target }) => {
+  if (target instanceof HTMLElement && !target.closest("[role='dialog'], [role='alertdialog'], [data-radix-popper-content-wrapper]")) {
+    lastOnPage = target;
+  }
+});
+
 /** Radix returns the focus only to its own trigger. A dialog that is opened with `open` has none. */
 function useReturnFocus() {
   const opener = useRef<Element | null>(null);
@@ -48,9 +56,12 @@ function useReturnFocus() {
         event.preventDefault();
         return;
       }
-      if (!(opener.current instanceof HTMLElement) || !opener.current.isConnected) return;
+      const place = [opener.current, lastOnPage].find(
+        (element) => element instanceof HTMLElement && element.isConnected && element !== document.body,
+      );
+      if (!(place instanceof HTMLElement)) return;
       event.preventDefault();
-      opener.current.focus();
+      place.focus();
     },
   };
 }
