@@ -16,7 +16,7 @@ Five runs for lines of 2, 5 and 10 seconds took 280, 611 and 1120 ms instead of 
 | --- | --- |
 | Made from | `vector_estimator.int8.onnx` in [csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11](https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11/tree/cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4), revision `cca5a0e6c96e1d2c720986bf7e75fcc81dee3ae4`: 78,400,833 bytes, SHA-256 `20cd86fa5c6effedfda0e7cffe5b0569ca401c440a0c3a1d72bf39286c0db3fd` |
 | Result | `src-tauri/crates/lingua-local/assets/supertonic_estimator.onnx` |
-| Licence | [BigScience Open RAIL-M](https://huggingface.co/Supertone/supertonic-3/blob/main/LICENSE), like the model itself |
+| Licence | [BigScience Open RAIL-M](../../licenses/README.md), like the model itself |
 
 Make it again when `catalog.rs` names another file. This needs Python 3.13 with `onnx` 1.24.0. The first path is that of the file above, for example in the folder of the installed model:
 
