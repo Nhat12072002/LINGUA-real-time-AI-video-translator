@@ -1,5 +1,6 @@
 //! Azure Speech: the neural voices of Microsoft.
 
+use crate::accents::accent;
 use crate::cloud_voice::{is_speakable, safe_endpoint, stream_pcm};
 use crate::contract::{ConnectionConfig, Provider, SpeechRequest, SpeechStream, SpeechSynthesizer};
 use crate::http::Http;
@@ -144,19 +145,14 @@ impl ListedVoice {
         }
     }
 
-    /// The region of the locale, when Azure has the language for several regions.
+    /// The accent or else the region, when Azure has the language for several regions.
     /// Vietnamese has one locale, and Microsoft says nothing about its accent.
     fn accent(&self, locales: &HashMap<&str, usize>) -> Option<String> {
         if locales.get(language_part(&self.locale)).is_none_or(|n| *n < 2) {
             return None;
         }
-        let known = match self.locale.as_str() {
-            "en-US" => "American",
-            "en-GB" => "British",
-            "en-AU" => "Australian",
-            _ => self.locale_name.as_deref()?.split_once('(')?.1.trim_end().trim_end_matches(')'),
-        };
-        Some(known.to_owned())
+        let region = || Some(self.locale_name.as_deref()?.split_once('(')?.1.trim_end().trim_end_matches(')'));
+        accent(&self.locale).or_else(region).map(str::to_owned)
     }
 }
 
@@ -619,7 +615,7 @@ mod tests {
                 ("Hoài My", None),
                 ("Jenny", Some("American")),
                 ("Ava Multilingual", Some("American")),
-                ("Emily", Some("Ireland")),
+                ("Emily", Some("Irish")),
                 ("Yunxi (云希)", Some("Mandarin, Simplified")),
                 ("HiuMaan (曉曼)", Some("Cantonese, Traditional")),
                 ("Ava Dragon HD Latest", Some("American")),

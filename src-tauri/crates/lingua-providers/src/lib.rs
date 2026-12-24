@@ -1,5 +1,6 @@
 //! Recognition, translation and speech providers.
 
+mod accents;
 pub mod azure;
 mod cloud_voice;
 pub mod contract;

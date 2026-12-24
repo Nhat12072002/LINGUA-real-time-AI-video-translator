@@ -1,6 +1,7 @@
 //! Cloud Text-to-Speech.
 
 use super::Api;
+use crate::accents::accent;
 use crate::contract::{ConnectionConfig, SpeechRequest, SpeechStream, SpeechSynthesizer};
 use crate::terms::escape;
 use async_trait::async_trait;
@@ -234,21 +235,6 @@ fn describe_family(family: &str) -> (&str, Option<&'static str>, Option<&'static
 
 fn styles(voice_id: &str) -> &'static [&'static str] {
     if STYLED_VOICES.contains(&voice_id) { STYLES } else { &[] }
-}
-
-/// Only for languages that Google offers with more than one accent.
-fn accent(locale: &str) -> Option<&'static str> {
-    Some(match locale {
-        "en-US" | "es-US" => "American",
-        "en-GB" => "British",
-        "en-AU" => "Australian",
-        "en-IN" => "Indian",
-        "es-ES" | "fr-FR" | "pt-PT" => "European",
-        "fr-CA" => "Canadian",
-        "pt-BR" => "Brazilian",
-        "nl-BE" => "Belgian",
-        _ => return None,
-    })
 }
 
 #[cfg(test)]

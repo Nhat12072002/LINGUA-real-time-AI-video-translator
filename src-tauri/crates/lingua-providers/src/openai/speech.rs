@@ -2,6 +2,7 @@
 
 use super::server::{Allowed, Refused, Server};
 use super::stream::{Decoder, play};
+use crate::accents::accent;
 use crate::contract::{SpeechRequest, SpeechStream, SpeechSynthesizer};
 use async_trait::async_trait;
 use lingua_types::{AppError, AppResult, Capabilities, ErrorCode, Gender, Voice, find_language, normalize_language};
@@ -246,16 +247,6 @@ fn kokoro_facts(id: &str) -> Option<(&'static str, Gender)> {
     match gender {
         b'f' => Some((locale, Gender::Female)),
         b'm' => Some((locale, Gender::Male)),
-        _ => None,
-    }
-}
-
-fn accent(locale: &str) -> Option<&'static str> {
-    match locale.to_lowercase().replace('_', "-").as_str() {
-        "en-us" => Some("American"),
-        "en-gb" => Some("British"),
-        "en-au" => Some("Australian"),
-        "pt-br" => Some("Brazilian"),
         _ => None,
     }
 }
