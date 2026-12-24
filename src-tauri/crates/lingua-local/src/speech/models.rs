@@ -1,7 +1,7 @@
 //! The families of voices: how fast each one speaks clearly, and what runs it.
 
 use super::sentences::{self, Piece};
-use super::sounds::{Vietnamese, english_accents};
+use super::sounds::{French, German, Spanish, Vietnamese, english_accents};
 use super::voices::{Preset, Speaker};
 use super::{paradee, piper, sherpa};
 use crate::catalog::{self, CatalogEntry};
@@ -39,6 +39,10 @@ pub struct Pace {
     pub fastest: f32,
 }
 
+/// Measured with a recogniser on 11 lines for every voice, 20 in Vietnamese. At 0.7 at most 1.3 % of the
+/// characters were wrong and at 1.3 at most 2.6 %. At 1.5 it was up to 4.6 %.
+const PIPER_PACE: Pace = Pace { normal: 1.0, slowest: 0.7, fastest: 1.3 };
+
 /// Best first.
 pub static MODELS: &[Model] = &[
     Model {
@@ -52,8 +56,7 @@ pub static MODELS: &[Model] = &[
         id: "piper-vi-vais1000",
         name: "Piper",
         rate: 22_050,
-        // The recogniser understood everything at 0.7, and all but one of 20 lines at 1.3.
-        pace: |_, _| Pace { normal: 1.0, slowest: 0.7, fastest: 1.3 },
+        pace: |_, _| PIPER_PACE,
         open: |folder, threads| piper::open(folder, "vi_VN-vais1000-medium", Vietnamese::read, "Tôi nói rồi,", threads),
     },
     Model {
@@ -66,6 +69,60 @@ pub static MODELS: &[Model] = &[
             // Heart, Isabella, Puck and Fable.
             let accents = |folder: &Path| english_accents(folder).map(|[us, gb]| vec![us.clone(), gb.clone(), us, gb]);
             paradee::open(folder, accents, threads)
+        },
+    },
+    Model {
+        id: "piper-de-thorsten",
+        name: "Piper",
+        rate: 22_050,
+        pace: |_, _| PIPER_PACE,
+        open: |folder, threads| {
+            piper::open(folder, "de_DE-thorsten-medium", |_| Ok(Box::new(German::new()?)), "Ich sage dir,", threads)
+        },
+    },
+    Model {
+        id: "piper-de-kerstin",
+        name: "Piper",
+        rate: 22_050,
+        pace: |_, _| PIPER_PACE,
+        open: |folder, threads| {
+            piper::open(folder, "de_DE-kerstin-medium", |_| Ok(Box::new(German::new()?)), "Ich sage dir,", threads)
+        },
+    },
+    Model {
+        id: "piper-fr-siwis",
+        name: "Piper",
+        rate: 22_050,
+        pace: |_, _| PIPER_PACE,
+        open: |folder, threads| {
+            piper::open(folder, "fr_FR-siwis-medium", |_| Ok(Box::new(French::new()?)), "Je te dis,", threads)
+        },
+    },
+    Model {
+        id: "piper-fr-upmc",
+        name: "Piper",
+        rate: 22_050,
+        pace: |_, _| PIPER_PACE,
+        open: |folder, threads| {
+            piper::open(folder, "fr_FR-upmc-medium", |_| Ok(Box::new(French::new()?)), "Je te dis,", threads)
+        },
+    },
+    Model {
+        id: "piper-es-davefx",
+        name: "Piper",
+        rate: 22_050,
+        pace: |_, _| PIPER_PACE,
+        open: |folder, threads| {
+            piper::open(folder, "es_ES-davefx-medium", |_| Ok(Box::new(Spanish)), "Yo te digo,", threads)
+        },
+    },
+    Model {
+        id: "piper-es-sharvard",
+        name: "Piper",
+        rate: 22_050,
+        pace: |_, _| PIPER_PACE,
+        open: |folder, threads| {
+            piper::open(folder, "es_ES-sharvard-medium", |_| Ok(Box::new(Spanish)), "Yo te digo,", threads)
         },
     },
 ];

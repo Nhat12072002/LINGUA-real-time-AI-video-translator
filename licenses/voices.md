@@ -23,3 +23,35 @@ its SHA-256.
   [Kokoro package of sherpa-onnx](https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0), Apache-2.0, with the
   word lists of [misaki](https://github.com/hexgrad/misaki), Apache-2.0.
 - Unknown words: the network of [g2p_en](https://github.com/Kyubyong/g2p), Apache-2.0, by Kyubyong Park and Jongseok Kim.
+
+## Piper, German (Thorsten, Kerstin)
+
+- Thorsten: [piper-voices](https://huggingface.co/rhasspy/piper-voices/blob/97f2183611472245675bc257b5849a85ad0e853e/de/de_DE/thorsten/medium/MODEL_CARD),
+  [CC0](https://creativecommons.org/publicdomain/zero/1.0/), recorded for
+  [Thorsten-Voice](https://github.com/thorstenMueller/Thorsten-Voice).
+- Kerstin: [piper-voices](https://huggingface.co/rhasspy/piper-voices/blob/97f2183611472245675bc257b5849a85ad0e853e/de/de_DE/kerstin/medium/MODEL_CARD),
+  CC0. Trained from a voice that was made with the recordings of Hi-Fi TTS, <https://www.openslr.org/109>, CC BY 4.0.
+- Pronunciation: word list of [gruut-lang-de](https://pypi.org/project/gruut-lang-de/2.0.1/), MIT, Copyright (c) 2020
+  Michael Hansen, see `gruut.txt`. It is a part of the program.
+
+## Piper, French (Siwis, Pierre)
+
+- Siwis: [piper-voices](https://huggingface.co/rhasspy/piper-voices/blob/97f2183611472245675bc257b5849a85ad0e853e/fr/fr_FR/siwis/medium/MODEL_CARD),
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Recordings: "The SIWIS French Speech Synthesis Database",
+  <https://datashare.ed.ac.uk/handle/10283/2353>, CC BY 4.0.
+- Pierre: [piper-voices](https://huggingface.co/rhasspy/piper-voices/blob/97f2183611472245675bc257b5849a85ad0e853e/fr/fr_FR/upmc/medium/MODEL_CARD),
+  [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Recordings: UPMC Pierre,
+  <https://github.com/marytts/upmc-pierre-data>, CC BY-SA 4.0. LINGUA does not change the file.
+- Both were trained from a voice that was made with the recordings of Hi-Fi TTS, <https://www.openslr.org/109>,
+  CC BY 4.0.
+- Pronunciation: word list of [gruut-lang-fr](https://pypi.org/project/gruut-lang-fr/2.0.2/), MIT, Copyright (c) 2020
+  Michael Hansen, see `gruut.txt`. It is a part of the program.
+
+## Piper, Spanish (DaveFX, Sharvard)
+
+- DaveFX: [piper-voices](https://huggingface.co/rhasspy/piper-voices/blob/97f2183611472245675bc257b5849a85ad0e853e/es/es_ES/davefx/medium/MODEL_CARD),
+  CC0.
+- Sharvard: [piper-voices](https://huggingface.co/rhasspy/piper-voices/blob/97f2183611472245675bc257b5849a85ad0e853e/es/es_ES/sharvard/medium/MODEL_CARD),
+  [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Recordings: "Sharvard Corpus", University of Edinburgh,
+  <https://datashare.ed.ac.uk/handle/10283/574>, CC BY 3.0. Trained from a voice that was made with the recordings of
+  Hi-Fi TTS, <https://www.openslr.org/109>, CC BY 4.0.

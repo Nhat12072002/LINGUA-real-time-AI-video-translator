@@ -2,13 +2,22 @@
 //! model wants the phonetic letters it was trained with.
 
 mod english;
+mod french;
+mod german;
 mod guess;
+mod numbers;
+mod rules;
+mod spanish;
 mod vietnamese;
 mod vietnamese_names;
 mod word_list;
 
 use crate::speech::icu;
 pub use english::english_accents;
+pub use french::French;
+pub use german::German;
+use numbers::in_words;
+pub use spanish::Spanish;
 pub use vietnamese::Vietnamese;
 use word_list::WordList;
 
@@ -131,6 +140,22 @@ fn plain(word: &str, keep: &str) -> String {
         }
     }
     out
+}
+
+/// The small letters of FBI and BMW, but not of a word that `is_word` knows, such as NATO.
+fn abbreviation(word: &str, is_word: impl Fn(&str) -> bool) -> Option<String> {
+    let capitals = (2..=5).contains(&word.len()) && word.chars().all(|c| c.is_ascii_uppercase());
+    let lower = word.to_lowercase();
+    (capitals && !is_word(&lower)).then_some(lower)
+}
+
+/// The names of the letters, with the stress on the last one.
+fn spell(letters: &str, name: impl Fn(&str) -> Option<String>) -> String {
+    let names: Vec<String> = letters.chars().filter_map(|letter| name(&letter.to_string())).collect();
+    match names.split_last() {
+        Some((last, others)) => others.concat().replace('ˈ', "ˌ") + last,
+        None => String::new(),
+    }
 }
 
 /// The words that [`write`] finds in `text`.

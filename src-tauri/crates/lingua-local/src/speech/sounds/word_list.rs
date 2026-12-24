@@ -1,6 +1,8 @@
 //! Pronunciation lists.
 
 use crate::onnx::{self, failed};
+use flate2::read::GzDecoder;
+use std::io::Read;
 use std::path::Path;
 
 /// A list with a word and its sounds in every line: `cat k æ t` or `cat || k æ t`.
@@ -15,6 +17,13 @@ pub struct WordList {
 impl WordList {
     pub fn read(file: &Path) -> onnx::Result<Self> {
         let text = std::fs::read_to_string(file).map_err(failed)?;
+        Ok(Self::new(text))
+    }
+
+    /// A list that is a part of the program.
+    pub fn packed(file: &[u8]) -> onnx::Result<Self> {
+        let mut text = String::new();
+        GzDecoder::new(file).read_to_string(&mut text).map_err(failed)?;
         Ok(Self::new(text))
     }
 
@@ -71,6 +80,7 @@ mod tests {
 
     #[test]
     fn a_damaged_list_knows_nothing() {
+        assert!(WordList::packed(b"no archive").is_err());
         for text in ["", "\n\n", "#", " a b", "word"] {
             let list = WordList::new(text.into());
             assert_eq!(list.sounds("a"), None);

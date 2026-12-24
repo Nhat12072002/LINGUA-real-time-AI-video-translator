@@ -60,6 +60,7 @@ impl CatalogEntry {
 }
 
 const APACHE_2: &str = "https://www.apache.org/licenses/LICENSE-2.0";
+const CC0: &str = "https://creativecommons.org/publicdomain/zero/1.0/";
 const CC_BY_4: &str = "https://creativecommons.org/licenses/by/4.0/";
 
 /// Files of one HuggingFace repository. `$folder` is empty or ends with a slash.
@@ -373,6 +374,192 @@ const MODELS: &[CatalogEntry] = &[
                 sha256: "b8af35e4596d8dd5836dfd3fe9b2ba4f97b9c311efe8879544cbcfcbd566d8c6",
             },
         ],
+    },
+    CatalogEntry {
+        id: "piper-de-thorsten",
+        kind: LocalModelKind::Voice,
+        name: "Piper German, Thorsten",
+        description: "One male voice that speaks only German. Small and quick, but it sounds plainer than Supertonic.",
+        languages: &["de"],
+        license: "CC0-1.0",
+        license_url: CC0,
+        source_url: "https://huggingface.co/rhasspy/piper-voices/blob/97f2183611472245675bc257b5849a85ad0e853e/de/de_DE/thorsten/medium/MODEL_CARD",
+        speed: 5,
+        quality: 3,
+        recommended: false,
+        revision: "97f2183611472245675bc257b5849a85ad0e853e",
+        files: hugging_face!(
+            "rhasspy/piper-voices",
+            "97f2183611472245675bc257b5849a85ad0e853e",
+            "de/de_DE/thorsten/medium/",
+            [
+                (
+                    "de_DE-thorsten-medium.onnx",
+                    63_221_984,
+                    "fd270eb3d1ebf91d763f8a0f949b1b1bebdfefaea18c3aaf8577dd34536e064f"
+                ),
+                (
+                    "de_DE-thorsten-medium.onnx.json",
+                    6_455,
+                    "e5bb7410dcbbcc0be6f4544f6bc66612b315ab5cb3099ec44bb46d860bc7cca9"
+                ),
+            ]
+        ),
+    },
+    CatalogEntry {
+        id: "piper-de-kerstin",
+        kind: LocalModelKind::Voice,
+        name: "Piper German, Kerstin",
+        description: "One female voice that speaks only German. Small and quick, but it sounds plainer than Supertonic.",
+        languages: &["de"],
+        license: "CC0-1.0",
+        license_url: CC0,
+        source_url: "https://huggingface.co/rhasspy/piper-voices/blob/97f2183611472245675bc257b5849a85ad0e853e/de/de_DE/kerstin/medium/MODEL_CARD",
+        speed: 5,
+        quality: 3,
+        recommended: false,
+        revision: "97f2183611472245675bc257b5849a85ad0e853e",
+        files: hugging_face!(
+            "rhasspy/piper-voices",
+            "97f2183611472245675bc257b5849a85ad0e853e",
+            "de/de_DE/kerstin/medium/",
+            [
+                (
+                    "de_DE-kerstin-medium.onnx",
+                    63_221_984,
+                    "c56d70475fb99248a20e60dafbcd107475e60d7e01deec18ba65201d288d015d"
+                ),
+                (
+                    "de_DE-kerstin-medium.onnx.json",
+                    6_390,
+                    "cf620f4fa16400f7e49d16b08fda3979d50f12d245870c0657e3b2e7ebf05081"
+                ),
+            ]
+        ),
+    },
+    CatalogEntry {
+        id: "piper-fr-siwis",
+        kind: LocalModelKind::Voice,
+        name: "Piper French, Siwis",
+        description: "One female voice that speaks only French. Small and quick, but it sounds plainer than Supertonic.",
+        languages: &["fr"],
+        license: "CC-BY-4.0",
+        license_url: CC_BY_4,
+        source_url: "https://huggingface.co/rhasspy/piper-voices/blob/97f2183611472245675bc257b5849a85ad0e853e/fr/fr_FR/siwis/medium/MODEL_CARD",
+        speed: 5,
+        quality: 3,
+        recommended: false,
+        revision: "97f2183611472245675bc257b5849a85ad0e853e",
+        files: hugging_face!(
+            "rhasspy/piper-voices",
+            "97f2183611472245675bc257b5849a85ad0e853e",
+            "fr/fr_FR/siwis/medium/",
+            [
+                (
+                    "fr_FR-siwis-medium.onnx",
+                    63_221_984,
+                    "b1d946fd68d0347155fa59bce0a018924abbef3c1561181db45ca463d83963ef"
+                ),
+                (
+                    "fr_FR-siwis-medium.onnx.json",
+                    6_369,
+                    "3b3efdbcdcae930c40d8255527170ec5c87bf05e510b67f53d75fd028df40f43"
+                ),
+            ]
+        ),
+    },
+    CatalogEntry {
+        id: "piper-fr-upmc",
+        kind: LocalModelKind::Voice,
+        name: "Piper French, Pierre",
+        description: "One male voice that speaks only French. Small and quick, but it sounds plainer than Supertonic.",
+        languages: &["fr"],
+        license: "CC-BY-SA-4.0",
+        license_url: "https://creativecommons.org/licenses/by-sa/4.0/",
+        source_url: "https://huggingface.co/rhasspy/piper-voices/blob/97f2183611472245675bc257b5849a85ad0e853e/fr/fr_FR/upmc/medium/MODEL_CARD",
+        speed: 5,
+        quality: 3,
+        recommended: false,
+        revision: "97f2183611472245675bc257b5849a85ad0e853e",
+        files: hugging_face!(
+            "rhasspy/piper-voices",
+            "97f2183611472245675bc257b5849a85ad0e853e",
+            "fr/fr_FR/upmc/medium/",
+            [
+                (
+                    "fr_FR-upmc-medium.onnx",
+                    76_753_841,
+                    "5fb1f33170653efe62f5d209d7c89743c5402e24e6010cb0b66cd39ec836e315"
+                ),
+                (
+                    "fr_FR-upmc-medium.onnx.json",
+                    6_307,
+                    "ee6df9a4ee72b042c0f8dc666bf3045c8a0c126c71b7bc5e45d2c61bcbdf8954"
+                ),
+            ]
+        ),
+    },
+    CatalogEntry {
+        id: "piper-es-davefx",
+        kind: LocalModelKind::Voice,
+        name: "Piper Spanish, DaveFX",
+        description: "One male voice from Spain that speaks only Spanish. Small and quick, but it sounds plainer than Supertonic.",
+        languages: &["es"],
+        license: "CC0-1.0",
+        license_url: CC0,
+        source_url: "https://huggingface.co/rhasspy/piper-voices/blob/97f2183611472245675bc257b5849a85ad0e853e/es/es_ES/davefx/medium/MODEL_CARD",
+        speed: 5,
+        quality: 3,
+        recommended: false,
+        revision: "97f2183611472245675bc257b5849a85ad0e853e",
+        files: hugging_face!(
+            "rhasspy/piper-voices",
+            "97f2183611472245675bc257b5849a85ad0e853e",
+            "es/es_ES/davefx/medium/",
+            [
+                (
+                    "es_ES-davefx-medium.onnx",
+                    63_221_984,
+                    "d2c9224e122321aac3c33343957fff4d0f465226cb74c66b0f520ca3f8c0dd07"
+                ),
+                (
+                    "es_ES-davefx-medium.onnx.json",
+                    6_175,
+                    "7d82d069eccca0f87963bd23c33166fe1ef6d24a6b231543931bfe692397f256"
+                ),
+            ]
+        ),
+    },
+    CatalogEntry {
+        id: "piper-es-sharvard",
+        kind: LocalModelKind::Voice,
+        name: "Piper Spanish, Sharvard",
+        description: "One female voice from Spain that speaks only Spanish. Small and quick, but it sounds plainer than Supertonic.",
+        languages: &["es"],
+        license: "CC-BY-3.0",
+        license_url: "https://creativecommons.org/licenses/by/3.0/",
+        source_url: "https://huggingface.co/rhasspy/piper-voices/blob/97f2183611472245675bc257b5849a85ad0e853e/es/es_ES/sharvard/medium/MODEL_CARD",
+        speed: 5,
+        quality: 3,
+        recommended: false,
+        revision: "97f2183611472245675bc257b5849a85ad0e853e",
+        files: hugging_face!(
+            "rhasspy/piper-voices",
+            "97f2183611472245675bc257b5849a85ad0e853e",
+            "es/es_ES/sharvard/medium/",
+            [
+                (
+                    "es_ES-sharvard-medium.onnx",
+                    76_753_841,
+                    "234dc4cf0fdb53ccb76b9b2c4d7ef1330364762674c1b78c1b62d8608c528a54"
+                ),
+                (
+                    "es_ES-sharvard-medium.onnx.json",
+                    6_160,
+                    "c3d92a576c2fb5ac5120c9feeb6dd09e6577a564e20c75b91981ee1ceb441a90"
+                ),
+            ]
+        ),
     },
     CatalogEntry {
         id: "campplus",

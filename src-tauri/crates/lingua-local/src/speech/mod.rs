@@ -411,6 +411,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn quick_voices_obey_the_speed_and_survive_every_text() {
+        let Some(voices) = installed() else { return };
+        for voice in voices.voices().await.unwrap() {
+            if !voice.installed || voice.provider_name == "Supertonic 3" {
+                continue;
+            }
+            let (id, language) = (voice.voice_id.as_str(), voice.languages[0].as_str());
+            let (line, word) = match language {
+                "vi" => ("Cô ấy mở cửa sổ, nhìn xuống đường và mỉm cười lần đầu tiên sau nhiều tuần.", "Vâng."),
+                "de" => ("Sie öffnete das Fenster, sah auf die Straße und lächelte zum ersten Mal.", "Ja."),
+                "fr" => ("Elle a ouvert la fenêtre, a regardé la rue et a souri pour la première fois.", "Oui."),
+                "es" => ("Ella abrió la ventana, miró hacia la calle y sonrió por primera vez.", "Sí."),
+                _ => ("She opened the window, looked down at the street, and smiled for the first time.", "Yes."),
+            };
+            let length = async |text: &str, speed| {
+                let line = request(id, language, text, speed);
+                let stream = voices.synthesize(&line, &CancellationToken::new()).await.unwrap();
+                let (samples, rate) = stream.collect().await.unwrap();
+                assert!(samples.iter().all(|s| s.is_finite() && s.abs() <= 1.0), "{id} {text}");
+                samples.len() as f32 / rate as f32
+            };
+            let normal = length(line, 1.0).await;
+            for speed in [0.5, 0.7, 1.3, 2.0] {
+                let real = normal / length(line, speed).await;
+                // The models round every sound to whole frames, so this is never exact.
+                assert!((real / speed - 1.0).abs() < 0.25, "{id}: {real} instead of {speed}");
+            }
+            assert!(length(word, 1.0).await > 0.15, "{id} {word}");
+            for text in
+                ["", "?!…", "👋", "12345678901234567890", "Zxqv'Ŋß-\u{301}", "مرحبا 你好 Привет", &"a".repeat(400)]
+            {
+                length(text, 1.0).await;
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn nobody_listening_ends_the_line() {
         let Some(voices) = installed() else { return };
         let text = "Tôi sẽ kể cho anh nghe một câu chuyện rất dài về ngôi nhà cũ. ".repeat(30);
