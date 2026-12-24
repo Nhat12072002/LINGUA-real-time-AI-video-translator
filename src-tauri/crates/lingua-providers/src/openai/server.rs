@@ -3,6 +3,7 @@
 
 use crate::contract::ConnectionConfig;
 use crate::http::Http;
+use crate::network::is_loopback;
 use lingua_types::{AppError, AppResult, ErrorCode, Secret};
 use reqwest::{Method, RequestBuilder, Response, Url};
 use serde::Deserialize;
@@ -94,8 +95,7 @@ fn base_address(config: &ConnectionConfig, compatible: bool) -> AppResult<String
         return Err(AppError::new(ErrorCode::InvalidInput, format!("The address of {name} is not valid."))
             .with_hint("It must start with http:// or https://, for example http://localhost:11434/v1."));
     };
-    let this_computer = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
-    if !compatible && url.scheme() == "http" && !this_computer {
+    if !compatible && url.scheme() == "http" && !is_loopback(&url) {
         return Err(AppError::new(ErrorCode::InvalidInput, format!("The address of {name} is not secure."))
             .with_hint("Use an address that starts with https://, so that nobody can read the API key."));
     }

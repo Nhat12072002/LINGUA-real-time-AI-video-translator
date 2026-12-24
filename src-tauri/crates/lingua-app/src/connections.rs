@@ -1,11 +1,12 @@
 //! Accounts and servers: saving, testing and deleting them.
 
 use crate::App;
-use crate::desk::{Account, descriptor, host_ip, is_loopback, permit, provider};
+use crate::desk::{Account, descriptor, permit, provider};
 use crate::journal::unix_ms;
 use lingua_engine::ports::Events;
 use lingua_local::runtime;
 use lingua_providers::ConnectionConfig;
+use lingua_providers::network::{host_ip, is_loopback};
 use lingua_store::{KeyStore, Store};
 use lingua_types::{
     AppError, AppEvent, AppResult, Connection, ConnectionInput, ConnectionStatus, ConnectionTest, ErrorCode,

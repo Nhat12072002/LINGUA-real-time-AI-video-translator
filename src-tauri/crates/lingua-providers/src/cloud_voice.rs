@@ -2,6 +2,7 @@
 
 use crate::contract::{ConnectionConfig, SpeechStream};
 use crate::http::Http;
+use crate::network::is_loopback;
 use lingua_audio::dsp::stretch::Stretcher;
 use lingua_audio::dsp::wav::pcm16_to_f32;
 use lingua_types::{AppError, AppResult, ErrorCode};
@@ -26,12 +27,8 @@ pub(crate) fn key_header(config: &ConnectionConfig) -> AppResult<HeaderValue> {
 /// The address of the server. Plain http would show the key to the network, so
 /// it is accepted only for this computer.
 pub(crate) fn safe_endpoint(config: &ConnectionConfig, default: &str) -> AppResult<Url> {
-    let url = Url::parse(&config.endpoint(default)).ok();
-    url.filter(|u| match u.host_str() {
-        Some(host) => u.scheme() == "https" || (u.scheme() == "http" && matches!(host, "localhost" | "127.0.0.1")),
-        None => false,
-    })
-    .ok_or_else(|| {
+    let is_safe = |u: &Url| u.scheme() == "https" || (u.scheme() == "http" && is_loopback(u));
+    Url::parse(&config.endpoint(default)).ok().filter(is_safe).ok_or_else(|| {
         AppError::new(ErrorCode::InvalidInput, format!("The address of {} is not usable.", config.connection.name))
             .with_hint(format!("Enter an address that starts with https://, for example {default}."))
     })

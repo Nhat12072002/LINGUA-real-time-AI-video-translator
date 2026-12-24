@@ -5,6 +5,7 @@
 //! that a restarted program can check what it finds and ask only for the rest.
 
 use crate::catalog::{CATALOG, CatalogEntry, ModelFile};
+use lingua_providers::network::system_proxy;
 use lingua_types::{AppError, AppResult, DownloadProgress, DownloadState, ErrorCode, LocalModel};
 use reqwest::{Response, StatusCode, header};
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,7 @@ pub type ProgressFn = Arc<dyn Fn(DownloadProgress) + Send + Sync>;
 /// never be used with a key.
 pub fn download_client() -> AppResult<reqwest::Client> {
     reqwest::Client::builder()
+        .proxy(system_proxy())
         .connect_timeout(Duration::from_secs(15))
         .user_agent(concat!("LINGUA/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::limited(5))

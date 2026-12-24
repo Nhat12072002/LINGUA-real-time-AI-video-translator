@@ -7,6 +7,7 @@ pub mod deepl;
 pub mod elevenlabs;
 pub mod google;
 pub mod http;
+pub mod network;
 pub mod openai;
 pub mod prompt;
 pub mod registry;

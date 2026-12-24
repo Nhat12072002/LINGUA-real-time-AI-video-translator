@@ -1,6 +1,7 @@
 //! One HTTP path for all cloud providers: timeouts, retries, cancellation and
 //! errors a user can act on.
 
+use crate::network::system_proxy;
 use lingua_types::{AppError, AppResult, ErrorCode};
 use reqwest::{Method, RequestBuilder, Response, StatusCode};
 use serde_json::Value;
@@ -24,6 +25,7 @@ pub struct Http {
 /// Creates the client that all connections share.
 pub fn shared_client() -> AppResult<reqwest::Client> {
     reqwest::Client::builder()
+        .proxy(system_proxy())
         .connect_timeout(Duration::from_secs(6))
         .pool_idle_timeout(Duration::from_secs(90))
         .tcp_nodelay(true)
