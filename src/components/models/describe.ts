@@ -29,6 +29,10 @@ export function formatRemaining(bytes: number, bytesPerSecond: number): string |
   return ms < MINUTE ? "Less than a minute left" : `About ${formatDuration(Math.ceil(ms / MINUTE) * MINUTE)} left`;
 }
 
+/** Whether a model can work with a language. An empty list stands for all of them, `null` for one that is detected. */
+export const knows = ({ languages }: Pick<LocalModel, "languages">, code: string | null) =>
+  code === null || languages.length === 0 || languages.includes(code);
+
 const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(" · ");
 
 export function describeDownload({ state, downloadedBytes, totalBytes, bytesPerSecond }: DownloadProgress): string {

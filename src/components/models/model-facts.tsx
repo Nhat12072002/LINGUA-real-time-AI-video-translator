@@ -5,6 +5,7 @@ import { Popover } from "@/components/ui/popover";
 import { formatBytes, formatLanguage } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
 import type { LocalModel } from "@/types";
+import { knows } from "./describe";
 
 const STEPS = [1, 2, 3, 4, 5];
 
@@ -48,12 +49,11 @@ export function LanguageList({ codes }: { codes: readonly string[] }) {
 }
 
 /** The language that is chosen right now, when the model does not know it. */
-function useUnknownLanguage({ kind, languages }: LocalModel): string | null {
-  return useBackend(({ settings, languages: all }) => {
-    const listens = kind === "recognition" || kind === "instant_text";
+function useUnknownLanguage(model: LocalModel): string | null {
+  return useBackend(({ settings, languages }) => {
+    const listens = model.kind === "recognition" || model.kind === "instant_text";
     const code = listens ? settings.recognition.sourceLanguage : settings.translation.targetLanguage;
-    if (code === null || languages.length === 0 || languages.includes(code)) return null;
-    return formatLanguage(code, all);
+    return code === null || knows(model, code) ? null : formatLanguage(code, languages);
   });
 }
 

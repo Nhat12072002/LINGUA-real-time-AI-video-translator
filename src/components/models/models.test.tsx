@@ -163,30 +163,49 @@ const here = { installed: true };
 const german = pack("de", here);
 const vietnamese = pack("vi", here);
 const large = model("t", "translation", here);
+const words = model("w", "instant_text", here);
 const [first, second] = [model("a", "recognition", here), model("b", "recognition", here)];
 const thai = model("c", "recognition", { ...here, languages: ["th"] });
 const STOPS = "until you download a model again or choose another provider.";
+const OTHER_LANGUAGES = "LINGUA does not use it for the languages that you have chosen.";
 
-/** The first model of each list is deleted. Everything is translated into Vietnamese. */
-it.each<[string, { have: LocalModel[]; chosen?: string; provider?: string; spoken?: string }, string]>([
+interface Situation {
+  /** The first one is deleted. */
+  have: LocalModel[];
+  chosen?: string;
+  provider?: string;
+  spoken?: string;
+  target?: string;
+  livePreview?: boolean;
+}
+
+it.each<[string, Situation, string]>([
   ["another model takes over", { have: [first, second], chosen: "a" }, "LINGUA then recognises speech with Model b"],
-  ["the others do not know the language", { have: [thai, first, second], spoken: "th" }, `It recognises speech right now, and Model a and Model b do not know Thai. LINGUA cannot listen ${STOPS}`],
+  ["the others do not know the language", { have: [thai, first, second], spoken: "th" }, `It recognises speech right now, and no other model on this computer knows Thai. LINGUA cannot listen ${STOPS}`],
+  ["it does not know the language itself", { have: [first, thai], spoken: "th" }, OTHER_LANGUAGES],
   ["another model was chosen", { have: [first, second], chosen: "b" }, "LINGUA does not use it right now, because you have chosen Model b."],
   ["a provider listens", { have: [first], provider: "cloud" }, "LINGUA does not use it right now, because you have chosen OpenAI."],
-  ["a provider listens, so nothing is written along", { have: [model("w", "instant_text", here)], provider: "cloud" }, "LINGUA does not use it right now, because you have chosen OpenAI."],
+  ["a provider listens, so nothing is written along", { have: [words], provider: "cloud" }, "LINGUA does not use it right now, because you have chosen OpenAI."],
+  ["the user wants nothing to be written along", { have: [words], livePreview: false }, "LINGUA does not use it right now, because the live preview is off."],
+  ["it cannot write the language along", { have: [words], spoken: "th" }, OTHER_LANGUAGES],
   ["the packs go on translating", { have: [large, german, vietnamese], spoken: "de" }, "LINGUA then translates with the quick translation."],
   ["the packs do not know the language", { have: [large, vietnamese], spoken: "ja" }, `Translation stops ${STOPS}`],
   ["only the packs were wanted", { have: [large, vietnamese], chosen: "quick" }, "LINGUA does not use it right now, because you have chosen the quick translation."],
   ["the large model takes over", { have: [vietnamese, large], chosen: "quick" }, "All lines then wait for Model t, so their subtitles come later."],
+  ["the large model takes over one language", { have: [german, vietnamese, large] }, "Lines in German then wait for Model t, so their subtitles come later."],
   ["nothing else translates", { have: [vietnamese, german] }, `Translation stops ${STOPS}`],
   ["the other packs go on", { have: [german, vietnamese] }, "Lines in German can then no longer be translated on this computer."],
   ["the large model may not help", { have: [german, vietnamese, large], chosen: "quick" }, "Lines in German can then no longer be translated, because you have chosen the quick translation."],
-  ["a provider translates", { have: [german, large], provider: "cloud" }, "Lines in German then wait for OpenAI, so their subtitles come later."],
-])("says before a model is deleted what follows when %s", async (_, { have, chosen = null, provider = "local", spoken = null }, says) => {
+  ["a provider translates", { have: [german, vietnamese], provider: "cloud" }, "Lines in German then wait for OpenAI, so their subtitles come later."],
+  ["the pack is for another language", { have: [german, vietnamese, large], spoken: "en" }, OTHER_LANGUAGES],
+  ["the pack needs another one that is missing", { have: [german, large], spoken: "de" }, OTHER_LANGUAGES],
+  ["the pack is for the other script of Chinese", { have: [pack("zh-Hant", here), pack("zh-Hans", here)], target: "zh-Hans" }, OTHER_LANGUAGES],
+])("says before a model is deleted what follows when %s", async (_, situation, says) => {
+  const { have, chosen = null, provider = "local", spoken = null, target = "vi", livePreview = true } = situation;
   const settings = defaultSettings();
   const service = { connectionId: provider, model: chosen };
-  Object.assign(settings.recognition, { service, sourceLanguage: spoken });
-  Object.assign(settings.translation, { service });
+  Object.assign(settings.recognition, { service, livePreview, sourceLanguage: spoken });
+  Object.assign(settings.translation, { service, targetLanguage: target });
   const connections = [testConnection("local", "local"), testConnection("cloud", "open_ai", { name: "OpenAI" })];
   await open(<LocalModels />, have, { state: { settings, connections } });
   await userEvent.click(button(`Delete ${have[0]!.name}`));
@@ -290,11 +309,6 @@ it("lists the quick packs by language, and the ones for the chosen languages fir
   expect(backend.argsOf("cancel_download")).toEqual([{ id: "quick-vi" }]);
   await report(progress("quick-vi", "failed"));
   expect(within(list).getByRole("alert")).toHaveTextContent("The file is damaged.");
-
-  await userEvent.click(button("Delete Quick de translation"));
-  expect(screen.getByRole("alertdialog")).toHaveTextContent(
-    "Lines in German then wait for Model t, so their subtitles come later.",
-  );
 });
 
 it("offers with one click what makes LINGUA faster, and says when it is there", async () => {

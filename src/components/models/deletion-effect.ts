@@ -3,9 +3,11 @@ import { joinWords } from "@/components/providers/services";
 import { formatLanguage } from "@/lib/format";
 import { getBackend } from "@/stores/backend";
 import type { LocalModel } from "@/types";
+import { knows } from "./describe";
 import { AUTOMATIC, localChoice, type LocalJob, QUICK_TRANSLATION } from "./local-translation";
 
 const UNTIL = "until you download a model again or choose another provider.";
+const OTHER_LANGUAGES = "LINGUA does not use it for the languages that you have chosen.";
 
 const namesOf = (models: readonly LocalModel[]) => joinWords(models.map(({ name }) => name));
 
@@ -26,50 +28,57 @@ function whyUnused(job: LocalJob, model: LocalModel, models: readonly LocalModel
   return unused(models.find(({ id }) => id === choice)?.name ?? "another model");
 }
 
-function withoutRecognition(left: readonly LocalModel[]): string {
+function withoutRecognition(model: LocalModel, left: readonly LocalModel[]): string {
   const { settings, languages } = getBackend();
   const code = settings.recognition.sourceLanguage;
+  if (!knows(model, code)) return OTHER_LANGUAGES;
   const others = left.filter(({ kind }) => kind === "recognition");
-  const able = others.filter((other) => code === null || other.languages.includes(code));
+  const able = others.filter((other) => knows(other, code));
   if (able.length > 0) return `LINGUA then recognises speech with ${namesOf(able)}, in the languages that are left.`;
-  const why =
-    code !== null && others.length > 0
-      ? `, and ${namesOf(others)} ${others.length === 1 ? "does" : "do"} not know ${formatLanguage(code, languages)}`
-      : "";
+  const why = code !== null && others.length > 0 ? `, and no other model on this computer knows ${formatLanguage(code, languages)}` : "";
   return `It recognises speech right now${why}. LINGUA cannot listen ${UNTIL}`;
 }
 
-/** Whether the packs translate into the chosen language. When the spoken one is detected, one that fits is enough. */
-function packsReachTarget(left: readonly LocalModel[]): boolean {
+function withoutInstantText(model: LocalModel): string {
+  const { sourceLanguage, livePreview } = getBackend().settings.recognition;
+  if (localChoice(getBackend(), "recognition") === null) return unused(providerOf("recognition"));
+  if (!livePreview) return "LINGUA does not use it right now, because the live preview is off.";
+  if (!knows(model, sourceLanguage)) return OTHER_LANGUAGES;
+  return "Words then appear later, and a few at a time. The finished lines stay as good as they are.";
+}
+
+/** The languages that the packs translate into the chosen one. Only one that may be spoken counts. */
+function quickLanguages(models: readonly LocalModel[]): string[] {
   const { settings } = getBackend();
-  const source = settings.recognition.sourceLanguage;
-  const target = settings.translation.targetLanguage;
-  const known = new Set(left.filter(({ kind }) => kind === "quick_translation").flatMap(({ languages }) => languages));
+  const { sourceLanguage: source } = settings.recognition;
+  const { targetLanguage: target } = settings.translation;
+  const known = new Set(models.filter(({ kind }) => kind === "quick_translation").flatMap(({ languages }) => languages));
   // No pack turns one script of Chinese into the other.
   const isChinese = (code: string) => code.startsWith("zh-");
-  const reach = (code: string) =>
-    known.has(code) && known.has(target) && code !== target && !(isChinese(code) && isChinese(target));
-  return source === null ? [...known].some(reach) : reach(source);
+  const reaches = (code: string) => code !== target && !(isChinese(code) && isChinese(target));
+  return known.has(target) ? [...known].filter((code) => reaches(code) && (source === null || source === code)) : [];
 }
 
 function withoutLargeModel(left: readonly LocalModel[]): string {
-  return packsReachTarget(left)
+  return quickLanguages(left).length > 0
     ? "LINGUA then translates with the quick translation. It sees one line at a time, and it knows only English and the languages of your packs."
     : `It translates right now. Translation stops ${UNTIL}`;
 }
 
-function withoutPack({ languages: [code = "en"] }: LocalModel, left: readonly LocalModel[]): string {
-  const backend = getBackend();
-  const choice = localChoice(backend, "translation");
-  const lines =
-    code === backend.settings.translation.targetLanguage ? "All lines" : `Lines in ${formatLanguage(code, backend.languages)}`;
-  const othersGoOn = packsReachTarget(left);
-  if (choice === QUICK_TRANSLATION && othersGoOn) {
+function withoutPack(pack: LocalModel, left: readonly LocalModel[]): string {
+  const { languages } = getBackend();
+  const others = quickLanguages(left);
+  const lost = quickLanguages([...left, pack]).filter((code) => !others.includes(code));
+  if (lost.length === 0) return OTHER_LANGUAGES;
+
+  const lines = others.length === 0 ? "All lines" : `Lines in ${joinWords(lost.map((code) => formatLanguage(code, languages)))}`;
+  const choice = localChoice(getBackend(), "translation");
+  if (choice === QUICK_TRANSLATION && others.length > 0) {
     return `${lines} can then no longer be translated, because you have chosen the quick translation.`;
   }
-  const other = choice === null ? providerOf("translation") : left.find(({ kind }) => kind === "translation")?.name;
-  if (other) return `${lines} then wait for ${other}, so their subtitles come later.`;
-  return othersGoOn ? `${lines} can then no longer be translated on this computer.` : `Translation stops ${UNTIL}`;
+  const translator = choice === null ? providerOf("translation") : left.find(({ kind }) => kind === "translation")?.name;
+  if (translator) return `${lines} then wait for ${translator}, so their subtitles come later.`;
+  return others.length > 0 ? `${lines} can then no longer be translated on this computer.` : `Translation stops ${UNTIL}`;
 }
 
 /**
@@ -80,11 +89,9 @@ export function deletionEffect(model: LocalModel, models: readonly LocalModel[])
   const left = models.filter((other) => other.installed && other.id !== model.id);
   switch (model.kind) {
     case "recognition":
-      return whyUnused("recognition", model, models) ?? withoutRecognition(left);
+      return whyUnused("recognition", model, models) ?? withoutRecognition(model, left);
     case "instant_text":
-      return localChoice(getBackend(), "recognition") === null
-        ? unused(providerOf("recognition"))
-        : "Words then appear later, and a few at a time. The finished lines stay as good as they are.";
+      return withoutInstantText(model);
     case "translation":
       return whyUnused("translation", model, models) ?? withoutLargeModel(left);
     case "quick_translation":
