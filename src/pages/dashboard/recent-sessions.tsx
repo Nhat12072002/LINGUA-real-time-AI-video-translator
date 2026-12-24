@@ -9,7 +9,7 @@ import { navigate } from "@/stores/router";
 import { useSettings } from "@/stores/settings";
 import type { AppError, Session } from "@/types";
 import { More } from "./more";
-import { PairLabel } from "./pair-label";
+import { PairLabel } from "@/components/pair-label";
 
 interface RecentSessionsProps {
   sessions: readonly Session[] | undefined;

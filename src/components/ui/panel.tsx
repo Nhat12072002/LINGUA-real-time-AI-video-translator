@@ -128,7 +128,7 @@ export function StatTile({ label, value, hint, icon: Icon, className }: StatTile
   return (
     <div className={cn("min-w-0 rounded-lg border border-line bg-surface p-4 shadow-panel", className)}>
       <div className="flex items-center gap-2 text-ink-2 text-xs">
-        {Icon && <Icon className="size-3.5 shrink-0" aria-hidden />}
+        {Icon && <Icon className="size-3.5 shrink-0 text-accent" aria-hidden />}
         <span className="truncate">{label}</span>
       </div>
       <div className="mt-1.5 truncate font-semibold text-xl tabular-nums tracking-tight">{value}</div>

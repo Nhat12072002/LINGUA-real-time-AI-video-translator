@@ -45,6 +45,7 @@ export function StartCard({ sessions }: { sessions: readonly Session[] | undefin
         label="Start"
         title={sessions?.length === 0 ? "Welcome to LINGUA" : "Welcome back"}
         hideTitle={!sessions}
+        sample={!blocked}
         text={
           loading
             ? "You can start as soon as the download has finished. It goes on in the background."
@@ -85,8 +86,8 @@ function StartButton() {
     void start();
   }
   return (
-    <div className="flex flex-col items-center gap-2">
-      <Button variant="primary" size="lg" icon={Play} className="h-14 px-7 text-lg" onClick={translate}>
+    <>
+      <Button variant="primary" size="lg" icon={Play} className="h-12 px-6 text-lg" onClick={translate}>
         Start translating
       </Button>
       {keys && (
@@ -94,7 +95,7 @@ function StartButton() {
           or press <Kbd keys={keys} />
         </span>
       )}
-    </div>
+    </>
   );
 }
 

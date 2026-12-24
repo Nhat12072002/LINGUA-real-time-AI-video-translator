@@ -217,6 +217,26 @@ it("returns the focus to the button that opened a dialog without a trigger", asy
   }
 });
 
+it("returns the focus to the button of a menu whose entry opened a dialog", async () => {
+  function Example() {
+    const [open, setOpen] = useState(false);
+    return (
+      <>
+        <DropdownMenu trigger={<Button>More</Button>} items={[{ label: "Rename", onSelect: () => setOpen(true) }]} />
+        <Dialog open={open} onOpenChange={setOpen} title="Rename">
+          Text
+        </Dialog>
+      </>
+    );
+  }
+  show(<Example />);
+  await userEvent.click(screen.getByRole("button", { name: "More" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "Rename" }));
+  await screen.findByRole("dialog");
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.getByRole("button", { name: "More" })).toHaveFocus());
+});
+
 it("opens a menu with the keyboard and shows what is checked", async () => {
   const onSelect = vi.fn();
   show(

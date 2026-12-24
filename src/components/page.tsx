@@ -14,8 +14,8 @@ export function PageHeader({ title, description, actions, className }: PageHeade
   return (
     <header className={cn("flex min-h-12 shrink-0 items-start justify-between gap-6", className)}>
       <div className="min-w-0">
-        <h1 className="truncate font-semibold text-xl tracking-tight">{title}</h1>
-        {description && <p className="mt-0.5 text-pretty text-ink-2">{description}</p>}
+        <h1 className="truncate font-semibold text-2xl tracking-tight">{title}</h1>
+        {description && <p className="mt-0.5 text-pretty text-ink-2 text-md">{description}</p>}
       </div>
       {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
     </header>

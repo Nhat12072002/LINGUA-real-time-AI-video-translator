@@ -1,26 +1,3 @@
-/* One colour per speaker number. Each reaches a contrast of 4.5:1 on every surface of its theme. */
-:root {
-  --speaker-1: #86c4fe;
-  --speaker-2: #efae75;
-  --speaker-3: #f1a2c7;
-  --speaker-4: #8bd19a;
-  --speaker-5: #c8aef8;
-  --speaker-6: #c8c26f;
-  --speaker-7: #5ed1de;
-  --speaker-8: #faa498;
-}
-
-:root[data-theme="light"] {
-  --speaker-1: #1c639c;
-  --speaker-2: #8c4d00;
-  --speaker-3: #8d4068;
-  --speaker-4: #21703a;
-  --speaker-5: #6a4e96;
-  --speaker-6: #696100;
-  --speaker-7: #00707e;
-  --speaker-8: #954139;
-}
-
 /* Scripts with marks above and below the letters touch each other in rows of normal height. */
 [data-dialogue] {
   &:lang(th),

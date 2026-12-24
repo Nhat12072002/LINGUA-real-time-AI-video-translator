@@ -39,7 +39,7 @@ Every control takes `value` and `onChange(value)`, never an event. Inside `Field
 | `ColorField` | Colour as `#RRGGBB`, with `presets` |
 | `Toaster` | Mounted once by the application. Use `showError` and `showSuccess` |
 
-Next to this folder: `Page` and `PageHeader` (frame of every page; `layout="fill"` for long lists), `LanguageSelect`, `LanguagePair`, `Flag`, `Waveform`, `LevelMeter`, `SessionClock`.
+Next to this folder: `Page` and `PageHeader` (frame of every page; `layout="fill"` for long lists), `LanguageSelect`, `LanguagePair`, `PairLabel`, `Flag`, `Avatar` (a speaker in a colour of its own), `Scene` (a film as decoration), `Waveform`, `LevelMeter`, `SessionClock`.
 
 ## State
 
@@ -62,7 +62,8 @@ The setup page ends with `updateSection("general", { setupDone: true })` and `re
 
 - **Surfaces**: `bg-bg` (page), `bg-surface` (panel), `bg-raised` (control), `bg-popup` (dialog, menu). Borders are `border-line`. No panel inside a panel.
 - **Text**: `text-ink` for content, `text-ink-2` for descriptions, `text-ink-3` for details that may be missed.
-- **Accent** (violet) marks the main action, the selection and the focus. One `primary` button in a view. **Teal** means that sound is live right now.
+- **Accent** (violet, `bg-accent-gradient` on the main button) marks the main action, the selection and the focus. One `primary` button in a view. **Teal** means that sound is live right now.
+- **Colours of people**: `speakerColor(number)` and `colorOf(name)` in `avatar.tsx`, for speakers and voices only.
 - `success`, `warning`, `danger` only for a state, never as decoration, and always with a word or an icon.
 - **Sizes**: `text-sm` (13 px) is normal, `text-xs` for descriptions, `text-md` for panel titles and dialogue, `text-xl` for page titles. Nothing smaller than `text-2xs`. Only these sizes and the colours above exist.
 - **Spacing**: 4 px grid. `gap-2` inside a group, `gap-4` between fields, `gap-5` between panels, `p-5` in a panel.

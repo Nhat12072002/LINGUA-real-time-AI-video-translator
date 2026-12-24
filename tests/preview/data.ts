@@ -321,6 +321,11 @@ export const liveLines: TranscriptSegment[] = [
   }),
 ];
 
+/** The same dialogue without a problem. The last line is still being spoken and already translated. */
+export const smoothLines: TranscriptSegment[] = Array.from({ length: 11 }, (_, index) =>
+  dialogueLine(index, index === 10 ? { transcriptionStatus: "partial", translationStatus: "draft" } : {}),
+);
+
 export const LONG_NAME = "Mediathek der öffentlich-rechtlichen Rundfunkanstalten";
 
 /** As much as a long evening, with German sentences that need several rows. */

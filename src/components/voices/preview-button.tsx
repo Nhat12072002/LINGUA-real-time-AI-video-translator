@@ -1,4 +1,6 @@
 import { LoaderCircle, Play, Square } from "lucide-react";
+import type { CSSProperties } from "react";
+import { colorOf } from "@/components/avatar";
 import { IconButton } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
 import { playSample, speaks, stopSample, useSampleState } from "@/stores/voices";
@@ -39,7 +41,12 @@ export function VoicePreviewButton({ voice, language, text = null, size = "sm", 
         size={size}
         tabIndex={tabIndex}
         onClick={() => void playSample(voice, sampleLanguage(voice, language), text)}
-        className={cn("[&_svg]:translate-x-px [&_svg]:fill-current", look)}
+        // Each voice has a colour of its own, which makes a long list easier to look through.
+        style={{ "--voice": colorOf(voice.name) } as CSSProperties}
+        className={cn(
+          "border-(--voice)/35 bg-(--voice)/16 text-(--voice) shadow-none hover:bg-(--voice)/28 [&_svg]:translate-x-px [&_svg]:fill-current",
+          look,
+        )}
       />
     );
   }

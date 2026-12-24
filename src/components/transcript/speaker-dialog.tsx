@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { speakerColor } from "@/components/avatar";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorNotice } from "@/components/ui/error-notice";
@@ -9,7 +10,6 @@ import { toAppError } from "@/lib/ipc";
 import { speakerName } from "@/stores/hooks";
 import type { AppError, SpeakerProfile, TranscriptSegment } from "@/types";
 import { useControls } from "./controls";
-import { speakerColor } from "./speaker-name";
 
 const NEW = "new";
 

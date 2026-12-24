@@ -49,7 +49,7 @@ export const VoiceCard = memo(function VoiceCard({
     <article
       aria-label={voice.name}
       className={cn(
-        "flex min-w-0 flex-col rounded-lg border bg-surface p-4 shadow-panel transition-colors duration-150",
+        "flex min-w-0 flex-col rounded-lg border bg-surface p-4 shadow-panel transition-[border-color,translate] duration-150 ease-out hover:-translate-y-0.5",
         inUse || automatic ? "border-accent/60" : "border-line hover:border-line-strong",
         className,
       )}

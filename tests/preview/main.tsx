@@ -1,6 +1,7 @@
 /**
  * Mounts the real application on sample data. The address chooses what is shown:
  * `?scenario=running&page=live&theme=light`, with `sessionId` or `section` where the page takes one.
+ * `?scenario=running&page=overlay` shows the subtitle window over a drawn film.
  * Without a scenario there is a list to choose from, `?gallery` shows the building blocks
  * and `?gallery=voices` the voice parts.
  */
@@ -52,7 +53,7 @@ function Choices() {
             <tr key={name}>
               <th className="font-medium">{name}</th>
               <td className="text-ink-2">{description}</td>
-              {PAGES.map((page) => (
+              {[...PAGES, "overlay"].map((page) => (
                 <td key={page}>
                   <a className="text-accent hover:underline" href={`?scenario=${name}&page=${page}`}>
                     {page}
@@ -77,6 +78,10 @@ if (params.get("gallery") === "voices") {
   installPreviewBackend(SCENARIOS[isScenario(scenario) ? scenario : "running"], theme);
   const { showGallery } = await import("./Gallery");
   await showGallery();
+} else if (isScenario(scenario) && params.get("page") === "overlay") {
+  installPreviewBackend(SCENARIOS[scenario], theme);
+  const { showOverlay } = await import("./FilmPreview");
+  showOverlay();
 } else if (isScenario(scenario)) {
   await openApplication(scenario);
 } else {

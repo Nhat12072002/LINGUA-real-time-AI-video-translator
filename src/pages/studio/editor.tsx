@@ -15,7 +15,7 @@ import { useMediaQuery } from "@/lib/useMediaQuery";
 import { navigate } from "@/stores/router";
 import { useSettings } from "@/stores/settings";
 import type { SessionDetail } from "@/types";
-import { RenameDialog, useFocusAfter } from "../history/session-dialogs";
+import { RenameDialog } from "../history/session-dialogs";
 import { type Sessions, useSessions, useUnsavedSession } from "../history/useSessions";
 import { belongsTo, filterOptions, type LineFilter } from "./line-filter";
 import { LineStage } from "./line-stage";
@@ -75,7 +75,6 @@ function SessionEditor({ id, sessions, unsaved }: SessionEditorProps) {
   // For a moment after another session was chosen, the data still belongs to the one before.
   const data = stored.data?.session.id === id ? stored.data : undefined;
   const [renaming, setRenaming] = useState(false);
-  const menuButton = useFocusAfter(renaming);
   const listed = sessions.found?.sessions.find((session) => session.id === id);
   const session = listed ?? data?.session;
 
@@ -93,7 +92,7 @@ function SessionEditor({ id, sessions, unsaved }: SessionEditorProps) {
         </div>
         {session && !unsaved && (
           <DropdownMenu
-            trigger={<IconButton ref={menuButton} icon={Ellipsis} label="More actions for this session" />}
+            trigger={<IconButton icon={Ellipsis} label="More actions for this session" />}
             items={[
               { label: "Rename…", icon: Pencil, onSelect: () => setRenaming(true) },
               { label: "Show in history", icon: History, onSelect: () => navigate({ page: "history", sessionId: id }) },

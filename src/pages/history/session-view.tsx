@@ -1,5 +1,5 @@
 import { AudioLines, Captions, Download, Ellipsis, FileX2, Pencil, Trash2 } from "lucide-react";
-import { type Ref, useEffect } from "react";
+import { useEffect } from "react";
 import { ExportDialog } from "@/components/transcript/export-dialog";
 import { findLines, useTranscriptSearch } from "@/components/transcript/search";
 import { StoredTranscript, TranscriptSkeleton } from "@/components/transcript/stored-transcript";
@@ -14,7 +14,7 @@ import { formatDuration } from "@/lib/format";
 import { navigate } from "@/stores/router";
 import type { Session } from "@/types";
 import { fullStart, lineCount, useLanguagesOf, wordCount } from "./describe";
-import { DeleteDialog, RenameDialog, useFocusAfter } from "./session-dialogs";
+import { DeleteDialog, RenameDialog } from "./session-dialogs";
 import { useRunningSession } from "./useSessions";
 
 export type SessionDialog = "rename" | "delete";
@@ -35,7 +35,6 @@ export interface SessionViewProps {
 export function SessionView({ id, listed, searched, dialog, onDialog, onRenamed, onDeleted }: SessionViewProps) {
   const { data, error, reload, setData, onChange, onSpeaker } = useStoredSession(id);
   const search = useTranscriptSearch();
-  const menuButton = useFocusAfter(dialog !== null);
   // For a moment after another session was chosen, the data still belongs to the one before.
   const detail = data?.session.id === id ? data : undefined;
   const session = listed ?? detail?.session;
@@ -61,7 +60,7 @@ export function SessionView({ id, listed, searched, dialog, onDialog, onRenamed,
   }
   return (
     <div className="flex h-full min-w-0 flex-col">
-      {session && <SessionHeader session={session} onDialog={onDialog} menuButton={menuButton} />}
+      {session && <SessionHeader session={session} onDialog={onDialog} />}
       <div className="flex min-h-0 flex-1 flex-col border-line border-t">
         {detail && detail.segments.length > 0 && <TranscriptSearch search={search} className="shrink-0 px-5 pt-3 pb-1" />}
         <div className="min-h-0 flex-1 px-1">
@@ -105,10 +104,9 @@ export function SessionView({ id, listed, searched, dialog, onDialog, onRenamed,
 
 interface SessionHeaderProps extends Pick<SessionViewProps, "onDialog"> {
   session: Session;
-  menuButton: Ref<HTMLButtonElement>;
 }
 
-function SessionHeader({ session, onDialog, menuButton }: SessionHeaderProps) {
+function SessionHeader({ session, onDialog }: SessionHeaderProps) {
   const { id, recognitionName, translationName, speechName, captureLabel } = session;
   const languagesOf = useLanguagesOf();
   const running = useRunningSession() === id;
@@ -142,7 +140,7 @@ function SessionHeader({ session, onDialog, menuButton }: SessionHeaderProps) {
           )}
           <ExportDialog sessionId={id} trigger={<Button icon={Download}>Export</Button>} />
           <DropdownMenu
-            trigger={<IconButton ref={menuButton} icon={Ellipsis} label="More actions for this session" />}
+            trigger={<IconButton icon={Ellipsis} label="More actions for this session" />}
             items={[
               { label: "Rename…", icon: Pencil, shortcut: "F2", onSelect: () => onDialog("rename") },
               "separator",

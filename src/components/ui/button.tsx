@@ -6,12 +6,12 @@ import { Spinner } from "./spinner";
 import { Tooltip, type TooltipProps } from "./tooltip";
 
 const button = cva(
-  "relative inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap font-medium transition-[background-color,border-color,color,box-shadow,transform] duration-150 ease-out active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:active:scale-100",
+  "relative inline-flex shrink-0 select-none items-center justify-center whitespace-nowrap font-medium transition-[background-color,border-color,color,box-shadow,transform,filter] duration-150 ease-out active:scale-[0.98] disabled:pointer-events-none disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:active:scale-100",
   {
     variants: {
       variant: {
         /** The one main action of a view. */
-        primary: "bg-accent-solid text-white shadow-raised hover:bg-accent-solid-hover",
+        primary: "bg-accent-gradient text-white shadow-accent hover:brightness-110",
         secondary: "border border-line-strong bg-raised text-ink shadow-raised hover:bg-hover",
         ghost: "text-ink-2 hover:bg-hover hover:text-ink data-[state=open]:bg-hover data-[state=open]:text-ink",
         /** Deletes or stops something. */

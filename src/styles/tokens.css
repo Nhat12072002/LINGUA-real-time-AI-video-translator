@@ -21,6 +21,9 @@
   --accent: #a79bff;
   --accent-solid: #6d5deb;
   --accent-solid-hover: #7969f3;
+  /* The main button and marks of the brand. White text reaches 4.5:1 on all of it. */
+  --accent-from: #705fee;
+  --accent-to: #5a47d8;
   --teal: #39d9c5;
   --success: #35c98a;
   --warning: #e7b85c;
@@ -32,6 +35,19 @@
   --edge-light: rgb(255 255 255 / 0.045);
   --shade: rgb(0 0 0 / 0.36);
   --backdrop: rgb(5 6 10 / 0.66);
+  /* Soft light behind the frame and the top of each page, in the two colours of the logo. */
+  --glow-accent: rgb(124 104 255 / 0.2);
+  --glow-teal: rgb(57 217 197 / 0.07);
+
+  /* One colour for each speaker number and for each voice. All reach 4.5:1 on every surface. */
+  --speaker-1: #86c4fe;
+  --speaker-2: #efae75;
+  --speaker-3: #f1a2c7;
+  --speaker-4: #8bd19a;
+  --speaker-5: #c8aef8;
+  --speaker-6: #c8c26f;
+  --speaker-7: #5ed1de;
+  --speaker-8: #faa498;
 }
 
 :root[data-theme="light"] {
@@ -55,6 +71,8 @@
   --accent: #5746d9;
   --accent-solid: #6553e4;
   --accent-solid-hover: #5746d9;
+  --accent-from: #705fee;
+  --accent-to: #5a47d8;
   --teal: #0a7468;
   --success: #13734a;
   --warning: #855800;
@@ -65,6 +83,17 @@
   --edge-light: rgb(255 255 255 / 0.9);
   --shade: rgb(27 33 51 / 0.12);
   --backdrop: rgb(30 35 50 / 0.38);
+  --glow-accent: rgb(110 90 240 / 0.13);
+  --glow-teal: rgb(20 170 150 / 0.09);
+
+  --speaker-1: #1c639c;
+  --speaker-2: #8c4d00;
+  --speaker-3: #8d4068;
+  --speaker-4: #21703a;
+  --speaker-5: #6a4e96;
+  --speaker-6: #696100;
+  --speaker-7: #00707e;
+  --speaker-8: #954139;
 }
 
 @theme {
@@ -128,12 +157,13 @@
 
   --radius-sm: 5px;
   --radius-md: 8px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
   --radius-full: 9999px;
 
   --shadow-raised: 0 1px 2px var(--shade), inset 0 1px 0 var(--edge-light);
   --shadow-panel: 0 1px 3px color-mix(in srgb, var(--shade) 60%, transparent), inset 0 1px 0 var(--edge-light);
+  --shadow-accent: 0 6px 18px -6px color-mix(in srgb, var(--accent-solid) 75%, transparent), inset 0 1px 0 rgb(255 255 255 / 0.2);
   --shadow-popup: 0 0 0 1px var(--line-strong), 0 12px 32px -8px var(--shade), 0 4px 12px -4px var(--shade);
 
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
