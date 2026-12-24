@@ -371,6 +371,8 @@ async fn a_draft_is_replaced_by_the_careful_text() {
     eventually("a translated line", || done(&engine, 1)).await;
     assert_eq!(texts(&engine), ["Where are you?"]);
     assert_eq!(engine.segments()[0].id, id, "the line must not jump to another place");
+    // The careful recogniser got these words and only had to check them.
+    assert_eq!(fakes.script.hints.lock().unwrap()[0].draft.as_deref(), Some("wear are you"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -390,6 +392,8 @@ async fn the_next_words_appear_while_the_last_line_is_recognised() {
     eventually("three translated lines", || done(&engine, 3)).await;
     let texts = texts(&engine);
     assert_eq!((texts[..2].join(" ").as_str(), texts[2].as_str()), (careful, "Here I am."));
+    let drafts: Vec<_> = fakes.script.hints.lock().unwrap().iter().map(|request| request.draft.clone()).collect();
+    assert!(drafts.last().unwrap().as_ref().is_some_and(|words| words.starts_with("hear i")), "{drafts:?}");
     assert_eq!(engine.segments()[2].id, open, "a line of two pieces must not push the next one away");
 }
 

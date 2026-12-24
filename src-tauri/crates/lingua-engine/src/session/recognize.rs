@@ -106,6 +106,8 @@ impl Desk {
 
     fn request(&self, heard: &Heard, settings: &Settings, words: bool, preview: bool) -> RecognitionRequest {
         let duration_ms = heard.end_ms - heard.start_ms;
+        let written = self.latest.as_ref().filter(|words| words.index == heard.index);
+        let draft = written.and_then(|words| words.written.as_ref()).map(|w| w.recognition.text.clone());
         let book = self.session.book();
         RecognitionRequest {
             samples: heard.samples.clone(),
@@ -113,7 +115,7 @@ impl Desk {
             prompt: book.conversation.recent_text(HINT_CHARS),
             words,
             preview,
-            draft: None,
+            draft,
         }
     }
 
