@@ -1,12 +1,14 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { testConnection, testProvider } from "@/components/voices/testVoice";
+import { updateSection } from "@/stores/settings";
 import { disconnect } from "@/stores/start";
 import { startApp } from "@/test/app";
 import { appError } from "@/test/backend";
-import type { GlossaryEntry } from "@/types";
+import type { Bootstrap, GlossaryEntry } from "@/types";
 import { GlossaryDialog, type GlossaryDialogProps } from "./glossary-dialog";
 
 afterEach(disconnect);
@@ -39,9 +41,9 @@ function Example(props: Props) {
   );
 }
 
-async function open(props: Props = {}, save: () => unknown = () => entry) {
+async function open(props: Props = {}, save: () => unknown = () => entry, state: Partial<Bootstrap> = {}) {
   const user = userEvent.setup();
-  const backend = await startApp({ commands: { save_glossary_entry: save } });
+  const backend = await startApp({ state, commands: { save_glossary_entry: save } });
   render(<Example {...props} />);
   await user.click(screen.getByRole("button", { name: "Open" }));
   return { user, saved: () => backend.argsOf("save_glossary_entry") };
@@ -68,7 +70,8 @@ it("creates an entry from the words and languages of a line", async () => {
     enabled: true,
   };
   expect(saved()).toEqual([{ input }]);
-  expect(onSaved).toHaveBeenCalledExactlyOnceWith(entry);
+  // The backend answers with an entry that is switched off, so it changes no translation.
+  expect(onSaved).toHaveBeenCalledExactlyOnceWith(entry, false);
 });
 
 it("needs no translation for a word that keeps its original", async () => {
@@ -102,4 +105,24 @@ it("starts with fresh fields every time it opens", async () => {
   await user.keyboard("{Escape}");
   await user.click(await screen.findByRole("button", { name: "Open" }));
   expect(field(/Original/)).toHaveValue("");
+});
+
+it("promises an effect only when the translator uses the glossary", async () => {
+  const works = "LINGUA uses it for every line that is translated from now on.";
+  const { user } = await open();
+  expect(screen.getByRole("dialog")).toHaveAccessibleDescription(works);
+  await user.keyboard("{Escape}");
+  await act(() => updateSection("translation", { useGlossary: false }));
+  await user.click(await screen.findByRole("button", { name: "Open" }));
+  expect(screen.getByRole("dialog")).toHaveAccessibleDescription("The glossary is switched off, so the entry has no effect yet.");
+});
+
+it("says so when the translator cannot use a glossary", async () => {
+  const provider = testProvider("local");
+  const translator = { ...provider, services: provider.services.map((s) => ({ ...s, service: "translation" as const })) };
+  const connections = [testConnection("local", "local", { name: "My translator" })];
+  await open({}, undefined, { providers: [translator], connections });
+  expect(screen.getByRole("dialog")).toHaveAccessibleDescription(
+    "My translator cannot use a glossary, so the entry has no effect yet.",
+  );
 });

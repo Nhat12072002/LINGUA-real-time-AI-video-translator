@@ -21,7 +21,7 @@ Each one has two shapes:
 | `LivePreviewSetting` | `compact` | Off and explained while the recognition does not run on this computer |
 | `SpeakersSetting` | `compact` | Tell speakers apart |
 | `TranslationStyleSetting` | `compact` | Explains itself when the provider has no styles |
-| `ContextLinesSetting` | `compact` | Earlier lines for the translator, 0 to 20 |
+| `ContextLinesSetting` | `compact` | Earlier lines for the translator, 0 to 20. The model on this computer reads up to 6 |
 | `OverlayControls` | `compact` | Show, lock, let clicks through, reset the position |
 | `ShortcutRows` | | All shortcuts, one row each. There is no compact shape |
 | `ShortcutRow` | `action` | One shortcut |

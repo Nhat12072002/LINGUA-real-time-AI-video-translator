@@ -27,10 +27,10 @@ export function LineDialogs({ speakers, onClosed }: { speakers: readonly Speaker
           open
           onOpenChange={(open) => !open && close()}
           draft={dialog.draft}
-          onSaved={() =>
+          onSaved={(_, hasEffect) =>
             showNotice(
               { level: "success", title: "Added to the glossary", message: null, code: null },
-              canRetranslate(line) ? { label: "Translate line again", onClick: () => controls.retranslate(line) } : undefined,
+              hasEffect && canRetranslate(line) ? { label: "Translate line again", onClick: () => controls.retranslate(line) } : undefined,
             )
           }
         />

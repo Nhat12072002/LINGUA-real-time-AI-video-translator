@@ -1,30 +1,16 @@
 import { BookCheck, BookX, TriangleAlert } from "lucide-react";
-import { describeService, joinWords, useConnection, useProvider } from "@/components/providers/services";
+import { useTranslatorCapability } from "@/components/providers/chosen-capabilities";
+import { joinWords } from "@/components/providers/services";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { useBackend } from "@/stores/backend";
+import { ModelDownload } from "@/components/voices/model-download";
 import { navigate } from "@/stores/router";
 import { useSection } from "@/stores/settings";
-
-/** Whether the chosen translator takes the glossary into account, and what helps when it does not. */
-export function useGlossaryTranslator() {
-  const [{ service }] = useSection("translation");
-  const connection = useConnection(service.connectionId);
-  const provider = useProvider(connection?.kind);
-  const providers = useBackend((backend) => backend.providers);
-  const descriptor = describeService(provider, "translation");
-  return {
-    name: connection?.name ?? "The translator",
-    // A provider that LINGUA does not know is no reason for a warning.
-    supported: descriptor?.capabilities.glossary ?? true,
-    others: providers.filter((other) => describeService(other, "translation")?.capabilities.glossary).map((other) => other.name),
-  };
-}
 
 /** Says in one sentence who uses the glossary, with the switch for all entries. */
 export function TranslatorBar() {
   const [{ useGlossary: used }, setTranslation] = useSection("translation");
-  const { name, supported, others } = useGlossaryTranslator();
+  const { name, supported, others, download } = useTranslatorCapability("glossary");
   const Icon = !supported ? TriangleAlert : used ? BookCheck : BookX;
   return (
     <div className="flex min-h-13 shrink-0 items-center gap-3 rounded-lg border border-line bg-surface py-2 pr-4 pl-4 shadow-panel">
@@ -49,6 +35,8 @@ export function TranslatorBar() {
       </p>
       {supported ? (
         <Switch label="Use the glossary" checked={used} onChange={(next) => void setTranslation({ useGlossary: next })} />
+      ) : download ? (
+        <ModelDownload modelId={download.id} className="w-56 shrink-0" />
       ) : (
         <Button size="sm" onClick={() => navigate({ page: "settings", section: "translation" })}>
           Change translator

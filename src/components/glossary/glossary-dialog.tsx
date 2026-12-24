@@ -1,5 +1,6 @@
 import { type FormEvent, useState } from "react";
 import { LanguageSelect } from "@/components/language-select";
+import { useTranslatorCapability } from "@/components/providers/chosen-capabilities";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { ErrorNotice } from "@/components/ui/error-notice";
@@ -9,6 +10,7 @@ import { SettingRow } from "@/components/ui/panel";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
 import { ipc, toAppError } from "@/lib/ipc";
+import { useSettings } from "@/stores/settings";
 import type { AppError, GlossaryEntry, GlossaryInput, GlossaryKind } from "@/types";
 
 const KINDS: { value: GlossaryKind; label: string; help: string }[] = [
@@ -47,8 +49,16 @@ export interface GlossaryDialogProps {
   entry?: GlossaryEntry;
   /** First values of a new entry, for example the selected words of a line and its languages. */
   draft?: Partial<GlossaryInput>;
-  /** The entry as it was saved. The dialog closes by itself. */
-  onSaved?: (entry: GlossaryEntry) => void;
+  /** The entry as it was saved, and whether translations use it now. The dialog closes by itself. */
+  onSaved?: (entry: GlossaryEntry, hasEffect: boolean) => void;
+}
+
+/** Why no entry changes a translation at the moment, as the first part of a sentence. `null` when they work. */
+function useObstacle(): string | null {
+  const { name, supported } = useTranslatorCapability("glossary");
+  const used = useSettings((settings) => settings.translation.useGlossary);
+  if (!supported) return `${name} cannot use a glossary`;
+  return used ? null : "The glossary is switched off";
 }
 
 /** Creates or edits an entry of the glossary. */
@@ -64,6 +74,7 @@ function Form({ open, onOpenChange, entry, draft, onSaved }: GlossaryDialogProps
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
+  const obstacle = useObstacle();
   const change = (values: Partial<GlossaryInput>) => setInput((old) => ({ ...old, ...values }));
 
   const keepsOriginal = input.kind === "keep_original";
@@ -78,7 +89,7 @@ function Form({ open, onOpenChange, entry, draft, onSaved }: GlossaryDialogProps
     setError(null);
     try {
       const saved = await ipc.saveGlossaryEntry({ ...input, sourceTerm, targetTerm, note: input.note?.trim() || null });
-      onSaved?.(saved);
+      onSaved?.(saved, obstacle === null && saved.enabled);
       onOpenChange(false);
     } catch (problem) {
       setError(toAppError(problem));
@@ -92,7 +103,11 @@ function Form({ open, onOpenChange, entry, draft, onSaved }: GlossaryDialogProps
       open={open}
       onOpenChange={(next) => !busy && onOpenChange(next)}
       title={entry ? "Edit glossary entry" : "Add to glossary"}
-      description="LINGUA uses it for every line that is translated from now on."
+      description={
+        obstacle
+          ? `${obstacle}, so the entry has no effect yet.`
+          : "LINGUA uses it for every line that is translated from now on."
+      }
       footer={
         <>
           <Button variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>

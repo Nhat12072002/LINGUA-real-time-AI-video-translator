@@ -2,6 +2,7 @@ import { Plus, SearchX } from "lucide-react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { GlossaryDialog } from "@/components/glossary/glossary-dialog";
 import { Page } from "@/components/page";
+import { useTranslatorCapability } from "@/components/providers/chosen-capabilities";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNotice } from "@/components/ui/error-notice";
@@ -16,7 +17,7 @@ import { Introduction } from "./introduction";
 import { findEntries, sortEntries, type Sorting } from "./order";
 import { deleteEntry, enableEntry, loadGlossary, putEntry, restoreEntry, useGlossary } from "./store";
 import { GlossaryTable, GlossaryTableSkeleton, type RowActions } from "./table";
-import { TranslatorBar, useGlossaryTranslator } from "./translator-bar";
+import { TranslatorBar } from "./translator-bar";
 
 const KINDS: { value: GlossaryKind | "all"; label: string }[] = [
   { value: "all", label: "All" },
@@ -30,7 +31,7 @@ type Editing = { entry?: GlossaryEntry; draft?: Partial<GlossaryInput> };
 
 export default function GlossaryPage() {
   const { entries, error } = useGlossary();
-  const { supported } = useGlossaryTranslator();
+  const { supported } = useTranslatorCapability("glossary");
   const targetLanguage = useSettings((settings) => settings.translation.targetLanguage);
   const [editing, setEditing] = useState<Editing>({});
   const [open, setOpen] = useState(false);

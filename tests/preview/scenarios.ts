@@ -228,6 +228,11 @@ export const SCENARIOS = {
       ),
     }),
   },
+  "quick-only": {
+    description: "English into Vietnamese in the balanced mode: only the pack of the quick translation is installed.",
+    installed: ["cohere-transcribe-2-nano", "quick-vi", "supertonic-3", "campplus"],
+    state: ({ settings }) => ({ settings: { ...settings, recognition: { ...settings.recognition, sourceLanguage: "en" } } }),
+  },
   "glossary-failed": {
     description: "The glossary cannot be read, and nothing can be saved.",
     failing: { list_glossary: appError("database", "The glossary could not be read.", "Close other copies of LINGUA and try again.") },

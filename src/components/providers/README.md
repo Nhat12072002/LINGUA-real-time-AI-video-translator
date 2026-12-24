@@ -26,6 +26,7 @@ in the preview.
 `useLanguageProblems(provider, service, model)` (`language-support`) says which of the chosen languages a provider does not know, and who does.
 `useDetectedLanguages()` (`language-support`) has the languages that the chosen recognition tells apart by itself.
 `useChosenCapabilities(service)` (`chosen-capabilities`) says what the chosen provider can do right now.
+`useTranslatorCapability(capability)` (`chosen-capabilities`) says whether the translator in use has it, for example the glossary, and what helps when it does not.
 `useServiceModels(kind, service, connection)` (`use-service-models`) asks the account for its models.
 
 ## Rules

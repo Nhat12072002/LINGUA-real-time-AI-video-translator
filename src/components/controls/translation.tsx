@@ -1,12 +1,12 @@
 /** How the translator works. Only what the chosen provider supports can be changed. */
-import { useLocalTranslation } from "@/components/models/local-translation";
+import { useTranslatorCapability } from "@/components/providers/chosen-capabilities";
+import { joinWords, LOCAL_CONNECTION } from "@/components/providers/services";
 import { Button } from "@/components/ui/button";
 import { Select, type SelectOption } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
-import { type Backend, useBackend } from "@/stores/backend";
 import { navigate } from "@/stores/router";
 import { useSection } from "@/stores/settings";
-import type { Capabilities, ProviderDescriptor, TranslationStyle } from "@/types";
+import type { TranslationStyle } from "@/types";
 import { type CompactProps, Setting } from "./setting";
 
 const STYLES: SelectOption<TranslationStyle>[] = [
@@ -18,37 +18,6 @@ const STYLES: SelectOption<TranslationStyle>[] = [
   { value: "literal", label: "Literal", description: "As close to the original words as possible" },
 ];
 
-const supports = (provider: ProviderDescriptor, capability: keyof Capabilities) =>
-  provider.services.some(({ service, capabilities }) => service === "translation" && capabilities[capability]);
-
-const currentProvider = ({ settings, connections, providers }: Backend) => {
-  const { connectionId } = settings.translation.service;
-  const kind = connections.find((connection) => connection.id === connectionId)?.kind;
-  return providers.find((provider) => provider.kind === kind);
-};
-
-/** Whether the chosen translator can do it, and the names of those that can. */
-export function useCapability(capability: keyof Capabilities) {
-  const provider = useBackend(currentProvider);
-  const providers = useBackend((backend) => backend.providers);
-  const local = useLocalTranslation();
-  // The quick packs see one line at a time and know nothing else.
-  const onlyQuick = local !== null && local.large === null;
-  return {
-    name: onlyQuick ? "Quick translation" : (provider?.name ?? "The chosen provider"),
-    // A provider that LINGUA does not know hides nothing.
-    supported: !onlyQuick && (provider === undefined || supports(provider, capability)),
-    others: [
-      ...(onlyQuick ? ["the large model"] : []),
-      ...providers.filter((other) => supports(other, capability)).map((other) => other.name),
-    ],
-    /** LINGUA chooses between the quick packs and the large model, and only the large one can do it. */
-    isSlower: local !== null && local.automatic && local.large !== null,
-  };
-}
-
-const list = new Intl.ListFormat("en-GB", { type: "disjunction" });
-
 /** Stands where the control would be, with the way to a provider that has it. */
 const OtherProvider = () => (
   <Button size="sm" onClick={() => navigate({ page: "settings", section: "translation" })}>
@@ -58,9 +27,9 @@ const OtherProvider = () => (
 
 export function TranslationStyleSetting({ compact }: CompactProps) {
   const [{ style }, setTranslation] = useSection("translation");
-  const { name, supported, others } = useCapability("styles");
+  const { name, supported, others } = useTranslatorCapability("styles");
   if (!supported) {
-    const alternatives = others.length > 0 ? ` You can choose one with ${list.format(others)}.` : "";
+    const alternatives = others.length > 0 ? ` You can choose one with ${joinWords(others, "or")}.` : "";
     return (
       <Setting compact={compact} label="Translation style" note={`“${name}” translates in one natural style.${alternatives}`}>
         {/* The settings page shows the choice of the provider next to this row. */}
@@ -79,11 +48,15 @@ export function TranslationStyleSetting({ compact }: CompactProps) {
   );
 }
 
+/** The most lines that a translator reads along. The model on this computer looks at no more than six. */
+const MAX_LINES = { local: 6, others: 20 };
+
 const lines = (count: number) => (count === 0 ? "None" : count === 1 ? "1 line" : `${count} lines`);
 
 export function ContextLinesSetting({ compact }: CompactProps) {
-  const [{ contextLines }, setTranslation] = useSection("translation");
-  const { name, supported, isSlower } = useCapability("context");
+  const [{ contextLines, service }, setTranslation] = useSection("translation");
+  const { name, supported, isSlower } = useTranslatorCapability("context");
+  const max = service.connectionId === LOCAL_CONNECTION ? MAX_LINES.local : MAX_LINES.others;
   if (!supported) {
     return (
       <Setting compact={compact} label="Context" note={`${name} translates every line on its own.`}>
@@ -102,9 +75,10 @@ export function ContextLinesSetting({ compact }: CompactProps) {
       }
     >
       <Slider
-        value={contextLines}
+        // A larger number is kept for the translators that read more.
+        value={Math.min(contextLines, max)}
         min={0}
-        max={20}
+        max={max}
         onChange={(count) => void setTranslation({ contextLines: count })}
         format={lines}
       />

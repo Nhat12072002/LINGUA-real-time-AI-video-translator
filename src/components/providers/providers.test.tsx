@@ -69,7 +69,7 @@ const LOCAL = provider({
   name: "This computer",
   services: [
     { ...job("recognition"), capabilities: { ...NOTHING, languageDetection: true } },
-    job("translation"),
+    { ...job("translation"), capabilities: { ...NOTHING, glossary: true } },
     job("speech"),
   ],
   needsKey: false,
@@ -488,9 +488,12 @@ it("offers the quick packs as one choice", async () => {
   await userEvent.keyboard("{Enter}");
   expect(screen.getAllByRole("option")).toHaveLength(3);
   expect(screen.getByText("Always the small packs, 2 packs are installed")).toBeInTheDocument();
+  expect(screen.getByText("Glossary")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("option", { name: "Quick translation" }));
   await act(settingsSaved);
   expect(getBackend().settings.translation.service).toEqual({ connectionId: "local", model: "quick" });
+  // The packs know only the words of the line.
+  expect(screen.getByText("Without: glossary")).toBeInTheDocument();
 });
 
 it("leads from a missing key straight to the field for it, or to this computer", async () => {

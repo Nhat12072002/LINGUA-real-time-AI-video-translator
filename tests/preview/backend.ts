@@ -182,13 +182,15 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
       ...(recognition.livePreview && isMissing("nemotron-streaming-0.6b") ? ["nemotron-streaming-0.6b"] : []),
     ];
     const voice = dubbing.voices[translation.targetLanguage]?.connectionId ?? dubbing.service.connectionId;
-    const quick = [recognition.sourceLanguage, translation.targetLanguage]
+    const packs = [recognition.sourceLanguage, translation.targetLanguage]
       .filter((language) => language !== null && language !== "en")
-      .map((language) => `quick-${language}`)
-      .filter((id) => recognition.livePreview && models.some((model) => model.id === id && !model.installed));
+      .map((language) => `quick-${language}`);
+    const quick = packs.filter((id) => recognition.livePreview && models.some((model) => model.id === id && !model.installed));
+    // The packs are enough when both languages are certain.
+    const translator = recognition.sourceLanguage !== null && !packs.some(isMissing) ? packs[0] : "hy-mt3-1.8b";
     return {
       recognition: check(data.setup.recognition, recognition.service.connectionId, "cohere-transcribe-2-nano", helpers),
-      translation: check(data.setup.translation, translation.service.connectionId, "hy-mt3-1.8b", quick),
+      translation: check(data.setup.translation, translation.service.connectionId, translator ?? "hy-mt3-1.8b", quick),
       speech: check(data.setup.speech, voice, "supertonic-3"),
     };
   }
