@@ -32,7 +32,7 @@ function usePhase(modelId: string): Phase {
     case "failed":
       return { name: "failed", message: download.error?.message ?? "The download failed." };
     case "installed":
-      // The list of voices is asked for again. If the model was deleted later, it can be downloaded once more.
+      // The list of voices is asked for again. If that fails, another download ends at once and repeats it.
       return loading ? { name: "finishing" } : { name: "missing" };
     default:
       return { name: "missing" };

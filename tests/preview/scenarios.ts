@@ -164,12 +164,14 @@ export const SCENARIOS = {
     ],
   },
   downloads: {
-    description: "Models are downloading, one failed.",
+    description: "Models are downloading, some failed.",
     setup: data.setupWithoutModels,
     events: [
       download("supertonic-3", "downloading", 0.42, 146_000_000),
       download("parakeet-tdt-0.6b-v3", "queued", 0, 670_000_000),
       download("whisper-small", "failed", 0.7, 376_000_000),
+      download("quick-fr", "failed", 0.2, 52_000_000),
+      download("quick-ja", "failed", 0, 85_000_000),
     ],
   },
   "voices-many": {

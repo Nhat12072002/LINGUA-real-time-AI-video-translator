@@ -34,6 +34,14 @@ const model = (id: string, kind: LocalModel["kind"], change: Partial<LocalModel>
   ...change,
 });
 
+const pack = (language: string, change: Partial<LocalModel> = {}) =>
+  model(`quick-${language}`, "quick_translation", {
+    name: `Quick ${language} translation`,
+    languages: [language, "en"],
+    downloadBytes: 40_000_000,
+    ...change,
+  });
+
 const progress = (modelId: string, state: DownloadProgress["state"], part = 0): DownloadProgress => ({
   modelId,
   state,
@@ -104,6 +112,24 @@ it("says why a download failed and tries it again", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent("The file is damaged.Download it again.");
   await userEvent.click(button("Try again"));
   expect(backend.argsOf("download_models")).toEqual([{ ids: ["a"] }]);
+});
+
+it("removes what failed downloads have left, and then offers them again", async () => {
+  const { backend, report } = await open(<LocalModels />, [model("a", "voice"), pack("vi"), pack("fr")]);
+  const removeFrom = (alert: HTMLElement) => userEvent.click(within(alert).getByRole("button", { name: "Remove" }));
+  await report(progress("a", "failed", 0.7));
+  await removeFrom(screen.getByRole("alert"));
+  expect(await screen.findByRole("button", { name: "Download Model a" })).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+  // Several packs fail for the same reason, so each notice says which one it means.
+  await report(progress("quick-vi", "failed"));
+  await report(progress("quick-fr", "failed"));
+  const [first, second] = screen.getAllByRole("alert");
+  expect(first).toHaveTextContent("Quick vi translation: The file is damaged.");
+  await removeFrom(second!);
+  await waitFor(() => expect(screen.getAllByRole("alert")).toEqual([first]));
+  expect(backend.argsOf("delete_model")).toEqual([{ id: "a" }, { id: "quick-fr" }]);
 });
 
 it("names what stops before a model is deleted, and checks the setup again afterwards", async () => {
@@ -194,14 +220,6 @@ it("forgets a model that is not wanted any more, but not one that is loading", a
     "Model cSpeech recognition500 MB",
   ]);
 });
-
-const pack = (language: string, change: Partial<LocalModel> = {}) =>
-  model(`quick-${language}`, "quick_translation", {
-    name: `Quick ${language} translation`,
-    languages: [language, "en"],
-    downloadBytes: 40_000_000,
-    ...change,
-  });
 
 it("lists the quick packs by language, and the ones for the chosen languages first", async () => {
   const { backend, report } = await open(<LocalModels />, [

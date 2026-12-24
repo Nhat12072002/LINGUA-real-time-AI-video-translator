@@ -1,13 +1,13 @@
 import { Check, Download, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { IconButton } from "@/components/ui/button";
-import { ErrorNotice } from "@/components/ui/error-notice";
 import { ExternalLink } from "@/components/ui/external-link";
 import { formatBytes, formatLanguage } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
 import type { LocalModel } from "@/types";
 import { DeleteModel } from "./delete-model";
 import { describeDownload } from "./describe";
+import { FailedDownload } from "./failed-download";
 import { cancelDownload, isActive, useDownload, useStartDownloads } from "./store";
 
 interface PackProps {
@@ -54,13 +54,6 @@ function Pack({ pack, language, chosen, others }: PackProps) {
   );
 }
 
-function Failure({ pack }: { pack: LocalModel }) {
-  const download = useDownload(pack.id);
-  const { start } = useStartDownloads();
-  if (pack.installed || download?.state !== "failed" || !download.error) return null;
-  return <ErrorNotice compact error={download.error} onRetry={() => void start([pack.id])} className="mx-5 mt-3" />;
-}
-
 /**
  * The packs of the quick translation. They differ only in their language, so each gets a small cell instead of a row.
  * `others` are the installed models that translate without them.
@@ -86,7 +79,7 @@ export function LanguagePacks({ packs, others }: { packs: readonly LocalModel[];
       </ul>
       <div className="border-line border-t pb-3">
         {packs.map((pack) => (
-          <Failure key={pack.id} pack={pack} />
+          <FailedDownload key={pack.id} model={pack} named className="mx-5 mt-3" />
         ))}
         {first && (
           <p className="flex flex-wrap gap-x-4 px-5 pt-3 text-ink-3 text-xs">

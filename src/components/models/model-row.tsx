@@ -1,10 +1,10 @@
 import { Check, Download } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { ErrorNotice } from "@/components/ui/error-notice";
 import type { LocalModel } from "@/types";
 import { DeleteModel } from "./delete-model";
 import { DownloadProgress } from "./download-progress";
+import { FailedDownload } from "./failed-download";
 import { ModelFacts } from "./model-facts";
 import { isActive, useDownload, useStartDownloads } from "./store";
 import { UseRules } from "./use-rules";
@@ -14,7 +14,7 @@ export function ModelRow({ model, others }: { model: LocalModel; others: readonl
   const download = useDownload(model.id);
   const { starting, start } = useStartDownloads();
   const active = isActive(download);
-  const error = download?.state === "failed" ? download.error : null;
+  const failed = download?.state === "failed" && download.error !== null;
   return (
     <li className="flex flex-col gap-3 border-line border-t px-5 py-4 first:border-t-0">
       <div className="flex items-start gap-6">
@@ -35,9 +35,9 @@ export function ModelRow({ model, others }: { model: LocalModel; others: readonl
               <DeleteModel model={model} others={others} />
             </>
           ) : (
-            // The error has its own button to try again.
+            // A failed download has its own button to try again.
             !active &&
-            !error && (
+            !failed && (
               <Button
                 icon={Download}
                 size="sm"
@@ -54,9 +54,7 @@ export function ModelRow({ model, others }: { model: LocalModel; others: readonl
       <ModelFacts model={model} />
       {!model.installed && <UseRules models={[model]} />}
       {!model.installed && active && <DownloadProgress download={download} name={model.name} />}
-      {!model.installed && error && (
-        <ErrorNotice compact error={error} onRetry={() => void start([model.id])} />
-      )}
+      <FailedDownload model={model} />
     </li>
   );
 }
