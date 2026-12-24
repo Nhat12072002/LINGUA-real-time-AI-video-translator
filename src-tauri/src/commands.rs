@@ -262,12 +262,11 @@ pub fn pause_shortcuts(handle: AppHandle, paused: bool) {
 }
 
 #[tauri::command]
-pub async fn reset_overlay_position(app: State<'_, App>) -> AppResult<()> {
-    let reset = |settings: &mut Settings| {
-        let overlay = &mut settings.overlay;
-        (overlay.x, overlay.y, overlay.width, overlay.height) = (None, None, None, None);
-    };
-    app.change_settings(reset).await.map(drop)
+pub async fn reset_overlay_position(app: State<'_, App>, overlay: State<'_, Overlay>) -> AppResult<()> {
+    app.change_settings(|settings| overlay::forget_place(&mut settings.overlay)).await?;
+    // Without a stored place the settings are the same as before, and nobody would tell the window.
+    overlay.bring_back();
+    Ok(())
 }
 
 #[tauri::command]
