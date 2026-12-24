@@ -3,6 +3,7 @@
 //! Live translation cannot fall behind without limit. When the computer or the
 //! provider is too slow, previews go first and then the oldest lines.
 
+use lingua_audio::dsp::segmenter::SegmentEnd;
 use lingua_providers::Recognition;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -48,9 +49,12 @@ impl Heard {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HeardKind {
     /// The line so far. `settled` means that it may be complete.
-    Preview { settled: bool },
-    /// `cut` means that the speaker had not finished.
-    Final { cut: bool },
+    Preview {
+        settled: bool,
+    },
+    Final {
+        end: SegmentEnd,
+    },
     /// A line that had previews, or that continued a cut line, was only noise.
     Discarded,
 }
@@ -186,7 +190,7 @@ mod tests {
         let samples = Arc::from([]);
         Heard { index, start_ms: 0, speech_end_ms: 900, end_ms: 1000, samples, level: 0.1, kind, written: None }
     }
-    const FINAL: HeardKind = HeardKind::Final { cut: false };
+    const FINAL: HeardKind = HeardKind::Final { end: SegmentEnd::Pause };
     const PREVIEW: HeardKind = HeardKind::Preview { settled: false };
     const SETTLED: HeardKind = HeardKind::Preview { settled: true };
 

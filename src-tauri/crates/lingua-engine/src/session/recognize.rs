@@ -10,6 +10,7 @@ use crate::language;
 use crate::queue::{Heard, HeardKind, Written};
 use crate::text::{self, Piece};
 use lingua_audio::dsp::pitch;
+use lingua_audio::dsp::segmenter::SegmentEnd;
 use lingua_providers::{Recognition, RecognitionRequest};
 use lingua_types::{
     AppError, ErrorCode, LatencyMode, SegmentLatency, Settings, TranscriptSegment, TranscriptionStatus,
@@ -43,7 +44,7 @@ pub(super) async fn run(session: Arc<Session>) {
         match heard.kind {
             HeardKind::Preview { .. } if heard.written.is_some() => desk.words(heard),
             HeardKind::Preview { settled } => desk.preview(heard, settled).await,
-            HeardKind::Final { cut } => desk.line(heard, cut).await,
+            HeardKind::Final { end } => desk.line(heard, end).await,
             HeardKind::Discarded => {
                 desk.finish(heard.index);
                 desk.publish_carried();
@@ -275,7 +276,7 @@ impl Desk {
         self.drop_partials(first_line(self.done));
     }
 
-    async fn line(&mut self, mut heard: Heard, cut: bool) {
+    async fn line(&mut self, mut heard: Heard, end: SegmentEnd) {
         let session = self.session.clone();
         let settings = session.settings();
         self.drop_partials(first_line(heard.index));
@@ -325,7 +326,8 @@ impl Desk {
             Some(c) => (text::join(&c.text, &text), c.start_ms, vec![]),
             None => (text, heard.start_ms, placed(recognition.words, &heard)),
         };
-        let (complete, unfinished) = if cut { text::split_unfinished(&text) } else { (text.as_str(), "") };
+        let is_cut = end == SegmentEnd::MaxLength;
+        let (complete, unfinished) = if is_cut { text::split_unfinished(&text) } else { (text.as_str(), "") };
         let end_ms = text::moment_after(complete, &text, start_ms, heard.end_ms);
         let pieces = text::split_long(complete, start_ms, end_ms);
         let mut sequence = first_line(heard.index);

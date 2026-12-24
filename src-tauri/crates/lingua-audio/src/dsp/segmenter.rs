@@ -11,7 +11,10 @@ pub struct SegmenterConfig {
     /// from `pause_ms` to this value while the line grows.
     pub short_pause_ms: u32,
     pub long_ms: u32,
-    /// Longest line. Nonstop speech is cut at its quietest recent moment.
+    /// From this age on, a dip of the voice between two words ends the line as well, so that nobody
+    /// has to wait for a speaker who never pauses. The older the line, the smaller the dip may be.
+    pub dip_ms: u32,
+    /// Longest line. Without any dip, it is cut at its quietest recent moment.
     pub max_ms: u32,
     /// Speech shorter than this is treated as noise.
     pub min_speech_ms: u32,
@@ -30,6 +33,7 @@ impl SegmenterConfig {
             pause_ms: 450,
             short_pause_ms: 190,
             long_ms: 4_500,
+            dip_ms: 3_500,
             max_ms: 7_000,
             min_speech_ms: 160,
             pre_roll_ms: 260,
@@ -37,14 +41,21 @@ impl SegmenterConfig {
             settle_ms: 96,
         };
         match mode {
-            LatencyMode::LowLatency => {
-                Self { pause_ms: 280, short_pause_ms: 130, long_ms: 3_000, max_ms: 5_000, preview_ms: 600, ..common }
-            }
+            LatencyMode::LowLatency => Self {
+                pause_ms: 280,
+                short_pause_ms: 130,
+                long_ms: 3_000,
+                dip_ms: 2_000,
+                max_ms: 5_000,
+                preview_ms: 600,
+                ..common
+            },
             LatencyMode::Balanced => common,
             LatencyMode::Accuracy => Self {
                 pause_ms: 700,
                 short_pause_ms: 320,
                 long_ms: 11_000,
+                dip_ms: 9_000,
                 max_ms: 18_000,
                 preview_ms: 1_400,
                 settle_ms: 192,
@@ -57,17 +68,34 @@ impl SegmenterConfig {
     /// only has to tell when somebody stops to speak.
     pub fn for_live(mode: LatencyMode) -> Self {
         let config = Self::for_mode(mode);
-        Self { short_pause_ms: config.pause_ms, max_ms: 60_000, preview_ms: 120_000, settle_ms: 120_000, ..config }
+        let never = 120_000;
+        Self {
+            short_pause_ms: config.pause_ms,
+            dip_ms: never,
+            max_ms: 60_000,
+            preview_ms: never,
+            settle_ms: never,
+            ..config
+        }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SegmentEnd {
     Pause,
-    /// Cut inside nonstop speech. The next segment continues the sentence.
+    /// The voice dipped between two words. The next line follows without a break.
+    Dip,
+    /// Cut inside nonstop speech, perhaps in the middle of a word. The next line continues the sentence.
     MaxLength,
     /// The session was stopped.
     Flush,
+}
+
+impl SegmentEnd {
+    /// The speaker went on, so the next line has already begun.
+    pub fn goes_on(self) -> bool {
+        matches!(self, Self::Dip | Self::MaxLength)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -105,6 +133,9 @@ pub struct Fresh<'a> {
     pub speech_end_ms: i64,
     pub samples: &'a [f32],
 }
+
+/// Length of a dip that may end a line, 160 ms. The silence before a "t" or a "k" inside a word is shorter.
+const DIP_FRAMES: usize = 5;
 
 struct Open {
     index: u64,
@@ -147,6 +178,26 @@ impl Open {
     /// Number of the frame after the last word in the first `count` frames.
     fn speech_end(&self, count: usize) -> u64 {
         self.first_frame + self.speech[..count].iter().rposition(|speech| *speech).map_or(0, |last| last as u64 + 1)
+    }
+
+    /// Whether the voice has just dipped far enough to end a line of this age. How far that is depends on
+    /// the line itself: when music plays, no moment is silent.
+    fn dips(&self, config: &SegmenterConfig) -> bool {
+        let age = self.loudness.len();
+        let (from, to) = (frames(config.dip_ms) as usize, frames(config.max_ms) as usize);
+        if age < from {
+            return false;
+        }
+        // Without the silence before the first word.
+        let begin = self.speech.iter().position(|speech| *speech).unwrap_or(0);
+        let mut heard = self.loudness[begin..].to_vec();
+        heard.sort_unstable_by(f32::total_cmp);
+        let (quiet, loud) = (heard[heard.len() / 20], heard[heard.len() * 3 / 4]);
+        let progress = (age - from) as f32 / (to - from) as f32;
+        let limit = quiet + (loud - quiet) * (0.02 + 0.48 * progress.powf(1.5));
+        let last = self.loudness[age - DIP_FRAMES..].iter().sum::<f32>() / DIP_FRAMES as f32;
+        // Sound that is always as loud as now has no dips.
+        last <= limit && last < loud * 0.7
     }
 }
 
@@ -219,6 +270,9 @@ impl Segmenter {
         let due = open.silent_frames == 0 && open.frames_since_preview >= frames(self.config.preview_ms);
         if open.silent_frames >= needed_pause(&self.config, age - open.silent_frames) {
             self.finish(SegmentEnd::Pause, events);
+        } else if open.dips(&self.config) {
+            let middle = open.loudness.len() - DIP_FRAMES / 2;
+            self.split(middle, SegmentEnd::Dip, events);
         } else if age >= frames(self.config.max_ms) {
             self.cut(events);
         } else if (settled || due) && open.speech_frames >= frames(self.config.min_speech_ms) {
@@ -307,10 +361,9 @@ impl Segmenter {
         });
     }
 
-    /// Splits nonstop speech at the quietest moment of its last third. At least
-    /// one frame stays behind and opens the next line.
+    /// Splits nonstop speech at the quietest moment of its last third.
     fn cut(&mut self, events: &mut Vec<SegmentEvent>) {
-        let Some(mut open) = self.open.take() else { return };
+        let Some(open) = &self.open else { return };
         let n = open.loudness.len();
         let from = n * 2 / 3;
         let smooth = |i: usize| {
@@ -318,7 +371,12 @@ impl Segmenter {
             window.iter().sum::<f32>() / window.len() as f32
         };
         let at = (from..n - 1).min_by(|a, b| smooth(*a).total_cmp(&smooth(*b))).unwrap_or(from) + 1;
+        self.split(at, SegmentEnd::MaxLength, events);
+    }
 
+    /// Finishes the open line after `at` frames. The others, at least one, open the next line.
+    fn split(&mut self, at: usize, end: SegmentEnd, events: &mut Vec<SegmentEvent>) {
+        let Some(mut open) = self.open.take() else { return };
         let speech_end_ms = self.offset_ms + frame_ms(open.speech_end(at));
         let rest_samples = open.samples.split_off(at * FRAME_LEN);
         let rest_loudness = open.loudness.split_off(at);
@@ -330,7 +388,7 @@ impl Segmenter {
             speech_end_ms,
             end_ms: start_ms + (open.samples.len() * 1000 / SPEECH_RATE as usize) as i64,
             samples: open.samples,
-            end: SegmentEnd::MaxLength,
+            end,
         });
         let count = rest_loudness.len() as u32;
         self.open = Some(Open {
@@ -371,6 +429,11 @@ mod tests {
         }
         s.flush(&mut events);
         events
+    }
+
+    /// A voice goes up and down all the time. A quiet moment of 32 ms ends each 256 ms.
+    fn voice(ms: u32) -> impl Iterator<Item = (bool, u32, f32)> {
+        (0..ms / 256).flat_map(|_| [(true, 224, 0.2), (true, 32, 0.05)])
     }
 
     fn finished(events: &[SegmentEvent]) -> Vec<(i64, i64, SegmentEnd)> {
@@ -421,7 +484,7 @@ mod tests {
 
     #[test]
     fn nonstop_speech_is_cut_at_its_quietest_moment_without_losing_audio() {
-        let events = run(LatencyMode::Balanced, &[(true, 6000, 0.2), (true, 64, 0.01), (true, 12_000, 0.2)]);
+        let events = run(LatencyMode::Balanced, &[(true, 6000, 0.2), (true, 64, 0.15), (true, 12_000, 0.2)]);
         let lines = finished(&events);
         assert!(lines.len() >= 2);
         assert_eq!(lines[0].2, SegmentEnd::MaxLength);
@@ -430,6 +493,37 @@ mod tests {
             assert_eq!(pair[0].1, pair[1].0, "gap or overlap between cuts");
         }
         assert!(lines.iter().all(|l| l.1 - l.0 <= 7_100));
+    }
+
+    #[test]
+    fn a_dip_between_two_words_ends_a_line_of_some_age() {
+        let dip = (true, 160, 0.01);
+        let words = |ms| (true, ms, 0.2);
+        let events =
+            run(LatencyMode::Balanced, &[words(1_760), dip, words(1_760), dip, words(2_016), (false, 1_000, 0.0)]);
+        let lines = finished(&events);
+        // The line is too young for the first dip. The cut lies in the middle of the second one.
+        assert_eq!(lines[0], (0, 3_776, SegmentEnd::Dip));
+        assert_eq!((lines[1].0, lines[1].2), (3_776, SegmentEnd::Pause), "nothing is lost, and the speaker pauses");
+        assert_eq!(lines.len(), 2);
+    }
+
+    #[test]
+    fn a_line_waits_less_for_a_deep_dip_the_older_it_is() {
+        let end_of_line = |ms| {
+            // Quieter than the voice, but not silent.
+            let script: Vec<_> = voice(ms).chain([(true, 160, 0.08)]).chain(voice(12_032)).collect();
+            finished(&run(LatencyMode::Balanced, &script))[0]
+        };
+        assert_eq!(end_of_line(6_144), (0, 6_176, SegmentEnd::Dip));
+        assert_eq!(end_of_line(3_584).2, SegmentEnd::MaxLength);
+    }
+
+    #[test]
+    fn a_short_gap_inside_a_word_is_no_dip() {
+        let word = [(true, 128, 0.2), (true, 96, 0.0), (true, 128, 0.2)];
+        let events = run(LatencyMode::Balanced, &voice(4_096).chain(word).collect::<Vec<_>>());
+        assert_eq!(finished(&events), [(0, 4_448, SegmentEnd::Flush)]);
     }
 
     #[test]
@@ -442,7 +536,7 @@ mod tests {
 
     #[test]
     fn previews_grow_and_share_the_index_of_the_final_line() {
-        let events = run(LatencyMode::LowLatency, &[(true, 3000, 0.1), (false, 600, 0.0)]);
+        let events = run(LatencyMode::LowLatency, &[(true, 1700, 0.1), (false, 600, 0.0)]);
         let mut last = 0;
         let mut previews = 0;
         for e in &events {
@@ -484,14 +578,13 @@ mod tests {
     }
 
     #[test]
-    fn a_line_that_is_cut_in_a_pause_ends_with_the_same_word() {
-        let config = SegmenterConfig::for_mode(LatencyMode::Balanced);
-        // The longest line is reached in the short pause, before that pause ends the line.
-        let speech = (frames(config.max_ms) - frames(config.settle_ms) - 1) * 32;
-        let events = run(LatencyMode::Balanced, &[(true, speech, 0.1), (false, 128, 0.0), (true, 1000, 0.1)]);
+    fn a_line_that_ends_at_a_dip_ends_with_the_same_word_as_its_last_preview() {
+        let words: Vec<_> = voice(3_840).chain([(true, 224, 0.2), (false, 160, 0.0)]).chain(voice(1_024)).collect();
+        let events = run(LatencyMode::Balanced, &words);
+        assert_eq!(finished(&events)[0].2, SegmentEnd::Dip);
         let ends = ends_of_speech(&events);
-        let cut = ends.iter().rposition(|e| e.0 == 0).unwrap();
-        assert_eq!(ends[cut - 1..=cut], [(0, speech as i64, true), (0, speech as i64, true)], "{ends:?}");
+        let last = ends.iter().rposition(|end| end.0 == 0).unwrap();
+        assert_eq!(ends[last - 1..=last], [(0, 4_064, true), (0, 4_064, true)], "{ends:?}");
     }
 
     #[test]

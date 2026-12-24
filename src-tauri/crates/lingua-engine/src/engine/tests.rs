@@ -415,7 +415,7 @@ async fn new_words_go_on_after_the_careful_text() {
 #[tokio::test(flavor = "multi_thread")]
 async fn visible_words_get_the_beginning_of_their_sentence() {
     // Nonstop speech is cut at its quietest moment.
-    let takes = [Speech(6_000), Silence(64), Speech(2_000), Gate, Silence(800)];
+    let takes = [Speech(6_000), Murmur(64), Speech(2_000), Gate, Silence(800)];
     let first = [(200, " eye told you not to come hear again."), (5_500, " but you")];
     let dialogue = vec![first.into_iter().chain([(6_600, " never listen to me")]).collect()];
     let careful = ["I told you not to come here again. But you", "never listen to me."];
@@ -484,13 +484,23 @@ async fn cloud_recognition_is_never_asked_for_previews() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_sentence_that_was_cut_is_completed_by_the_next_line() {
-    // Nonstop speech is cut after ten seconds.
-    let (engine, fakes) = engine(&[Speech(6_000), Silence(64), Speech(6_000), Silence(900)], settings(false));
+    let (engine, fakes) = engine(&[Speech(6_000), Murmur(64), Speech(3_000), Silence(900)], settings(false));
     fakes.say(&["I told you not to come here again. But you", "never listen to me."]);
     engine.start().await.unwrap();
     eventually("two translated lines", || done(&engine, 2)).await;
-    let texts: Vec<_> = engine.segments().into_iter().map(|l| l.original_text).collect();
-    assert_eq!(texts, ["I told you not to come here again.", "But you never listen to me."]);
+    assert_eq!(texts(&engine), ["I told you not to come here again.", "But you never listen to me."]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_that_ends_between_two_words_does_not_wait_for_the_next_one() {
+    let (engine, fakes) = engine(&[Speech(4_000), Silence(96), Speech(1_600), Gate, Silence(900)], settings(false));
+    fakes.say(&["I told you not to come here again. But you", "never listen to me."]);
+    engine.start().await.unwrap();
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert_eq!(engine.segments()[0].original_text, "I told you not to come here again. But you");
+    fakes.sound.go_on();
+    eventually("the next line", || done(&engine, 2)).await;
+    assert_eq!(engine.segments()[1].original_text, "never listen to me.");
 }
 
 #[tokio::test(flavor = "multi_thread")]
