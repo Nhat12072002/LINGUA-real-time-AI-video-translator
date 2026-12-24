@@ -221,12 +221,20 @@ impl App {
             return Ok(speaker);
         }
         self.0.journal.flush().await;
-        self.with_store(move |store| {
-            let mut speaker = store.speaker(&id)?;
-            patch.apply(&mut speaker);
-            store.save_speaker(&speaker).map(|()| speaker)
-        })
-        .await
+        let (speaker, outdated) = self
+            .with_store(move |store| {
+                let mut speaker = store.speaker(&id)?;
+                let voice = speaker.voice.clone();
+                patch.apply(&mut speaker);
+                store.save_speaker(&speaker)?;
+                let lines = if speaker.voice == voice { vec![] } else { store.session(&speaker.session_id)?.segments };
+                Ok((speaker, lines))
+            })
+            .await?;
+        for line in outdated.iter().filter(|l| l.speaker_id.as_ref() == Some(&speaker.id)) {
+            self.0.engine.recordings().forget(&line.id);
+        }
+        Ok(speaker)
     }
 
     /// Adds a speaker that LINGUA has not noticed.

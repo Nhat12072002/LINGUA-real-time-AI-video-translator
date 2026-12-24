@@ -46,8 +46,8 @@ export interface VoiceListProps {
   value: VoiceRef | null;
   /** `null` is the choice "Automatic". */
   onChoose: (voice: VoiceRef | null) => void;
-  /** Adds "Automatic" as the first choice. */
-  automatic?: boolean;
+  /** Adds "Automatic" as the first choice. A text says what it means, when that is not the usual voice of the language. */
+  automatic?: boolean | string;
   /** Only voices of this connection. */
   connectionId?: string;
   /** Voices that make no sense here, for example because they are chosen already. */
@@ -256,7 +256,7 @@ export function VoiceList({ language, value, onChoose, automatic, connectionId, 
                 style={place}
               >
                 {item.type === "automatic" ? (
-                  <AutomaticRow language={language} selected={selected} />
+                  <AutomaticRow language={language} selected={selected} meaning={typeof automatic === "string" ? automatic : undefined} />
                 ) : (
                   <VoiceRow
                     voice={item.voice}
@@ -298,7 +298,7 @@ const SelectedMark = ({ visible }: { visible: boolean }) => (
   <Check className={cn("size-4 shrink-0 text-accent", !visible && "invisible")} aria-hidden />
 );
 
-function AutomaticRow({ language, selected }: { language: string; selected: boolean }) {
+function AutomaticRow({ language, selected, meaning }: { language: string; selected: boolean; meaning?: string }) {
   const { voices } = useVoices();
   const service = useSettings((settings) => settings.dubbing.service.connectionId);
   const provider = useProviderName(service);
@@ -311,7 +311,7 @@ function AutomaticRow({ language, selected }: { language: string; selected: bool
       <div className="min-w-0 flex-1">
         <p className="text-sm">Automatic</p>
         <p className="truncate text-2xs text-ink-3">
-          {voice ? `LINGUA chooses, now ${voice.name}` : `LINGUA chooses a voice of ${provider}`}
+          {meaning ?? (voice ? `LINGUA chooses, now ${voice.name}` : `LINGUA chooses a voice of ${provider}`)}
         </p>
       </div>
       <SelectedMark visible={selected} />

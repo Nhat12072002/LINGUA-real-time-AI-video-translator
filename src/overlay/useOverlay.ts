@@ -11,6 +11,8 @@ import { initialState, reduce } from "./state";
  * takes the place of the last line. This is a little longer, so that nothing changes before the window is gone.
  */
 export const ENDING_MS = 4000;
+/** After a failure the window stays for 7 seconds, because it says what has happened. */
+export const FAILURE_MS = 8500;
 
 /** Connects the overlay with the backend. Returns `null` as long as there is nothing to draw. */
 export function useOverlay() {
@@ -28,7 +30,8 @@ export function useOverlay() {
 
   const { settings, running, ended, speakers, schedule, now } = state;
   const moment = settings && linesAt(schedule, settings.features, settings.subtitles, speakers, now);
-  const endingUntil = ended && now < ended.at + ENDING_MS ? ended.at + ENDING_MS : null;
+  const end = ended ? ended.at + (ended.error ? FAILURE_MS : ENDING_MS) : 0;
+  const endingUntil = now < end ? end : null;
   const next = Math.min(moment?.next ?? Infinity, endingUntil ?? Infinity);
 
   useEffect(() => {

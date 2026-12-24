@@ -20,6 +20,8 @@ pub const LABEL: &str = "overlay";
 const TICK: Duration = Duration::from_millis(60);
 /// The last line stays for a moment after the session.
 const LINGER: Duration = Duration::from_millis(2_500);
+/// After a failure the window says why LINGUA has stopped, and that takes longer to read.
+const EXPLAIN: Duration = Duration::from_secs(7);
 /// Without a session, the window stays this long after the user has turned to something else.
 const ARRANGE: Duration = Duration::from_secs(8);
 /// A window that is being moved is stored once, when it has come to rest.
@@ -44,7 +46,7 @@ pub struct MouseArea {
 
 enum Message {
     Settings(Wanted),
-    Running(bool),
+    Status(EngineState),
     MouseArea(Option<MouseArea>),
     /// The user has moved or resized the window, or Windows has.
     Moved,
@@ -102,7 +104,7 @@ impl Overlay {
         match event {
             AppEvent::Settings { settings } => self.send(Message::Settings(settings.into())),
             AppEvent::Status { status } => {
-                self.send(Message::Running(!matches!(status.state, EngineState::Idle | EngineState::Failed)));
+                self.send(Message::Status(status.state));
             }
             _ => {}
         }
@@ -189,9 +191,11 @@ impl Keeper {
                     self.on_main_thread(move || window.allow_resizing(resizable));
                 }
             }
-            Message::Running(running) => {
+            Message::Status(state) => {
+                let running = !matches!(state, EngineState::Idle | EngineState::Failed);
                 if self.running && !running {
-                    self.until = Some(Instant::now() + LINGER);
+                    let stays = if state == EngineState::Failed { EXPLAIN } else { LINGER };
+                    self.until = Some(Instant::now() + stays);
                 }
                 self.running = running;
             }

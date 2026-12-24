@@ -93,11 +93,11 @@ function Speaker({ speaker, lines, language, onSave }: SpeakerProps) {
         <div className="flex min-w-0 items-center gap-1.5">
           <VoicePicker
             label={`Voice of ${speakerName(speaker)}`}
-            placeholder="No voice of its own"
+            automatic="The voice of the language, not one of its own"
             language={language}
             connectionId={connectionId}
             value={speaker.voice}
-            onChange={(next) => next && void onSave(speaker.id, { voice: refOf(next) })}
+            onChange={(next) => void onSave(speaker.id, next ? { voice: refOf(next) } : { automaticVoice: true })}
           />
           {voice && <VoicePreviewButton voice={voice} language={language} size="md" />}
         </div>

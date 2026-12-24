@@ -6,6 +6,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ipc, toAppError } from "@/lib/ipc";
 import { showSuccess } from "@/lib/notify";
+import { forgetSession } from "@/stores/backend";
 import type { AppError, Session } from "@/types";
 import { lineCount, sessionCount } from "./describe";
 
@@ -119,6 +120,7 @@ export function DeleteDialog({ session, open, onOpenChange, onDeleted }: DeleteD
       danger
       onConfirm={async () => {
         await ipc.deleteSession(session.id);
+        forgetSession(session.id);
         onDeleted();
       }}
     />
@@ -141,6 +143,7 @@ export function DeleteAllDialog({ total, open, onOpenChange, onDeleted }: Delete
       danger
       onConfirm={async () => {
         await ipc.deleteAllSessions();
+        forgetSession(null);
         onDeleted();
         showSuccess("The history is empty");
       }}

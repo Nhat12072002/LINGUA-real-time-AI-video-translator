@@ -12,6 +12,7 @@ import { formatNumber } from "@/lib/format";
 import { ipc } from "@/lib/ipc";
 import { showSuccess } from "@/lib/notify";
 import { useAsync } from "@/lib/useAsync";
+import { forgetSession } from "@/stores/backend";
 import { useSession } from "@/stores/session";
 import { updateSettings, useSection } from "@/stores/settings";
 import type { ServiceKind } from "@/types";
@@ -175,6 +176,7 @@ function HistoryPanel() {
 
   const deleteAll = async () => {
     await ipc.deleteAllSessions();
+    forgetSession(null);
     reload();
     showSuccess("The history is empty");
   };

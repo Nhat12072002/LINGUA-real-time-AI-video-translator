@@ -29,6 +29,8 @@ pub struct SpeakerProfile {
 pub struct SpeakerPatch {
     pub name: Option<String>,
     pub voice: Option<VoiceRef>,
+    /// Takes a chosen voice away again, so that LINGUA chooses.
+    pub automatic_voice: Option<bool>,
 }
 
 impl SpeakerPatch {
@@ -39,6 +41,8 @@ impl SpeakerPatch {
         }
         if let Some(voice) = &self.voice {
             (speaker.voice, speaker.voice_locked) = (Some(voice.clone()), true);
+        } else if self.automatic_voice == Some(true) {
+            (speaker.voice, speaker.voice_locked) = (None, false);
         }
     }
 }

@@ -4,4 +4,8 @@ import type { VoiceRef } from "./VoiceRef";
 /**
  * `None` leaves a field alone.
  */
-export type SpeakerPatch = { name?: string, voice?: VoiceRef, };
+export type SpeakerPatch = { name?: string, voice?: VoiceRef, 
+/**
+ * Takes a chosen voice away again, so that LINGUA chooses.
+ */
+automaticVoice?: boolean, };
