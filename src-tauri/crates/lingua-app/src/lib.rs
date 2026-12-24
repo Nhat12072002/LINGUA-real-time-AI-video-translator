@@ -258,7 +258,8 @@ impl App {
     /// Only pages that LINGUA itself links to may be opened, whatever a window asks for.
     pub fn is_known_page(&self, url: &str) -> bool {
         let providers = desk::descriptors();
-        providers.iter().any(|p| p.key_url.as_deref() == Some(url))
+        url == WINDOWS_SPEECH_SETTINGS
+            || providers.iter().any(|p| p.key_url.as_deref() == Some(url))
             || CATALOG.iter().any(|m| m.license_url == url || m.source_url == url)
     }
 
@@ -271,6 +272,8 @@ impl App {
     }
 }
 
+/// Here the user adds more voices to Windows.
+const WINDOWS_SPEECH_SETTINGS: &str = "ms-settings:speech";
 /// The models take up to 4.5 GB, and the video needs room as well.
 const ENOUGH_MEMORY: u64 = 12_000_000_000;
 /// Computers with 16 GB. They report a little less, because some of it belongs to the devices.

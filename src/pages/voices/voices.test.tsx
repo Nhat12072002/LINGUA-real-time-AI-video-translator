@@ -130,3 +130,12 @@ it("leaves the page to the library when there is no voice at all", async () => {
   expect(await screen.findByText("No voices yet")).toBeInTheDocument();
   expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
 });
+
+it("leads to the voices of Windows and shows the new ones afterwards", async () => {
+  const backend = await open();
+  await userEvent.click(await sidebar().findByRole("button", { name: "Open Windows settings" }));
+  expect(backend.argsOf("open_url")).toEqual([{ url: "ms-settings:speech" }]);
+  const before = backend.argsOf("list_voices").length;
+  act(() => void window.dispatchEvent(new Event("focus")));
+  await waitFor(() => expect(backend.argsOf("list_voices")).toHaveLength(before + 1));
+});
