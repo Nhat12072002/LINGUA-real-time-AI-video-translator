@@ -62,6 +62,17 @@ export function patchBackend(change: Partial<Backend>) {
   appStore.setState((state) => (state.phase === "ready" ? { backend: { ...state.backend, ...change } } : state));
 }
 
+/** The user has deleted a session, or all of them with `null`. A running one cannot be deleted. */
+export function forgetSession(id: string | null) {
+  const { state } = appStore.getState().backend?.status ?? {};
+  if (state !== "idle" && state !== "failed") return;
+  appStore.setState((current) =>
+    current.phase === "ready" && (id === null || current.backend.lineSession === id)
+      ? { backend: { ...current.backend, lines: {}, lineIds: [], speakers: [] } }
+      : current,
+  );
+}
+
 /** Reads the mirror of the backend. Works everywhere inside the shell and the pages. */
 export const useBackend = <T>(selector: (backend: Backend) => T): T =>
   appStore((state) => selector(getBackend(state)));
