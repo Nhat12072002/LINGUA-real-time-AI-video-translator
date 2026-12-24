@@ -138,35 +138,42 @@ export function useDetectionWarning(): string | null {
   return `${who} cannot tell which language is spoken. Choose the spoken language yourself${orElse}.`;
 }
 
-/** One sentence for every language that the provider does not know. */
-export function useLanguageWarnings(
+/** A chosen language that a provider does not know. */
+export interface LanguageProblem {
+  /** "DeepL does not support Thai." */
+  reason: string;
+  /** Which models and providers do. Empty when there are none. */
+  help: string;
+}
+
+/** Compares what a provider knows with the languages that the user has chosen. */
+export function useLanguageProblems(
   provider: ProviderDescriptor | undefined,
   service: ServiceKind,
   model: string | null,
-): string[] {
+): LanguageProblem[] {
   const providers = useBackend((backend) => backend.providers);
   const languages = useBackend((backend) => backend.languages);
   const source = useBackend((backend) => backend.settings.recognition.sourceLanguage);
   const target = useBackend((backend) => backend.settings.translation.targetLanguage);
   const { models } = useLocalModels();
-  const detection = useDetectionWarning();
   if (!provider) return [];
-  const warnings = findUnsupported(provider, service, { source, target }, { providers, models: models ?? [], model }).map(
+  return findUnsupported(provider, service, { source, target }, { providers, models: models ?? [], model }).map(
     ({ code, others, downloads }) => {
       const language = formatLanguage(code, languages);
-      const local = provider.kind === "local";
-      return [
-        !local
-          ? `${provider.name} does not support ${language}.`
-          : model === null
-            ? `Your models on this computer do not know ${language}.`
-            : `The chosen model does not know ${language}.`,
-        downloads.length > 0 && `You can download one that does: ${joinWords(downloads, "or")}.`,
-        others.length > 0 && `${local ? "Providers that support it" : "Supported by"}: ${joinWords(others)}.`,
-      ]
-        .filter(Boolean)
-        .join(" ");
+      const help = [
+        downloads.length > 0 && `You can download a model for ${language}: ${joinWords(downloads, "or")}.`,
+        others.length > 0 && `Providers that support ${language}: ${joinWords(others)}.`,
+      ];
+      return {
+        reason:
+          provider.kind !== "local"
+            ? `${provider.name} does not support ${language}.`
+            : model === null
+              ? `Your models on this computer do not know ${language}.`
+              : `The chosen model does not know ${language}.`,
+        help: help.filter(Boolean).join(" "),
+      };
     },
   );
-  return service === "recognition" && detection ? [...warnings, detection] : warnings;
 }

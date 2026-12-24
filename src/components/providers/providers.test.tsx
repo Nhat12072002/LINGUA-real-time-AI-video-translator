@@ -81,7 +81,12 @@ const OPENAI = provider({
   services: [job("recognition", "gpt-transcribe"), job("translation", "gpt-luna"), job("speech", "gpt-audio")],
 });
 const DEEPL = provider({ kind: "deep_l", name: "DeepL", services: [job("translation", "automatic", ["en", "vi"])] });
-const AZURE = provider({ kind: "azure_speech", name: "Azure Speech", services: [job("speech")], needsRegion: true });
+const AZURE = provider({
+  kind: "azure_speech",
+  name: "Azure Speech",
+  services: [job("speech", null, ["en", "th", "vi"])],
+  needsRegion: true,
+});
 const SERVER = provider({
   kind: "open_ai_compatible",
   name: "OpenAI-compatible server",
@@ -511,6 +516,25 @@ it("downloads the missing models of a job with one click", async () => {
   const backend = await open(<SetupNeed state={state} />, { commands: { download_models: () => null } });
   await userEvent.click(await screen.findByRole("button", { name: "Download 500 MB" }));
   expect(backend.argsOf("download_models")).toEqual([{ ids: ["wide"] }]);
+});
+
+it("names who speaks a language that the voices of this computer lack", async () => {
+  const setup = readySetup();
+  const problem = appError("unsupported_language", "No voice on this computer speaks Thai.", "Choose a cloud service.");
+  setup.speech = notReady("speech", problem);
+  await open(<ServiceChoice service="speech" />, {
+    settings: (settings) => {
+      settings.translation.targetLanguage = "th";
+    },
+    commands: {
+      list_local_models: () => [localModel("voices", "voice", ["en", "vi"], true)],
+      setup_status: () => setup,
+    },
+  });
+  const need = screen.getByRole("region", { name: "Voice is not ready." });
+  expect(await within(need).findByText(/Providers that support Thai: Azure Speech\.$/)).toBeInTheDocument();
+  // The reason is said once, by the backend.
+  expect(screen.queryByText(/do not know Thai/)).not.toBeInTheDocument();
 });
 
 it("offers the automatic model when the chosen one does not know the language", async () => {

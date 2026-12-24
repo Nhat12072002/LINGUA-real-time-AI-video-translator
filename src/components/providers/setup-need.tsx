@@ -12,6 +12,7 @@ import { useSettings } from "@/stores/settings";
 import { useSetup } from "@/stores/setup";
 import type { Connection, ProviderDescriptor, ServiceState } from "@/types";
 import { ConnectionDialog } from "./connection-dialog";
+import { useLanguageProblems } from "./language-support";
 import {
   chooseService,
   chosenService,
@@ -153,8 +154,12 @@ function Fix({ state, connection, provider }: { state: ServiceState; connection:
 
 function MissingSetup({ state, offerChoice, className }: SetupNeedProps) {
   const { service, problem } = state;
-  const connection = useConnection(useSettings((settings) => chosenService(settings, service).connectionId));
+  const { connectionId, model } = useSettings((settings) => chosenService(settings, service));
+  const connection = useConnection(connectionId);
   const provider = useProvider(connection?.kind);
+  const whoKnows = useLanguageProblems(provider, service, model).map(({ help }) => help);
+  const hint =
+    problem?.code === "unsupported_language" ? [problem.hint, ...whoKnows].filter(Boolean).join(" ") : problem?.hint;
   const localOnly = useSettings((settings) => settings.privacy.localOnly);
   const localProvider = useProvider("local");
   const blocked = localOnly && connection !== undefined && !isLocal(connection, provider);
@@ -164,7 +169,7 @@ function MissingSetup({ state, offerChoice, className }: SetupNeedProps) {
       <Reason
         title={problem?.message ?? fallbackTitle(state)}
         // The button next to it says the same.
-        hint={problem?.code === "missing_api_key" ? null : problem?.hint}
+        hint={problem?.code === "missing_api_key" ? null : hint}
       />
       <div className="mt-3 flex flex-wrap items-center gap-2 pl-6.5 empty:hidden">
         {blocked ? (

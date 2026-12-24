@@ -23,7 +23,7 @@ in the preview.
 | `isLocal(connection, provider)` | True when nothing leaves this computer, also for a server on `localhost` |
 | `canDo(connection, provider, service)` | True when the connection can do a job right away. A server can do only the jobs for which the user has chosen a model |
 
-`useLanguageWarnings(provider, service, model)` (`language-support`) says which of the chosen languages a provider does not know.
+`useLanguageProblems(provider, service, model)` (`language-support`) says which of the chosen languages a provider does not know, and who does.
 `useDetectedLanguages()` (`language-support`) has the languages that the chosen recognition tells apart by itself.
 `useChosenCapabilities(service)` (`chosen-capabilities`) says what the chosen provider can do right now.
 `useServiceModels(kind, service, connection)` (`use-service-models`) asks the account for its models.

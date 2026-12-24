@@ -19,7 +19,7 @@ import { useChosenCapabilities } from "./chosen-capabilities";
 import { ConnectionDialog } from "./connection-dialog";
 import { describeState } from "./connection-state";
 import { DetectedLanguages } from "./detected-languages";
-import { modelsFor, useDetectedLanguages, useLanguageWarnings } from "./language-support";
+import { modelsFor, useDetectedLanguages, useDetectionWarning, useLanguageProblems } from "./language-support";
 import { ModelInput } from "./model-field";
 import { PlaceBadge, PrivacyNote, ProviderMark } from "./provider-mark";
 import { canDo, chooseService, chosenService, describeService, hasModels, isLocal, SERVICE_WORDS } from "./services";
@@ -142,9 +142,13 @@ function Details(props: PartProps) {
   const answer = status?.[service];
   // The last answer can be about the provider that was selected before.
   const state = answer && (!answer.provider || answer.provider.connectionId === connection.id) ? answer : null;
-  const languageWarnings = useLanguageWarnings(provider, service, model);
-  // The reason of the backend says the same.
-  const warnings = state?.problem?.code === "unsupported_language" ? [] : languageWarnings;
+  const problems = useLanguageProblems(provider, service, model);
+  const detection = useDetectionWarning();
+  const warnings = [
+    // `SetupNeed` says the same, with the reason of the backend.
+    ...(state?.problem?.code === "unsupported_language" ? [] : problems.map(({ reason, help }) => `${reason} ${help}`)),
+    ...(service === "recognition" && detection ? [detection] : []),
+  ];
   return (
     <div className="flex flex-col gap-3.5 pb-4">
       {error && <ErrorNotice compact error={error} onRetry={() => void refresh()} />}
