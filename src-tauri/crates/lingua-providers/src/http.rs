@@ -7,6 +7,7 @@ use reqwest::{Method, RequestBuilder, Response, StatusCode};
 use serde_json::Value;
 use std::error::Error as _;
 use std::time::Duration;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 /// Longest wait before a retry. Live subtitles are worthless after that.
@@ -54,7 +55,7 @@ impl Http {
     /// Sends a request and returns the successful response.
     ///
     /// `build` is called again for every attempt, because a multipart body can be
-    /// sent only once. The timeout covers the time until the response starts.
+    /// sent only once. The timeout covers all attempts until the response starts.
     /// Use [`Http::json`] or [`Http::next_chunk`] to read the body with a limit.
     pub async fn send(
         &self,
@@ -63,16 +64,17 @@ impl Http {
         cancel: &CancellationToken,
         build: impl Fn(RequestBuilder) -> RequestBuilder,
     ) -> AppResult<Response> {
+        let deadline = Instant::now() + self.timeout;
         let mut attempt = 0;
         loop {
             let request = build(self.client.request(method.clone(), url));
             let result = tokio::select! {
                 biased;
                 _ = cancel.cancelled() => return Err(AppError::cancelled()),
-                r = tokio::time::timeout(self.timeout, request.send()) => r,
+                r = tokio::time::timeout_at(deadline, request.send()) => r,
             };
             let (error, wait) = match result {
-                Err(_) => (self.timeout_error(), None),
+                Err(_) => return Err(self.timeout_error()),
                 Ok(Err(e)) => (self.transport_error(&e), None),
                 Ok(Ok(response)) if response.status().is_success() => return Ok(response),
                 Ok(Ok(response)) => {
@@ -84,7 +86,7 @@ impl Http {
             // engine watches the connection itself.
             let give_up = !error.retryable || error.code == ErrorCode::Offline || attempt >= self.max_retries;
             let wait = wait.unwrap_or_else(|| Duration::from_millis(250 << attempt.min(5)));
-            if give_up || wait > MAX_RETRY_WAIT {
+            if give_up || wait > MAX_RETRY_WAIT || Instant::now() + wait >= deadline {
                 return Err(error);
             }
             attempt += 1;
@@ -398,6 +400,24 @@ mod tests {
         let error = http.send(Method::GET, &url, &CancellationToken::new(), |r| r).await.unwrap_err();
         assert_eq!(error.code, ErrorCode::Offline, "{error:?}");
         assert!(started.elapsed() < Duration::from_millis(800), "the engine repeats it, not this module");
+    }
+
+    #[tokio::test]
+    async fn all_attempts_together_take_no_longer_than_the_chosen_time() {
+        let get = async |answer: ResponseTemplate| {
+            let server = MockServer::start().await;
+            Mock::given(method("GET")).respond_with(answer).mount(&server).await;
+            let http = Http { timeout: Duration::from_millis(600), ..http(5) };
+            let started = std::time::Instant::now();
+            let error = get(&http, &server, &CancellationToken::new()).await.unwrap_err();
+            assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+            (error.code, server.received_requests().await.unwrap().len())
+        };
+        let slow = ResponseTemplate::new(200).set_delay(Duration::from_secs(5));
+        let (slow, failing) = tokio::join!(get(slow), get(ResponseTemplate::new(503)));
+        assert_eq!(slow, (ErrorCode::Timeout, 1));
+        // The second pause would end too late, so the problem is reported at once.
+        assert_eq!(failing, (ErrorCode::ProviderFailed, 2));
     }
 
     #[test]
