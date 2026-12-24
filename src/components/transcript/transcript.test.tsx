@@ -200,6 +200,11 @@ it("plays the voice of a line, stops it and creates it again", async () => {
   expect(backend.argsOf("speak_segment")[1]).toEqual({ id: "a", regenerate: true });
 });
 
+it("claims no reason for a voice that was skipped, because there are several", async () => {
+  await openStored([translated({ voiceStatus: "skipped" })]);
+  expect(within(row()).getByTitle("This line was not spoken, or not to its end")).toHaveTextContent("Voice skipped");
+});
+
 it("goes on playing after a double click and while the space bar is held down", async () => {
   const voice = { connectionId: "local", voiceId: "v" };
   const { user, backend } = await openStored([translated()], {
