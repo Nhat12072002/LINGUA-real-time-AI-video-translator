@@ -15,6 +15,9 @@ use tokio_util::sync::CancellationToken;
 const MAX_RETRY_WAIT: Duration = Duration::from_secs(4);
 /// Error texts are cut to this length before they reach the user.
 const MAX_DETAIL: usize = 240;
+/// Shown instead of an error page, which is made for a browser.
+const WEB_PAGE: &str =
+    "A web page came back instead of an answer, for example from a firewall, a proxy or a wrong address.";
 
 /// HTTP access for one connection. Cloning shares the connection pool.
 #[derive(Clone)]
@@ -23,6 +26,8 @@ pub struct Http {
     provider: String,
     timeout: Duration,
     max_retries: u8,
+    /// What the user can do when the key is refused.
+    key_advice: String,
 }
 
 /// Creates the client that all connections share.
@@ -46,7 +51,13 @@ impl Http {
             provider: provider.into(),
             timeout: Duration::from_millis(timeout_ms.clamp(1_000, 120_000) as u64),
             max_retries: max_retries.min(5),
+            key_advice: "Check the key and what it is allowed to do.".into(),
         }
+    }
+
+    /// For a provider about whose keys LINGUA knows more.
+    pub fn with_key_advice(self, advice: impl Into<String>) -> Self {
+        Self { key_advice: advice.into(), ..self }
     }
 
     pub fn provider(&self) -> &str {
@@ -192,23 +203,25 @@ impl Http {
 
     fn explain(&self, status: StatusCode, reason: &Reason) -> AppError {
         let name = &self.provider;
-        let detail = reason.text();
+        let said = reason.text();
         let used_up = reason.mentions(&["insufficient_quota", "quota_exceeded", "dailylimit", "daily limit"]);
         let no_credit = || AppError::new(ErrorCode::QuotaExceeded, format!("The {name} account has no credit left."));
         let too_fast = || AppError::new(ErrorCode::RateLimited, format!("{name} asks LINGUA to slow down."));
+        let refused = |what: &str| {
+            AppError::new(ErrorCode::InvalidApiKey, format!("{name} {what}")).with_hint(self.key_advice.as_str())
+        };
         let error = match status.as_u16() {
             // Google answers an invalid key with 400.
-            400 if reason.mentions(&["api key"]) => {
-                AppError::new(ErrorCode::InvalidApiKey, format!("{name} rejected the API key."))
-            }
+            400 if reason.mentions(&["api key"]) => refused("rejected the API key."),
             401 | 403 if used_up => no_credit(),
             403 if reason.mentions(&["ratelimit", "rate limit"]) => too_fast(),
-            // The key is right, but the account or the key is limited. The provider knows best what is missing.
+            // The key is right, but the account or the key is limited.
             401 | 403 if reason.mentions(&["permission", "not_available", "subscription", "disabled", "blocked"]) => {
-                AppError::new(ErrorCode::InvalidApiKey, format!("{name} does not allow this with your API key."))
+                refused("does not allow this with your API key.")
             }
-            401 | 403 => AppError::new(ErrorCode::InvalidApiKey, format!("{name} rejected the API key."))
-                .with_hint("Check the key and what it is allowed to do."),
+            // Also the answer to a country or a network that the provider does not serve.
+            403 if !said.is_empty() => refused("refused access."),
+            401 | 403 => refused("rejected the API key."),
             402 => AppError::new(ErrorCode::QuotaExceeded, format!("{name} asks for a payment or for another plan.")),
             // DeepL's code for an exhausted plan.
             456 => no_credit(),
@@ -223,10 +236,13 @@ impl Http {
             }
             _ => AppError::new(ErrorCode::ProviderFailed, format!("{name} refused the request.")),
         };
-        match (error.hint.is_some(), detail.is_empty()) {
-            (false, false) => error.with_hint(detail),
-            _ => error,
-        }
+        // The provider knows best what is wrong, so its words come before the advice of LINGUA.
+        let hint = match &error.hint {
+            _ if said.is_empty() => return error,
+            None => said,
+            Some(advice) => format!("{}. {advice}", said.trim_end_matches('.')),
+        };
+        error.with_hint(hint)
     }
 }
 
@@ -253,12 +269,15 @@ impl Reason {
     fn read(body: &[u8]) -> Self {
         let Ok(json) = serde_json::from_slice::<Value>(body) else {
             let raw = String::from_utf8_lossy(body);
-            // Error pages are made for browsers.
-            let message = if raw.trim_start().starts_with('<') { String::new() } else { shown(raw.trim()) };
+            let message = if raw.trim_start().starts_with('<') { WEB_PAGE.to_owned() } else { shown(raw.trim()) };
             return Self { message, ..Self::default() };
         };
+        // Gemini puts its error into a list.
+        let json = json.get(0).unwrap_or(&json);
         let first =
             |paths: &[&str]| paths.iter().find_map(|path| json.pointer(path).and_then(Value::as_str)).map(shown);
+        // Servers made with FastAPI name the refused field at the end of a path like ["body", "voice"].
+        let field = || json.pointer("/detail/0/loc")?.as_array()?.iter().rev().find_map(Value::as_str).map(shown);
         Self {
             code: first(&[
                 "/error/code",
@@ -268,8 +287,10 @@ impl Reason {
                 "/detail/code",
                 "/detail/status",
             ])
+            .or_else(field)
             .unwrap_or_default(),
-            message: first(&["/error/message", "/message", "/detail/message", "/detail", "/error"]).unwrap_or_default(),
+            message: first(&["/error/message", "/message", "/detail/message", "/detail/0/msg", "/detail", "/error"])
+                .unwrap_or_default(),
         }
     }
 
@@ -288,7 +309,12 @@ impl Reason {
 
 /// Text that may reach the user: without keys and not too long.
 fn shown(text: &str) -> String {
-    hide_keys(text).chars().take(MAX_DETAIL).collect()
+    let mut text = hide_keys(text);
+    if let Some((end, _)) = text.char_indices().nth(MAX_DETAIL) {
+        text.truncate(end);
+        text.push('…');
+    }
+    text
 }
 
 /// Some providers repeat a part of the key in the error text.
@@ -476,12 +502,17 @@ mod tests {
                 "No voice (voice_not_found)",
             ),
             (r#"{"error":"model not found"}"#, "model not found"),
-            ("<html>Bad gateway</html>", ""),
+            (r#"[{"error":{"code":400,"message":"Wrong key","status":"INVALID"}}]"#, "Wrong key (INVALID)"),
+            (r#"{"detail":[{"loc":["body","voice"],"msg":"Field required"}]}"#, "Field required (voice)"),
+            (r#"{"detail":[{"loc":["body","messages",0],"msg":"Too long"}]}"#, "Too long (messages)"),
+            ("<html>Bad gateway</html>", WEB_PAGE),
             ("plain text", "plain text"),
             ("", ""),
         ] {
             assert_eq!(Reason::read(body.as_bytes()).text(), want);
         }
+        let long = Reason::read("word ".repeat(100).as_bytes()).text();
+        assert!(long.ends_with('…') && long.chars().count() == MAX_DETAIL + 1, "{long}");
     }
 
     #[test]
@@ -522,6 +553,7 @@ mod tests {
                 "disabled in this project",
             ),
             (400, r#"{"error":{"code":400,"message":"API key not valid"}}"#, InvalidApiKey, "not valid"),
+            (400, r#"[{"error":{"code":400,"message":"API key not valid"}}]"#, InvalidApiKey, "not valid"),
             (
                 402,
                 r#"{"detail":{"code":"payment_required","message":"Needs the plan Creator"}}"#,
@@ -535,6 +567,29 @@ mod tests {
             let error = http.explain(StatusCode::from_u16(status).unwrap(), &Reason::read(body.as_bytes()));
             assert_eq!(error.code, code, "{status} {body}");
             assert!(error.hint.as_deref().unwrap_or_default().contains(said), "{status} {body}: {error:?}");
+        }
+    }
+
+    #[test]
+    fn the_words_of_the_provider_come_before_the_advice() {
+        let http = http(0).with_key_advice("Check the region.");
+        let abroad = r#"{"error":{"code":"unsupported_country","message":"Country not supported."}}"#;
+        let web_page = format!("{WEB_PAGE} Check the region.");
+        for (status, body, message, hint) in [
+            (401, "", "TestAI rejected the API key.", "Check the region."),
+            (403, "", "TestAI rejected the API key.", "Check the region."),
+            (401, r#"{"message":"No."}"#, "TestAI rejected the API key.", "No. Check the region."),
+            (403, abroad, "TestAI refused access.", "Country not supported. (unsupported_country). Check the region."),
+            (403, "<!DOCTYPE html>", "TestAI refused access.", web_page.as_str()),
+            (
+                404,
+                r#"{"error":"model not found"}"#,
+                "TestAI does not know this address or model.",
+                "model not found. Check the endpoint and the model name.",
+            ),
+        ] {
+            let error = http.explain(StatusCode::from_u16(status).unwrap(), &Reason::read(body.as_bytes()));
+            assert_eq!((error.message.as_str(), error.hint.as_deref()), (message, Some(hint)));
         }
     }
 }

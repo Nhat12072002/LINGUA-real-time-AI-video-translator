@@ -262,6 +262,19 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_server_that_names_the_refused_field_keeps_the_others() {
+        let fake = Fake::start().await;
+        let refusal = r#"{"detail":[{"loc":["body","temperature"],"msg":"Extra inputs are not permitted"}]}"#;
+        fake.post_times(PATH, 1, 422, refusal).await;
+        fake.post(PATH, GOOD).await;
+        translate(&fake, true, "llama").await.unwrap();
+        let bodies = fake.json_bodies().await;
+        let optional = |body: &Value| body.as_object().unwrap().len() - 2;
+        assert!(bodies[0].get("temperature").is_some() && bodies[1].get("temperature").is_none());
+        assert_eq!(optional(&bodies[1]), optional(&bodies[0]) - 1);
+    }
+
+    #[tokio::test]
     async fn answers_without_a_translation_are_errors() {
         for (body, code) in [
             (r#"{"choices":[]}"#, ErrorCode::InvalidResponse),

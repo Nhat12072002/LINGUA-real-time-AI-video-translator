@@ -215,35 +215,38 @@ impl Api {
         &self,
         method: Method,
         path: &str,
+        permission: &str,
         cancel: &CancellationToken,
         build: impl Fn(RequestBuilder) -> RequestBuilder,
     ) -> AppResult<Response> {
         let url = format!("{}{path}", self.endpoint);
-        self.http.send(method, &url, cancel, |r| build(r.header("xi-api-key", self.key.clone()))).await
+        let http = self.http.clone().with_key_advice(format!(
+            "Check the key. If it is restricted, it needs the permission {permission}. You can change that on the API Keys page of ElevenLabs."
+        ));
+        http.send(method, &url, cancel, |r| build(r.header("xi-api-key", self.key.clone()))).await
     }
 
     async fn voice_page(&self, size: u32, after: Option<&str>, cancel: &CancellationToken) -> AppResult<VoicePage> {
         // The total is slow to compute, and only the connection test shows it.
         let count = if size == 1 { "true" } else { "false" };
         let response = self
-            .send(Method::GET, "/v2/voices", cancel, |r| {
+            .send(Method::GET, "/v2/voices", permission::VOICES, cancel, |r| {
                 let r = r.query(&[("page_size", size.to_string().as_str()), ("include_total_count", count)]);
                 if let Some(token) = after { r.query(&[("next_page_token", token)]) } else { r }
             })
-            .await
-            .map_err(|e| needs(e, permission::VOICES))?;
+            .await?;
         self.http.json(response, cancel).await
     }
 
     async fn speech(&self, voice_id: &str, body: &Value, cancel: &CancellationToken) -> AppResult<Response> {
-        self.send(Method::POST, &format!("/v1/text-to-speech/{voice_id}/stream"), cancel, |r| {
+        self.send(Method::POST, &format!("/v1/text-to-speech/{voice_id}/stream"), permission::SPEAK, cancel, |r| {
             r.query(&[("output_format", format!("pcm_{PCM_RATE}"))]).json(body)
         })
         .await
     }
 
     async fn transcript(&self, form: impl Fn() -> Form, cancel: &CancellationToken) -> AppResult<Response> {
-        self.send(Method::POST, "/v1/speech-to-text", cancel, |r| r.multipart(form())).await
+        self.send(Method::POST, "/v1/speech-to-text", permission::RECOGNIZE, cancel, |r| r.multipart(form())).await
     }
 
     /// Asks for a voice that does not exist. It costs nothing, and the answer
@@ -259,25 +262,22 @@ impl Api {
     }
 }
 
-/// True when the server accepted the key and only disliked the request.
+/// True when the server accepted the key and only disliked the request, false when the key
+/// is not allowed to do this.
 fn accepted<T>(answer: AppResult<T>) -> AppResult<bool> {
     match answer {
         Ok(_) => Ok(true),
-        Err(e) if e.code == ErrorCode::InvalidApiKey => Ok(false),
+        Err(e) if lacks_permission(&e) => Ok(false),
         Err(e) if e.code == ErrorCode::NotFound => Ok(true),
         Err(e) if e.code == ErrorCode::ProviderFailed && !e.retryable => Ok(true),
         Err(e) => Err(e),
     }
 }
 
-/// Names the permission, because ElevenLabs rejects a restricted key like a wrong one.
-fn needs(error: AppError, permission: &str) -> AppError {
-    if error.code != ErrorCode::InvalidApiKey {
-        return error;
-    }
-    error.with_hint(format!(
-        "Check the key. If it is restricted, it needs the permission {permission}. You can change that on the API Keys page of ElevenLabs."
-    ))
+/// ElevenLabs refuses a key for many reasons, for example a blocked account. Its own code,
+/// which the hint repeats, tells whether the key is only restricted.
+fn lacks_permission(error: &AppError) -> bool {
+    error.code == ErrorCode::InvalidApiKey && error.hint.as_ref().is_some_and(|h| h.contains("missing_permissions"))
 }
 
 #[derive(Deserialize)]
@@ -435,8 +435,7 @@ impl SpeechSynthesizer for Speaker {
         if self.model.language_code {
             body["language_code"] = json!(service_code(&request.language));
         }
-        let response =
-            self.api.speech(id, &body, cancel).await.map_err(|e| voice_may_be_gone(needs(e, permission::SPEAK)))?;
+        let response = self.api.speech(id, &body, cancel).await.map_err(voice_may_be_gone)?;
 
         let speed = request.tuning.speed;
         let tempo = if self.model.speed { speed / speed.clamp(*SPEED.start(), *SPEED.end()) } else { 1.0 };
@@ -527,7 +526,7 @@ impl SpeechRecognizer for Scribe {
                 None => form,
             }
         };
-        let response = self.api.transcript(form, cancel).await.map_err(|e| needs(e, permission::RECOGNIZE))?;
+        let response = self.api.transcript(form, cancel).await?;
         let transcript: Transcript = self.api.http.json(response, cancel).await?;
         Ok(transcript.into_recognition(request.words))
     }
@@ -601,17 +600,13 @@ impl Provider for ElevenLabs {
             tokio::join!(api.voice_page(1, None, cancel), api.may_speak(cancel), api.may_recognize(cancel));
         let page = match page {
             Ok(page) => Some(page),
-            Err(e) if e.code == ErrorCode::InvalidApiKey => None,
+            Err(e) if lacks_permission(&e) => None,
             Err(e) => return Err(e),
         };
         let (speaks, recognizes) = (speaks?, recognizes?);
 
         if !speaks && !recognizes {
-            let name = &config.connection.name;
-            let message = match page {
-                Some(_) => format!("The API key of {name} may neither speak nor recognise speech."),
-                None => format!("{name} rejected the API key."),
-            };
+            let message = format!("The API key of {} may neither speak nor recognise speech.", config.connection.name);
             return Err(AppError::new(ErrorCode::InvalidApiKey, message).with_hint(format!(
                 "Check the key on the API Keys page of ElevenLabs. LINGUA needs the permissions {} and {}, and {} for recognition.",
                 permission::SPEAK,
@@ -987,6 +982,28 @@ mod tests {
             let error = tested_with(voices, false, false).await.unwrap_err();
             assert_eq!(error.code, ErrorCode::InvalidApiKey);
             assert!(error.hint.unwrap().contains("Text to Speech"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refusal_that_is_not_about_permissions_is_shown_as_it_is() {
+        let blocked = json!({ "detail": {
+            "status": "detected_unusual_activity", "message": "Unusual activity detected. Free Tier usage disabled."
+        } });
+        let server = MockServer::start().await;
+        Mock::given(path("/v2/voices"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "voices": [], "total_count": 1 })))
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .respond_with(ResponseTemplate::new(401).set_body_json(blocked))
+            .mount(&server)
+            .await;
+        let tested = ElevenLabs.test(&account(&server), &CancellationToken::new()).await.unwrap_err();
+        let spoken = synthesize(&server, "eleven_flash_v2_5", &line("Hello", "en")).await.unwrap_err();
+        for error in [tested, spoken] {
+            assert_eq!(error.code, ErrorCode::InvalidApiKey);
+            assert!(error.hint.as_ref().unwrap().starts_with("Unusual activity detected. Free Tier"), "{error:?}");
         }
     }
 
