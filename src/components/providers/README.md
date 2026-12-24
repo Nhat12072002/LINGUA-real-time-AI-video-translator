@@ -20,6 +20,7 @@ in the preview.
 | `chooseService(service, { connectionId, model })` | Selects a connection for a job and saves it. `model: null` is the default |
 | `useConnection(id)`, `useProvider(kind)` | The connection, or the description of its provider |
 | `isLocal(connection, provider)` | True when nothing leaves this computer, also for a server on `localhost` |
+| `canDo(connection, provider, service)` | True when the connection can do a job right away. A server can do only the jobs for which the user has chosen a model |
 
 `useLanguageWarnings(provider, service, model)` (`language-support`) says which of the chosen languages a provider does not know.
 `useServiceModels(kind, service, connection)` (`use-service-models`) asks the account for its models.

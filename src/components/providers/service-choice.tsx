@@ -20,7 +20,7 @@ import { describeState } from "./connection-state";
 import { modelsFor, useLanguageWarnings } from "./language-support";
 import { ModelInput } from "./model-field";
 import { PlaceBadge, PrivacyNote, ProviderMark } from "./provider-mark";
-import { chooseService, chosenService, describeService, hasModels, isLocal, SERVICE_WORDS } from "./services";
+import { canDo, chooseService, chosenService, describeService, hasModels, isLocal, SERVICE_WORDS } from "./services";
 import { SetupNeed } from "./setup-need";
 import { useServiceModels } from "./use-service-models";
 
@@ -252,9 +252,10 @@ export function ServiceChoice({ service }: ServiceChoiceProps) {
         onOpenChange={setAdding}
         service={service}
         // Somebody who adds a provider here wants it to do this job.
-        onSaved={(connection) =>
-          allowed(connection, providers.find((entry) => entry.kind === connection.kind)) && select(connection.id)
-        }
+        onSaved={(connection) => {
+          const provider = providers.find((entry) => entry.kind === connection.kind);
+          if (allowed(connection, provider) && canDo(connection, provider, service)) select(connection.id);
+        }}
       />
     </div>
   );

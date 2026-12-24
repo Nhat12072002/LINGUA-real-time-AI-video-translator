@@ -86,37 +86,39 @@ function WithAccount({ accounts }: { accounts: PlaceControl["accounts"] }) {
       </Panel>
     );
   }
-  if (accounts.length === 0) {
-    return (
-      <Panel padded={false}>
-        <EmptyState
-          icon={KeyRound}
-          title="Add your account"
-          description="The provider gives you a key on its website. Paste it into LINGUA once, and Windows keeps it safe."
-          action={
-            <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>
-              Add an account
-            </Button>
-          }
-          className="py-8"
-        />
-        <ConnectionDialog
-          open={adding}
-          onOpenChange={setAdding}
-          service="translation"
-          onSaved={(connection) => void giveJobs(connection, providers.find(({ kind }) => kind === connection.kind))}
-        />
-      </Panel>
-    );
-  }
   return (
     <>
-      <Panel title="Who recognises the speech" padded={false}>
-        <ServiceChoice service="recognition" />
-      </Panel>
-      <Panel title="Who translates" padded={false}>
-        <ServiceChoice service="translation" />
-      </Panel>
+      {accounts.length === 0 ? (
+        <Panel padded={false}>
+          <EmptyState
+            icon={KeyRound}
+            title="Add your account"
+            description="The provider gives you a key on its website. Paste it into LINGUA once, and Windows keeps it safe."
+            action={
+              <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>
+                Add an account
+              </Button>
+            }
+            className="py-8"
+          />
+        </Panel>
+      ) : (
+        <>
+          <Panel title="Who recognises the speech" padded={false}>
+            <ServiceChoice service="recognition" />
+          </Panel>
+          <Panel title="Who translates" padded={false}>
+            <ServiceChoice service="translation" />
+          </Panel>
+        </>
+      )}
+      {/* Stays open while the models of a new server are chosen, and by then the server is an account already. */}
+      <ConnectionDialog
+        open={adding}
+        onOpenChange={setAdding}
+        service="translation"
+        onSaved={(connection) => void giveJobs(connection, providers.find(({ kind }) => kind === connection.kind))}
+      />
     </>
   );
 }

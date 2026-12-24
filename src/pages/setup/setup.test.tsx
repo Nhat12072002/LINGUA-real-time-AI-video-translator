@@ -8,7 +8,17 @@ import { settingsSaved } from "@/stores/settings";
 import { disconnect } from "@/stores/start";
 import { exampleStatus, readySetup, startApp } from "@/test/app";
 import { appError, defaultSettings } from "@/test/backend";
-import type { Connection, DownloadProgress, LocalModel, LocalModelKind, ProviderDescriptor, ServiceKind, Settings } from "@/types";
+import type {
+  Connection,
+  ConnectionInput,
+  DownloadProgress,
+  LocalModel,
+  LocalModelKind,
+  ProviderDescriptor,
+  ServiceKind,
+  ServiceState,
+  Settings,
+} from "@/types";
 import SetupPage from "./index";
 
 afterEach(disconnect);
@@ -79,6 +89,7 @@ const connection = (id: string, kind: Connection["kind"], name: string): Connect
 });
 
 const HERE = connection("local", "local", "This computer");
+const SERVER_MODELS = ["gemma3:12b", "whisper-large-v3"];
 
 interface World {
   /** Ids of the models that are already there: "heard", "translated", "speakers". */
@@ -87,10 +98,11 @@ interface World {
   settings?: (settings: Settings) => void;
 }
 
-/** The setup of a new user. As in the backend, what is ready follows from the settings and the models. */
+/** The setup of a new user. As in the backend, what is ready follows from the settings, the models and the accounts. */
 async function open({ installed = [], connections = [HERE], settings: change }: World = {}) {
   const settings = defaultSettings();
   change?.(settings);
+  let known = connections;
   let models = [
     model("heard", "recognition", installed.includes("heard")),
     model("translated", "translation", installed.includes("translated")),
@@ -105,28 +117,42 @@ async function open({ installed = [], connections = [HERE], settings: change }: 
         provider("local", "This computer", ["recognition", "translation", "speech"]),
         provider("open_ai", "OpenAI", ["recognition", "translation"]),
         provider("deep_l", "DeepL", ["translation"]),
+        provider("open_ai_compatible", "OpenAI-compatible server", ["recognition", "translation", "speech"]),
       ],
     },
     commands: {
       list_local_models: () => models,
       list_voices: () => [],
-      list_service_models: () => [],
+      list_service_models: () => SERVER_MODELS.map((id) => ({ id, name: id, description: "" })),
       download_models: () => null,
       start_session: () => exampleStatus("listening"),
-      save_connection: ({ input }) => ({ ...connection("new", "open_ai", "OpenAI"), ...Object(input), id: "new" }),
+      test_connection: () => ({ ok: true, latencyMs: 20, message: "Connected.", error: null }),
+      save_connection: ({ input }) => {
+        const { apiKey, ...entered } = input as ConnectionInput;
+        const saved = { ...connection("new", entered.kind, entered.name), ...entered, id: "new", hasKey: apiKey !== null };
+        known = [...connections, saved];
+        // The list arrives before the answer.
+        void backend.emit({ type: "connections", connections: known });
+        return saved;
+      },
       setup_status: () => {
-        const { recognition, translation } = getBackend().settings;
         const ready = readySetup();
-        const state = (service: "recognition" | "translation", id: string, local: boolean) =>
-          local && isMissing(id)
-            ? { ...ready[service], ready: false, problem: appError("model_not_installed", `${id} is missing.`), missingModels: [id] }
-            : ready[service];
-        const heard = state("recognition", "heard", recognition.service.connectionId === "local");
+        const state = (service: "recognition" | "translation", id: string): ServiceState => {
+          const { connectionId, model: chosen } = getBackend().settings[service].service;
+          const missing = connectionId === "local" && isMissing(id);
+          if (missing) {
+            const problem = appError("model_not_installed", `${id} is missing.`);
+            return { ...ready[service], ready: false, problem, missingModels: [id] };
+          }
+          const { kind, name, models: own } = known.find((entry) => entry.id === connectionId) ?? HERE;
+          if (kind !== "open_ai_compatible" || chosen || own[service]) return ready[service];
+          return { ...ready[service], ready: false, problem: appError("provider_not_configured", `No model is selected for ${name}.`) };
+        };
         const extra = isMissing("speakers") ? ["speakers"] : [];
         return {
           ...ready,
-          recognition: { ...heard, optionalModels: extra },
-          translation: state("translation", "translated", translation.service.connectionId === "local"),
+          recognition: { ...state("recognition", "heard"), optionalModels: extra },
+          translation: state("translation", "translated"),
         };
       },
     },
@@ -196,10 +222,49 @@ it("gives a new account every job that it can do", async () => {
   await userEvent.click(button("Continue"));
   await userEvent.click(screen.getByRole("radio", { name: "With your own account" }));
   await userEvent.click(button("Add an account"));
-  await userEvent.click(await screen.findByRole("button", { name: /OpenAI/ }));
+  await userEvent.click(await screen.findByRole("button", { name: /^OpenAI(?!-)/ }));
   await userEvent.click(await screen.findByRole("button", { name: "Save" }));
   await waitFor(() => expect(backend.argsOf("save_connection")).toHaveLength(1));
   await waitFor(async () => expect(await services()).toEqual(["new", "new"]));
+});
+
+it.each([
+  { server: "Ollama", job: /^Translation/, model: "gemma3:12b", chosen: ["local", "new"], download: "heard" },
+  { server: "faster-whisper", job: /^Recognition/, model: "whisper-large-v3", chosen: ["new", "local"], download: "translated" },
+])("leads a new user with $server from the first click to the start", async ({ server, job, model, chosen, download }) => {
+  const { backend, report } = await open();
+  await userEvent.click(button("Continue"));
+  await userEvent.click(screen.getByRole("radio", { name: "With your own account" }));
+  await userEvent.click(button("Add an account"));
+  await userEvent.click(await screen.findByRole("button", { name: /^OpenAI-compatible server/ }));
+  await userEvent.click(button(server));
+  await userEvent.click(button("Save and load models"));
+  await userEvent.click(await screen.findByRole("combobox", { name: job }));
+  await userEvent.click(screen.getByRole("option", { name: model }));
+  await userEvent.click(button("Save"));
+
+  // The server does what it has a model for. The rest stays on this computer.
+  await waitFor(async () => expect(await services()).toEqual(chosen));
+  await userEvent.click(await screen.findByRole("button", { name: "Download 500 MB" }));
+  expect(backend.argsOf("download_models")).toEqual([{ ids: [download] }]);
+  await report(download, "installed", 1);
+  await userEvent.click(await screen.findByRole("button", { name: "Start translating" }));
+  await waitFor(() => expect(backend.argsOf("start_session")).toHaveLength(1));
+  expect(page()).toBe("live");
+});
+
+it("takes the account that can translate, not the server without a model for it", async () => {
+  const server = connection("server", "open_ai_compatible", "faster-whisper");
+  await open({
+    connections: [
+      HERE,
+      { ...server, models: { recognition: "whisper-large-v3", translation: null, speech: null } },
+      connection("deepl", "deep_l", "DeepL"),
+    ],
+  });
+  await userEvent.click(button("Continue"));
+  await userEvent.click(screen.getByRole("radio", { name: "With your own account" }));
+  expect(await services()).toEqual(["local", "deepl"]);
 });
 
 it("brings the account back after a look at the other choice", async () => {

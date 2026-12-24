@@ -365,6 +365,17 @@ it("selects a provider for the job for which it was added", async () => {
   await waitFor(() => expect(getBackend().settings.translation.service).toEqual({ connectionId: "new", model: null }));
 });
 
+it("leaves a job where it is when the added server has no model for it", async () => {
+  await open(<ServiceChoice service="translation" />, { connections: [HERE] });
+  await click("Add a provider");
+  await click(/^OpenAI-compatible server/);
+  await click("faster-whisper");
+  await userEvent.type(screen.getByRole("textbox", { name: "Recognition" }), "whisper-large-v3");
+  await click("Save");
+  expect(await screen.findByRole("radio", { name: /^faster-whisper/ })).not.toBeChecked();
+  expect(screen.getByRole("radio", { name: /^This computer/ })).toBeChecked();
+});
+
 it("offers only what stays on this computer when the user wants that", async () => {
   const server = connection("open_ai_compatible", "ollama", "Ollama", { endpoint: "http://localhost:11434/v1" });
   await open(<ServiceChoice service="translation" />, {
