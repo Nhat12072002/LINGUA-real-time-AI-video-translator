@@ -3,6 +3,7 @@
 
 use crate::network::system_proxy;
 use lingua_types::{AppError, AppResult, ErrorCode};
+use reqwest::header::LOCATION;
 use reqwest::{Method, RequestBuilder, Response, StatusCode};
 use serde_json::Value;
 use std::error::Error as _;
@@ -164,8 +165,26 @@ impl Http {
             .retryable(true)
     }
 
+    /// LINGUA does not follow a redirect, so the user has to enter the new address.
+    fn redirect_error(&self, response: &Response) -> AppError {
+        let here = response.url();
+        let target = response.headers().get(LOCATION).and_then(|l| here.join(l.to_str().ok()?).ok());
+        let hint = match target.map(|url| url.origin()).filter(|origin| *origin != here.origin()) {
+            // The rest of the address may be private.
+            Some(origin) => {
+                format!("If that is your server, enter an address that starts with {}.", origin.ascii_serialization())
+            }
+            None => "Check the address, also the part after the name of the server.".to_owned(),
+        };
+        AppError::new(ErrorCode::ProviderFailed, format!("{} sends LINGUA to another address.", self.provider))
+            .with_hint(hint)
+    }
+
     async fn status_error(&self, response: Response) -> AppError {
         let status = response.status();
+        if status.is_redirection() {
+            return self.redirect_error(&response);
+        }
         let body = tokio::time::timeout(Duration::from_secs(3), response.bytes()).await;
         let body = body.ok().and_then(Result::ok).unwrap_or_default();
         self.explain(status, &Reason::read(&body))
@@ -418,6 +437,26 @@ mod tests {
         assert_eq!(slow, (ErrorCode::Timeout, 1));
         // The second pause would end too late, so the problem is reported at once.
         assert_eq!(failing, (ErrorCode::ProviderFailed, 2));
+    }
+
+    #[tokio::test]
+    async fn a_moved_server_names_its_new_address_and_nothing_private() {
+        for (location, hint) in [
+            (
+                "https://nas.local:8443/v1/x?token=secret",
+                "If that is your server, enter an address that starts with https://nas.local:8443.",
+            ),
+            ("/login?token=secret", "Check the address, also the part after the name of the server."),
+        ] {
+            let server = MockServer::start().await;
+            let answer = ResponseTemplate::new(308).insert_header("location", location);
+            Mock::given(method("GET")).respond_with(answer).mount(&server).await;
+            let error = get(&http(2), &server, &CancellationToken::new()).await.unwrap_err();
+            assert_eq!((error.code, error.retryable), (ErrorCode::ProviderFailed, false));
+            assert_eq!(error.message, "TestAI sends LINGUA to another address.");
+            assert_eq!(error.hint.as_deref(), Some(hint));
+            assert_eq!(server.received_requests().await.unwrap().len(), 1);
+        }
     }
 
     #[test]
