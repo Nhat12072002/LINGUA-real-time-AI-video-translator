@@ -18,6 +18,8 @@ import { VoicePreviewButton } from "./preview-button";
 import { SpeakerMark } from "./speaker-mark";
 import { VoicePicker } from "./voice-picker";
 
+const SAME_FOR_ALL = "Same voice for all";
+
 const ESTIMATES: Record<Gender, string | null> = {
   female: "sounds female",
   male: "sounds male",
@@ -122,9 +124,7 @@ function SpeakerRow({ speaker, autoAssign }: { speaker: SpeakerProfile; autoAssi
   const connectionId = useBackend(({ status }) => status.speech?.connectionId) ?? chosenConnection;
   const ownVoice = autoAssign || speaker.voiceLocked ? speaker.voice : null;
   // While nobody gets a voice automatically, there is a way back only for a speaker with a chosen one.
-  const automatic = autoAssign
-    ? "LINGUA chooses one that fits this speaker"
-    : ownVoice !== null && "The voice of the language, not one of its own";
+  const automatic = autoAssign ? "LINGUA chooses one that fits this speaker" : ownVoice !== null && SAME_FOR_ALL;
   const listed = useVoice(ownVoice);
   // A compatible server speaks with voices that it does not list.
   const isServer = useConnection(ownVoice?.connectionId)?.kind === "open_ai_compatible";
@@ -145,7 +145,7 @@ function SpeakerRow({ speaker, autoAssign }: { speaker: SpeakerProfile; autoAssi
         <div className="flex min-w-0 flex-1 basis-48 items-center gap-1.5 self-start">
           <VoicePicker
             label={`Voice of ${speakerName(speaker)}`}
-            placeholder="Same voice for all"
+            placeholder={SAME_FOR_ALL}
             automatic={automatic}
             language={language}
             connectionId={connectionId}
