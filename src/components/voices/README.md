@@ -31,12 +31,12 @@ them. See them with `npm run preview:ui`, then open `?gallery=voices&scenario=vo
 | Star | `setFavoriteVoice(voice, true)` |
 | Hear a voice | `playSample(voice, language, text)`, `playSamples(voices, language, text)`, `stopSample()`, `useSampleState(voice)` |
 | Ask the providers again, for a button | `refreshVoices()` |
-| After `ipc.deleteModel` | `reloadVoices()` |
+| Read the list again after a change that no event tells, such as new voices of Windows | `reloadVoices()` |
 
 ## Good to know
 
 - The list is loaded when the first component needs it. Changed connections, another speech model, the privacy switch and
-  installed models are noticed. A deleted model is not, because the backend sends no event for it.
+  installed models are noticed, and `deleteModel` of `components/models/store` reads the list again.
 - `chooseVoice` saves one voice for each target language. The voice also decides which provider speaks.
 - A compatible server may not list its voices. The search field of the picker then also takes an id. Such a voice is not in
   the list, so `useVoice` returns `undefined`. `useCurrentVoice` returns it with its id as the name.

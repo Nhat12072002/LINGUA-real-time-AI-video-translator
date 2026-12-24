@@ -5,6 +5,7 @@ import { ipc, toAppError } from "@/lib/ipc";
 import { showError } from "@/lib/notify";
 import { appStore, useBackend } from "@/stores/backend";
 import { refreshSetup } from "@/stores/setup";
+import { reloadVoices } from "@/stores/voices";
 import type { AppError, DownloadProgress, LocalModel } from "@/types";
 
 interface ModelList {
@@ -94,10 +95,14 @@ export async function cancelDownload(id: string): Promise<boolean> {
   }
 }
 
-/** Rejects when a file is in use, so that the dialog which asked can show the reason. */
+/**
+ * No event tells that a model is gone, so everything that depends on it is asked again here. Rejects when a file is in
+ * use, so that the dialog which asked can show the reason.
+ */
 export async function deleteModel(id: string): Promise<void> {
   const models = await ipc.deleteModel(id);
   latest += 1;
   modelStore.setState({ models, loading: false, error: null });
   void refreshSetup();
+  void reloadVoices();
 }

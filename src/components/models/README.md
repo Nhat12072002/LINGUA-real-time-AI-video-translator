@@ -20,7 +20,7 @@ when the first of them appears and stays up to date after downloads. See them wi
 | `isActive(download)` (`store`) | True while it waits, loads or is being checked |
 | `useStartDownloads()` (`store`) | `{ starting, start(ids) }`. Shows its own errors |
 | `cancelDownload(id)` (`store`) | Resolves to `false` when it failed. The user has been told then |
-| `deleteModel(id)` (`store`) | Updates the list and the setup. Rejects with an `AppError`, for `ConfirmDialog` |
+| `deleteModel(id)` (`store`) | Updates the list, the setup and the voices. Rejects with an `AppError`, for `ConfirmDialog` |
 | `useLocalTranslation()` (`local-translation`) | `{ automatic, large }`: whether LINGUA chooses the model for every line, and whether the large one is installed. `null` when another service translates |
 | `useModelSet(ids)` (`download-panel`) | `{ models, sum, error, reload }`: several downloads as one |
 | `useDeclined()`, `decline(ids, wanted?)` (`declined`) | Ids of the optional models that the user does not want. They are remembered after LINGUA has ended |

@@ -1,8 +1,10 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { testVoice } from "@/components/voices/testVoice";
 import { disconnect } from "@/stores/start";
+import { useVoices } from "@/stores/voices";
 import { readySetup, startApp } from "@/test/app";
 import { appError } from "@/test/backend";
 import type { DownloadProgress, LocalModel } from "@/types";
@@ -43,7 +45,7 @@ const progress = (modelId: string, state: DownloadProgress["state"], part = 0): 
 
 /**
  * The list changes like in the real backend: a finished download is installed, a deleted model is not.
- * `extras` are models that LINGUA works without.
+ * Every voice model has one voice. `extras` are models that LINGUA works without.
  */
 async function open(ui: React.ReactNode, first: LocalModel[], extras: string[] = []) {
   let models = first;
@@ -52,6 +54,10 @@ async function open(ui: React.ReactNode, first: LocalModel[], extras: string[] =
   const backend = await startApp({
     commands: {
       list_local_models: () => models,
+      list_voices: () =>
+        models
+          .filter(({ kind }) => kind === "voice")
+          .map(({ id, installed }) => testVoice("local", id, { modelId: id, installed })),
       download_models: () => null,
       cancel_download: () => null,
       delete_model: ({ id }) => install(String(id), false),
@@ -120,6 +126,16 @@ it("names what stops before a model is deleted, and checks the setup again after
   expect(await screen.findByRole("button", { name: "Download Model t" })).toBeInTheDocument();
   expect(backend.argsOf("delete_model")).toEqual([{ id: "t" }]);
   await waitFor(() => expect(backend.argsOf("setup_status").length).toBeGreaterThan(checks));
+});
+
+it("offers the voices of a deleted model for download again", async () => {
+  await open(<LocalModels />, [model("a", "voice", { installed: true }), model("b", "voice", { installed: true })]);
+  const { result } = renderHook(useVoices);
+  const ready = () => result.current.voices?.filter((voice) => voice.installed).map((voice) => voice.voiceId);
+  await waitFor(() => expect(ready()).toEqual(["a", "b"]));
+  await userEvent.click(button("Delete Model a"));
+  await userEvent.click(button("Delete model"));
+  await waitFor(() => expect(ready()).toEqual(["b"]));
 });
 
 it("downloads all missing models with one click and remembers the finished ones", async () => {
