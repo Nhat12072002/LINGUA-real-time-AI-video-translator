@@ -154,20 +154,23 @@ fn part(out: &mut String, title: &str, records: impl Iterator<Item = impl Serial
 
 /// Takes away what models add around a translation although they were told not to.
 pub fn clean_answer(answer: &str, request: &TranslationRequest) -> AppResult<String> {
-    let mut text = without_thoughts(answer).trim();
+    let is_one_line = !request.text.contains('\n');
+    let mut text = without_thoughts(answer).trim().to_owned();
     // The layers come in any order, for example a label in front of a quote.
     loop {
-        let inner = without_label(without_quotes(without_fence(text), &request.text), request);
+        let body = without_fence(&text);
+        let inner = from_record(body).unwrap_or_else(|| {
+            let line = if is_one_line { without_notes(body) } else { body };
+            without_label(without_quotes(line, &request.text), request).to_owned()
+        });
         if inner == text {
             break;
         }
         text = inner;
     }
-    let text = if request.text.contains('\n') {
-        text.to_owned()
-    } else {
-        text.split_whitespace().collect::<Vec<_>>().join(" ")
-    };
+    if is_one_line {
+        text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    }
     if text.is_empty() {
         return Err(AppError::new(ErrorCode::InvalidResponse, "The model answered without a translation.")
             .with_hint("Try again, or choose another translation model."));
@@ -196,6 +199,19 @@ fn without_fence(text: &str) -> &str {
         Some((format, body)) if !format.trim().contains(' ') => body.trim(),
         _ => inner.trim(),
     }
+}
+
+/// Small models answer in the form of the records in the message, see [`Line`].
+fn from_record(text: &str) -> Option<String> {
+    let record: serde_json::Value = serde_json::from_str(text).ok()?;
+    ["translation", "text"].iter().find_map(|field| record.get(field)?.as_str().map(|t| t.trim().to_owned()))
+}
+
+/// The paragraph with the translation. Some models put an introduction before it, which
+/// ends with a colon, or notes after it.
+fn without_notes(text: &str) -> &str {
+    let introduces = |p: &str| p.trim_end_matches('*').ends_with([':', '：']);
+    text.split("\n\n").map(str::trim).find(|p| !p.is_empty() && !introduces(p)).unwrap_or(text)
 }
 
 fn without_label<'a>(text: &'a str, request: &TranslationRequest) -> &'a str {
@@ -386,8 +402,26 @@ Current line:
             "Obi-Wan: Xin chào.",
             "\"Translation: Xin chào.\"",
             "Xin\nchào.",
+            r#"{"translation":"Xin chào."}"#,
+            "```json\n{\n  \"text\": \"Xin chào.\"\n}\n```",
+            r#"Current line: {"speaker":"Obi-Wan","text":"Hello there.","translation":"\"Xin chào.\""}"#,
         ] {
             assert_eq!(clean_answer(answer, &r).unwrap(), "Xin chào.", "{answer}");
+        }
+    }
+
+    #[test]
+    fn introductions_and_notes_are_left_out() {
+        for answer in [
+            "Xin chào.\n\n(Note: \"Xin chào\" is neutral.)",
+            "\"Xin chào.\"\n\nAnother translation: Chào bạn.",
+            "**Sure, here you go:**\n\nXin chào.\n\n*Between friends: Chào bạn.*",
+            "{\"translation\":\"Xin chào.\"}\n\nThis is neutral.",
+        ] {
+            assert_eq!(clean_answer(answer, &request("Hello there.")).unwrap(), "Xin chào.", "{answer}");
+        }
+        for (source, answer) in [("One\n\nTwo", "Một\n\nHai"), ("My rule is", "Luật của tôi là:")] {
+            assert_eq!(clean_answer(answer, &request(source)).unwrap(), answer);
         }
     }
 
@@ -408,7 +442,8 @@ Current line:
 
     #[test]
     fn an_empty_answer_is_an_error() {
-        for answer in ["", " \n", "\"\"", "``````", "<think>I ran out of tokens", "<think>x</think>"] {
+        let record = r#"{"translation":""}"#;
+        for answer in ["", " \n", "\"\"", "``````", record, "<think>I ran out of tokens", "<think>x</think>"] {
             let error = clean_answer(answer, &request("Hello")).unwrap_err();
             assert_eq!(error.code, ErrorCode::InvalidResponse, "{answer}");
         }
