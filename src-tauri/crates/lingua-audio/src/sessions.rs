@@ -32,6 +32,21 @@ impl SessionHandle {
     pub fn instance(&self) -> Option<String> {
         take_string(unsafe { self.control.GetSessionInstanceIdentifier() }.ok()?)
     }
+
+    /// False once the application has let go of the session. It can come back later.
+    fn is_open(&self) -> bool {
+        unsafe { self.control.GetState() }.is_ok_and(|s| s != AudioSessionStateExpired)
+    }
+
+    /// `None` when the session is not open any more.
+    pub fn get_volume(&self) -> Option<f32> {
+        unsafe { self.volume.GetMasterVolume() }.ok().filter(|_| self.is_open())
+    }
+
+    /// False when the session is not open any more.
+    pub fn set_volume(&self, volume: f32) -> bool {
+        unsafe { self.volume.SetMasterVolume(volume, std::ptr::null()) }.is_ok() && self.is_open()
+    }
 }
 
 fn take_string(raw: PWSTR) -> Option<String> {
@@ -94,7 +109,7 @@ pub fn list_apps() -> AppResult<Vec<AudioApp>> {
         let (peak, volume, muted, active) = unsafe {
             (
                 session.control.cast::<IAudioMeterInformation>().and_then(|m| m.GetPeakValue()).unwrap_or(0.0),
-                session.volume.GetMasterVolume().unwrap_or(1.0),
+                session.get_volume().unwrap_or(1.0),
                 session.volume.GetMute().is_ok_and(|m| m.as_bool()),
                 session.control.GetState().is_ok_and(|s| s == AudioSessionStateActive),
             )
