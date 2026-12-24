@@ -15,6 +15,7 @@ Every control takes `value` and `onChange(value)`, never an event. Inside `Field
 | `Select` | Up to about twelve choices. A value can be `null` |
 | `Combobox` | Searchable list, for example models or fonts |
 | `Switch` | On or off, with immediate effect |
+| `Checkbox` | Takes part in what a button does later, for example what belongs to a download |
 | `Slider` | `onChange` on release (save here), `onSlide` while it moves (preview), `format={(v) => `${v} px`}` |
 | `SegmentedControl` | Two to four choices, all visible |
 | `Tabs`, `TabPanel` | Views of the same subject |
@@ -48,7 +49,7 @@ Next to this folder: `Page` and `PageHeader` (frame of every page; `layout="fill
 | Read and change a section | `const [subtitles, setSubtitles] = useSection("subtitles")`, then `setSubtitles({ fontSize: 32 })` |
 | Change several sections | `updateSettings((s) => ({ audio: { ...s.audio, … }, features: { … } }))` |
 | Start, stop, state | `useSession()`. The running time is `<SessionClock/>` or `useElapsed()` |
-| What is ready, what is missing | `useSetup()`. After `deleteModel` call `refresh()`, everything else is noticed |
+| What is ready, what is missing or would help | `useSetup()`. After `deleteModel` call `refresh()`, everything else is noticed |
 | Lines on screen | `useLineIds()` for the list, `useLine(id)` inside each row, so that only a changed row renders |
 | Anything else from the backend | `useBackend((b) => b.metrics)`. Return an existing value, or wrap the selector in `useShallow` |
 | Data that is asked for | `useAsync(() => ipc.getSession(id), [id])`, with `{ keepData: true }` for searches |

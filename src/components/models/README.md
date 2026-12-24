@@ -7,10 +7,10 @@ when the first of them appears and stays up to date after downloads. See them wi
 | Component | Props | Purpose |
 | --- | --- | --- |
 | `LocalModels` (`local-models`) | none | The whole page part: used space, every model grouped by job, download, progress, delete. It brings its own panels, so do not put it into one |
-| `DownloadPanel` (`download-panel`) | `modelIds`, `title?`, `className?` | "LINGUA needs 3 models, 2.1 GB" with one button for all of them. Give it `useSetup().missingModels`. It remembers finished models, so keep it mounted while the list gets shorter. Draws nothing for an empty list |
+| `DownloadPanel` (`download-panel`) | `modelIds`, `optionalIds?`, `className?` | "LINGUA needs 3 models, 2.1 GB" with one button for all of them. Give it `useSetup().missingModels` and `optionalModels`. The user can leave out the optional ones. It remembers finished models, so keep it mounted while the list gets shorter. Draws nothing for empty lists |
 | `DownloadProgress` (`download-progress`) | `download`, `name`, `className?` | Bar, numbers and "cancel" of one active download |
 | `LanguagePacks` (`language-packs`) | `packs`, `others` | The packs of the quick translation as a compact list. The languages that the user has chosen come first |
-| `QuickOffer` (`quick-offer`) | none | Offers the missing packs for the chosen languages. Draws nothing when they are installed or do not exist, and stays away until the next start after "Not now" |
+| `SpeedOffer` (`speed-offer`) | `className?` | Offers with one click the models that work while somebody is still speaking: instant text, and the packs for the chosen languages. Draws nothing when they are installed or do not exist, and stays away after "No, thanks" |
 | `ModelFacts` (`model-facts`) | `model` | Size, languages, speed, quality, licence and origin in one line |
 
 | Hook or function | Result |
@@ -23,5 +23,6 @@ when the first of them appears and stays up to date after downloads. See them wi
 | `deleteModel(id)` (`store`) | Updates the list and the setup. Rejects with an `AppError`, for `ConfirmDialog` |
 | `useLocalTranslation()` (`local-translation`) | `{ automatic, large }`: whether LINGUA chooses the model for every line, and whether the large one is installed. `null` when another service translates |
 | `useModelSet(ids)` (`download-panel`) | `{ models, sum, error, reload }`: several downloads as one |
+| `useDeclined()`, `decline(ids, wanted?)` (`declined`) | Ids of the optional models that the user does not want. They are remembered after LINGUA has ended |
 
 Downloads run in the background and continue when a page is closed.

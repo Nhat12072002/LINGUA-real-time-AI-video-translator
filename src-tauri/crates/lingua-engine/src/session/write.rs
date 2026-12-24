@@ -1,8 +1,12 @@
 //! Writes along while somebody speaks.
 //!
 //! Some recognisers take the sound as it comes and know a word a moment after it was said. Such a
-//! recogniser works on a thread of its own, between the ears and the queue. Its text also shows
-//! where a sentence ends, so a line can be finished although the speaker goes on.
+//! recogniser works on a thread of its own.
+//!
+//! When it writes the lines itself, it stands between the ears and the queue. Its text also shows
+//! where a sentence ends, so a line can be finished although the speaker goes on. When it only
+//! writes a draft, it stands beside them: the ears finish the lines, another recogniser writes them,
+//! and nobody waits for the draft.
 
 use super::Session;
 use crate::board::Work;
@@ -11,20 +15,23 @@ use crate::text;
 use lingua_audio::dsp::SPEECH_RATE;
 use lingua_providers::{Live, Recognition, Token};
 use lingua_types::{AppError, AppResult, LatencyMode, Word, is_dense_script};
+use std::ops::Range;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 const SAMPLES_PER_MS: usize = SPEECH_RATE as usize / 1000;
-/// When more sound than this waits, the computer is too slow, and the rest of the line is given up.
-const MAX_WAITING: usize = 10 * SPEECH_RATE as usize;
+/// When sound has to wait longer than this, the computer is too slow, and the rest of the line is
+/// given up.
+const MAX_WAITING: Duration = Duration::from_secs(10);
+/// The same for a draft. Nobody can read along with text that comes later.
+const MAX_WAITING_DRAFT: Duration = Duration::from_secs(2);
 
 enum Sound {
-    /// The next sound of the open line.
-    Speech(Speech),
-    /// What the ears would tell the queue if nobody wrote along.
+    /// The next sound of the open line, and when it was heard.
+    Speech(Speech, Instant),
+    /// The ears have finished a line.
     Line(Heard),
 }
 
@@ -33,6 +40,8 @@ pub(super) struct Speech {
     pub index: u64,
     /// Session time of the first sample.
     pub start_ms: i64,
+    /// End of the last word so far.
+    pub speech_end_ms: i64,
     pub samples: Vec<f32>,
     pub level: f32,
 }
@@ -40,73 +49,81 @@ pub(super) struct Speech {
 /// The thread that writes along. It ends when this is dropped.
 pub(super) struct Writer {
     sounds: Sender<Sound>,
-    /// Samples that nobody has listened to yet.
-    waiting: Arc<AtomicUsize>,
-    thread: JoinHandle<()>,
+    thread: JoinHandle<u64>,
+    /// Another recogniser writes the finished lines.
     pub is_draft: bool,
 }
 
 impl Writer {
-    pub fn spawn(session: &Arc<Session>, live: Live) -> AppResult<Self> {
+    /// `first` is the number of the first line.
+    pub fn spawn(session: &Arc<Session>, live: Live, first: u64) -> AppResult<Self> {
         let (sounds, inbox) = channel();
-        let waiting = Arc::new(AtomicUsize::new(0));
         let is_draft = live.is_draft;
+        let session = session.clone();
         let thread = std::thread::Builder::new()
             .name("lingua-write".into())
-            .spawn({
-                let (session, waiting) = (session.clone(), waiting.clone());
-                move || run(&session, live, &inbox, &waiting)
-            })
+            .spawn(move || run(&session, Lines::new(live, first), &inbox))
             .map_err(|error| AppError::internal(format!("The writing thread could not start: {error}")))?;
-        Ok(Self { sounds, waiting, thread, is_draft })
+        Ok(Self { sounds, thread, is_draft })
     }
 
     pub fn hear(&self, speech: Speech) {
-        self.waiting.fetch_add(speech.samples.len(), Ordering::Relaxed);
-        let _ = self.sounds.send(Sound::Speech(speech));
+        let _ = self.sounds.send(Sound::Speech(speech, Instant::now()));
     }
 
     pub fn line(&self, heard: Heard) {
         let _ = self.sounds.send(Sound::Line(heard));
     }
 
-    /// Waits until everything that was heard is written.
-    pub fn finish(self) {
+    /// Waits until everything that was heard is written. Returns the number after the last line.
+    pub fn finish(self) -> u64 {
         drop(self.sounds);
-        if self.thread.join().is_err() {
+        self.thread.join().unwrap_or_else(|_| {
             tracing::error!("the thread that writes along ended unexpectedly");
-        }
+            0
+        })
     }
 }
 
-fn run(session: &Session, live: Live, sounds: &Receiver<Sound>, waiting: &AtomicUsize) {
-    let mut lines = Lines::new(live);
+fn run(session: &Session, mut lines: Lines, sounds: &Receiver<Sound>) -> u64 {
+    let is_draft = lines.live.is_draft;
+    let max_waiting = if is_draft { MAX_WAITING_DRAFT } else { MAX_WAITING };
     let mut out = vec![];
     let mut busy = None;
     // The rest of a line that came too fast, or that the recogniser could not take.
     let mut skipping = false;
     while let Ok(sound) = sounds.recv() {
         if session.cancel.is_cancelled() {
-            return;
+            break;
         }
         let settings = session.settings();
         let rules = Rules::for_mode(settings.recognition.latency_mode);
         let result = match sound {
-            Sound::Speech(speech) => {
-                let late = waiting.fetch_sub(speech.samples.len(), Ordering::Relaxed) > MAX_WAITING;
-                if late && !skipping {
+            Sound::Speech(speech, heard_at) => {
+                if !skipping && heard_at.elapsed() > max_waiting {
                     skipping = true;
-                    session.overloaded(1);
+                    if is_draft {
+                        tracing::info!("the computer is too busy to write along with this line");
+                    } else {
+                        session.overloaded(1);
+                    }
                 }
                 if skipping {
                     continue;
                 }
                 busy.get_or_insert_with(|| session.board.busy(Work::Transcribing));
-                lines.speech(&speech, &rules, settings.recognition.source_language.as_deref(), &mut out)
+                if lines.open.is_none() {
+                    let chosen = settings.recognition.source_language.clone();
+                    // A draft must not wait until the language is certain.
+                    let known = || session.book().language.current().map(str::to_owned);
+                    let language = chosen.or_else(|| is_draft.then(known).flatten());
+                    lines.begin(&speech, language.as_deref());
+                }
+                lines.speech(&speech, &rules, &mut out)
             }
             Sound::Line(heard) => {
                 let ends = !matches!(heard.kind, HeardKind::Preview { .. } | HeardKind::Final { cut: true });
-                let result = lines.line(heard, &rules, &mut out);
+                let result = lines.line(&heard, &rules, &mut out);
                 if ends {
                     skipping = false;
                     busy = None;
@@ -119,9 +136,14 @@ fn run(session: &Session, live: Live, sounds: &Receiver<Sound>, waiting: &Atomic
         }
         if let Err(error) = result {
             skipping = true;
-            session.board.problem("A line could not be recognised", &error);
+            if is_draft {
+                tracing::warn!(%error, "nobody writes along with this line");
+            } else {
+                session.board.problem("A line could not be recognised", &error);
+            }
         }
     }
+    lines.index
 }
 
 /// When a line may end although the speaker goes on. The end of a sentence is always good enough.
@@ -171,11 +193,15 @@ fn longest_pause(tokens: &[Token]) -> Option<usize> {
 /// Cuts the text of a recogniser that writes along into lines.
 struct Lines {
     live: Live,
+    /// Number of the open line, or of the next one.
     index: u64,
     open: Option<Open>,
+    /// End of the last sound.
+    ended_ms: Option<i64>,
 }
 
 /// What was heard since the speaker paused.
+#[derive(Clone)]
 struct Open {
     /// Session time of the first sound.
     began_ms: i64,
@@ -183,6 +209,8 @@ struct Open {
     start_ms: i64,
     /// End of the sound so far.
     now_ms: i64,
+    /// End of the last word so far.
+    speech_end_ms: i64,
     /// Sound of the line. Not kept for a draft, because the ears have it.
     samples: Vec<f32>,
     level: f32,
@@ -192,30 +220,44 @@ struct Open {
     seen: usize,
 }
 
+impl Open {
+    /// Session time of a token.
+    fn moment(&self, token: &Token) -> i64 {
+        self.began_ms + token.at_ms
+    }
+}
+
 impl Lines {
-    fn new(live: Live) -> Self {
-        Self { live, index: 0, open: None }
+    fn new(live: Live, first: u64) -> Self {
+        Self { live, index: first, open: None, ended_ms: None }
     }
 
-    fn speech(&mut self, sound: &Speech, rules: &Rules, language: Option<&str>, out: &mut Vec<Heard>) -> AppResult<()> {
+    /// Somebody starts to speak. `sound` is the first one of the line.
+    fn begin(&mut self, sound: &Speech, language: Option<&str>) {
         let start_ms = sound.start_ms;
-        if self.open.is_none() {
-            self.live.writer.begin(language);
-            if self.live.is_draft {
-                self.index = sound.index;
-            }
+        let silence = self.ended_ms.map(|end_ms| Duration::from_millis((start_ms - end_ms).max(0) as u64));
+        self.live.writer.begin(language, silence);
+        if self.live.is_draft {
+            self.index = sound.index;
         }
-        let open = self.open.get_or_insert_with(|| Open {
+        self.open = Some(Open {
             began_ms: start_ms,
             start_ms,
             now_ms: start_ms,
+            speech_end_ms: start_ms,
             samples: vec![],
             level: 0.0,
             before: 0,
             seen: 0,
         });
+    }
+
+    fn speech(&mut self, sound: &Speech, rules: &Rules, out: &mut Vec<Heard>) -> AppResult<()> {
+        let Some(open) = &mut self.open else { return Ok(()) };
         open.now_ms += (sound.samples.len() / SAMPLES_PER_MS) as i64;
+        open.speech_end_ms = sound.speech_end_ms;
         open.level = open.level.max(sound.level);
+        self.ended_ms = Some(open.now_ms);
         if !self.live.is_draft {
             open.samples.extend_from_slice(&sound.samples);
         }
@@ -228,51 +270,61 @@ impl Lines {
         Ok(())
     }
 
-    fn line(&mut self, heard: Heard, rules: &Rules, out: &mut Vec<Heard>) -> AppResult<()> {
+    fn line(&mut self, heard: &Heard, rules: &Rules, out: &mut Vec<Heard>) -> AppResult<()> {
         let is_draft = self.live.is_draft;
         match heard.kind {
-            // This recogniser shows the open line, but only the other one can finish it early.
-            HeardKind::Preview { settled } => out.extend((is_draft && settled).then_some(heard)),
+            // The words show the open line.
+            HeardKind::Preview { .. } => {}
+            HeardKind::Final { cut: true } if is_draft => self.split(heard, out),
             // The ears had to cut somewhere. The text knows a better place.
-            HeardKind::Final { cut: true } if !is_draft => {}
-            HeardKind::Final { cut: true } => {
-                let (index, end_ms) = (heard.index, heard.end_ms);
-                out.push(heard);
-                self.index = index + 1;
-                if let Some(open) = &mut self.open {
-                    let written = self.live.writer.written();
-                    open.before = written.partition_point(|t| open.began_ms + t.at_ms < end_ms);
-                    open.start_ms = end_ms;
-                }
-                self.show(out);
-            }
+            HeardKind::Final { cut: true } => {}
             HeardKind::Final { cut: false } => {
                 let started = Instant::now();
                 let result = if self.open.is_some() { self.live.writer.finish() } else { Ok(()) };
                 if result.is_ok() {
                     self.look(rules, out);
                 }
-                if is_draft {
-                    out.push(heard);
-                } else {
-                    self.close_last(&heard, started.elapsed().as_millis() as u32, out);
+                if !is_draft {
+                    self.close_last(heard, started.elapsed().as_millis() as u32, out);
                 }
                 self.open = None;
                 return result;
             }
             HeardKind::Discarded => {
                 self.open = None;
-                out.push(Heard { index: if is_draft { heard.index } else { self.index }, ..heard });
+                if !is_draft {
+                    out.push(Heard { index: self.index, ..heard.clone() });
+                }
             }
         }
         Ok(())
     }
 
+    /// The ears have cut the line that a draft belongs to. The rest is shown as the next line.
+    fn split(&mut self, heard: &Heard, out: &mut Vec<Heard>) {
+        self.index = heard.index;
+        if let Some(open) = &mut self.open {
+            let words = open.before..self.live.writer.written().partition_point(|t| open.moment(t) < heard.end_ms);
+            let finished = Open { now_ms: heard.end_ms, speech_end_ms: heard.speech_end_ms, ..open.clone() };
+            open.before = words.end;
+            open.start_ms = heard.end_ms;
+            self.show(&finished, words, out);
+        }
+        self.index += 1;
+        self.show_open(out);
+    }
+
     /// Takes note of new words.
     fn look(&mut self, rules: &Rules, out: &mut Vec<Heard>) {
-        let count = self.live.writer.written().len();
+        let written = self.live.writer.written();
         match &mut self.open {
-            Some(open) if open.seen < count => open.seen = count,
+            Some(open) if open.seen < written.len() => {
+                open.seen = written.len();
+                if self.live.is_draft {
+                    // The last words of a line can come after the ears have cut it.
+                    open.before = written.partition_point(|t| open.moment(t) < open.start_ms);
+                }
+            }
             _ => return,
         }
         while !self.live.is_draft
@@ -281,21 +333,26 @@ impl Lines {
             && let Some(count) = rules.end_of_line(tokens, open.now_ms - open.start_ms)
         {
             // The line ends between its last word and the next one.
-            let end_ms = open.began_ms + (tokens[count - 1].at_ms + tokens[count].at_ms) / 2;
+            let end_ms = (open.moment(&tokens[count - 1]) + open.moment(&tokens[count])) / 2;
             self.close(count, end_ms, 0, out);
         }
-        self.show(out);
+        self.show_open(out);
     }
 
     /// Shows the words of the open line.
-    fn show(&self, out: &mut Vec<Heard>) {
-        let Some(open) = &self.open else { return };
-        let tokens = &self.live.writer.written()[open.before..];
+    fn show_open(&self, out: &mut Vec<Heard>) {
+        if let Some(open) = &self.open {
+            self.show(open, open.before..self.live.writer.written().len(), out);
+        }
+    }
+
+    fn show(&self, open: &Open, tokens: Range<usize>, out: &mut Vec<Heard>) {
+        let tokens = &self.live.writer.written()[tokens];
         if !tokens.is_empty() {
             out.push(Heard {
                 index: self.index,
                 start_ms: open.start_ms,
-                speech_end_ms: open.now_ms,
+                speech_end_ms: open.speech_end_ms,
                 end_ms: open.now_ms,
                 samples: Arc::from([]),
                 level: open.level,
@@ -342,10 +399,9 @@ impl Lines {
 
     /// Text of a line with the times of its words, which count from the start of the line.
     fn recognition(&self, tokens: &[Token], open: &Open, end_ms: i64) -> Recognition {
-        let place = |at_ms: i64| (open.began_ms + at_ms).clamp(open.start_ms, end_ms) - open.start_ms;
         let mut words: Vec<Word> = vec![];
         for token in tokens {
-            let at_ms = place(token.at_ms);
+            let at_ms = open.moment(token).clamp(open.start_ms, end_ms) - open.start_ms;
             let text = token.text.trim_start();
             let continues = text.len() == token.text.len() && !text.starts_with(is_dense_script);
             match words.last_mut() {
@@ -382,13 +438,16 @@ mod tests {
         fn new(dialogue: Dialogue, is_draft: bool) -> Self {
             let live = Live { writer: Box::new(FakeWriter::new(dialogue)), is_draft };
             let rules = Rules::for_mode(LatencyMode::Balanced);
-            Self { lines: Lines::new(live), rules, now_ms: 1_000, out: vec![] }
+            Self { lines: Lines::new(live, 0), rules, now_ms: 1_000, out: vec![] }
         }
 
         fn speak(&mut self, index: u64, ms: i64) {
             for _ in 0..ms / 32 {
-                let speech = Speech { index, start_ms: self.now_ms, samples: vec![0.1; FRAME], level: 0.1 };
-                self.lines.speech(&speech, &self.rules, Some("en"), &mut self.out).unwrap();
+                let speech = speech(index, self.now_ms, FRAME);
+                if self.lines.open.is_none() {
+                    self.lines.begin(&speech, Some("en"));
+                }
+                self.lines.speech(&speech, &self.rules, &mut self.out).unwrap();
                 self.now_ms += 32;
             }
         }
@@ -404,7 +463,7 @@ mod tests {
                 kind,
                 written: None,
             };
-            self.lines.line(heard, &self.rules, &mut self.out).unwrap();
+            self.lines.line(&heard, &self.rules, &mut self.out).unwrap();
         }
 
         fn pause(&mut self) {
@@ -425,6 +484,11 @@ mod tests {
 
     fn line(index: u64, text: &str) -> (u64, String) {
         (index, text.to_owned())
+    }
+
+    fn speech(index: u64, start_ms: i64, samples: usize) -> Speech {
+        let speech_end_ms = start_ms + (samples / SAMPLES_PER_MS) as i64;
+        Speech { index, start_ms, speech_end_ms, samples: vec![0.1; samples], level: 0.1 }
     }
 
     #[test]
@@ -511,31 +575,70 @@ mod tests {
     #[test]
     fn a_draft_leaves_the_lines_to_the_ears() {
         let words = vec![(200, " Where have you been?"), (900, " I"), (1_200, " waited.")];
-        let mut desk = Desk::new(vec![words], true);
+        let mut desk = Desk::new(vec![words, vec![(100, " Yes")]], true);
         desk.speak(4, 1_536);
-        assert!(desk.finished().is_empty());
-        desk.line(4, HeardKind::Preview { settled: false }, 0);
-        desk.line(4, HeardKind::Preview { settled: true }, 0);
-        let kinds: Vec<_> = desk.out.iter().filter(|h| h.written.is_none()).map(|h| h.kind).collect();
-        assert_eq!(kinds, [HeardKind::Preview { settled: true }], "the draft replaces the other previews");
-
+        assert_eq!(desk.texts(false).last(), Some(&line(4, "Where have you been? I waited.")));
+        // The ears cut before the second sentence.
         desk.line(4, HeardKind::Final { cut: true }, 1_800);
-        assert_eq!(desk.texts(false).last(), Some(&line(5, "I waited.")));
+        let shown = desk.texts(false);
+        assert_eq!(shown[shown.len() - 2..], [line(4, "Where have you been?"), line(5, "I waited.")]);
         desk.line(5, HeardKind::Final { cut: false }, 2_536);
-        let finished = desk.finished();
-        assert_eq!(finished.iter().map(|h| h.index).collect::<Vec<_>>(), [4, 5]);
-        assert!(finished.iter().all(|h| h.written.is_none()), "somebody else writes the finished line");
+        desk.speak(6, 640);
+        assert_eq!(desk.texts(false).last(), Some(&line(6, "Yes")));
+        desk.line(6, HeardKind::Discarded, 0);
+        assert!(desk.lines.open.is_none());
+        let kinds = desk.out.iter().map(|h| h.kind).collect::<Vec<_>>();
+        assert!(kinds.iter().all(|k| *k == HeardKind::Preview { settled: false }), "somebody else finishes the lines");
+    }
+
+    #[test]
+    fn late_words_stay_out_of_the_next_line() {
+        // The word "been?" is written after the ears have finished its line.
+        let mut desk = Desk::new(vec![vec![(200, " Where have you"), (900, " been?"), (1_100, " I waited.")]], true);
+        desk.speak(0, 1_088);
+        desk.line(0, HeardKind::Final { cut: true }, 2_000);
+        assert_eq!(desk.texts(false), [line(0, "Where have you"), line(0, "Where have you")]);
+        desk.speak(1, 512);
+        assert_eq!(desk.texts(false).last(), Some(&line(1, "I waited.")));
+        assert_eq!(desk.out.last().unwrap().start_ms, 2_000);
+    }
+
+    #[test]
+    fn the_last_words_of_a_draft_come_with_its_line() {
+        let mut desk = Desk::new(vec![vec![(200, " Where are"), (700, " you?")], vec![(200, " Here.")]], true);
+        desk.speak(0, 768);
+        assert_eq!(desk.texts(false), [line(0, "Where are")]);
+        desk.line(0, HeardKind::Final { cut: false }, 1_768);
+        assert_eq!(desk.texts(false).last(), Some(&line(0, "Where are you?")));
+        desk.speak(1, 640);
+        assert_eq!(desk.texts(false).last(), Some(&line(1, "Here.")));
+    }
+
+    #[test]
+    fn a_writer_learns_how_long_nobody_spoke() {
+        let writer = FakeWriter::new(vec![]);
+        let silences = writer.silences.clone();
+        let mut lines = Lines::new(Live { writer: Box::new(writer), is_draft: true }, 0);
+        let (rules, mut out) = (Rules::for_mode(LatencyMode::Balanced), vec![]);
+        // The second line starts with sound that the first one had already.
+        for (index, start_ms) in [(0, 1_000), (1, 1_020), (2, 3_052)] {
+            let speech = speech(index, start_ms, FRAME);
+            lines.begin(&speech, None);
+            lines.speech(&speech, &rules, &mut out).unwrap();
+        }
+        assert_eq!(*silences.lock().unwrap(), [None, Some(Duration::ZERO), Some(Duration::from_secs(2))]);
     }
 
     #[test]
     fn a_failure_ends_the_line() {
         let mut writer = FakeWriter::new(vec![vec![(0, " Oh")], vec![]]);
         writer.fails_after = 1;
-        let mut lines = Lines::new(Live { writer: Box::new(writer), is_draft: false });
+        let mut lines = Lines::new(Live { writer: Box::new(writer), is_draft: false }, 0);
         let (rules, mut out) = (Rules::for_mode(LatencyMode::Balanced), vec![]);
-        let speech = Speech { index: 0, start_ms: 0, samples: vec![0.1; FRAME * 12], level: 0.1 };
-        lines.speech(&speech, &rules, None, &mut out).unwrap();
-        assert!(lines.speech(&speech, &rules, None, &mut out).is_err());
+        let speech = speech(0, 0, FRAME * 12);
+        lines.begin(&speech, None);
+        lines.speech(&speech, &rules, &mut out).unwrap();
+        assert!(lines.speech(&speech, &rules, &mut out).is_err());
         assert!(lines.open.is_none());
     }
 

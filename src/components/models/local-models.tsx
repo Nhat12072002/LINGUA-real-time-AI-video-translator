@@ -14,6 +14,11 @@ import { useLocalModels } from "./store";
 
 const GROUPS: { kind: LocalModelKind; description: string }[] = [
   { kind: "recognition", description: "Turns what is said into text. With several models, LINGUA takes the best one for the language." },
+  {
+    kind: "instant_text",
+    description:
+      "Writes the words down while they are spoken. The speech recognition above then goes over every finished line.",
+  },
   { kind: "translation", description: "Turns the text into your language, with an eye on the whole conversation." },
   {
     kind: "quick_translation",

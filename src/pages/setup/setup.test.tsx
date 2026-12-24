@@ -124,7 +124,7 @@ async function open({ installed = [], connections = [HERE], settings: change }: 
         const extra = isMissing("speakers") ? ["speakers"] : [];
         return {
           ...ready,
-          recognition: { ...heard, missingModels: [...heard.missingModels, ...extra] },
+          recognition: { ...heard, optionalModels: extra },
           translation: state("translation", "translated", translation.service.connectionId === "local"),
         };
       },
@@ -153,7 +153,7 @@ const services = async () => {
 it("downloads what is missing in the background and offers the start on every step as soon as it is there", async () => {
   const { backend, report } = await open();
   await userEvent.click(button("Continue"));
-  await userEvent.click(await screen.findByRole("button", { name: "Download" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Download 1.5 GB" }));
   // The model that tells speakers apart belongs to it, because that is switched on.
   expect(backend.argsOf("download_models")).toEqual([{ ids: ["heard", "translated", "speakers"] }]);
 
@@ -251,6 +251,7 @@ it("lets a translation start without the model that tells speakers apart", async
   await open({ installed: ["heard", "translated"] });
   await userEvent.click(button(/^Good to know/));
   expect(await heading("Everything is ready")).toBeInTheDocument();
-  expect(await screen.findByText(/Optional: tell speakers apart/)).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Extras for LINGUA" })).toBeInTheDocument();
+  expect(screen.getByRole("checkbox", { name: /Gives every speaker a colour and a voice/ })).toBeChecked();
   expect(button("Start translating")).toBeEnabled();
 });

@@ -94,6 +94,18 @@ pub enum SegmentEvent {
     Discarded { index: u64 },
 }
 
+/// Sound of the open line that nobody has seen yet.
+#[derive(Debug, PartialEq)]
+pub struct Fresh<'a> {
+    /// Number of the line.
+    pub index: u64,
+    /// Time of the first sample.
+    pub start_ms: i64,
+    /// End of the last word so far. It stays the same as long as nobody speaks.
+    pub speech_end_ms: i64,
+    pub samples: &'a [f32],
+}
+
 struct Open {
     index: u64,
     /// Frame number of the first frame in `samples`.
@@ -146,6 +158,16 @@ impl Segmenter {
     /// Applies to the next line. Call [`Segmenter::flush`] first.
     pub fn set_config(&mut self, config: SegmenterConfig) {
         self.config = config;
+    }
+
+    /// Number of the next line.
+    pub fn next_index(&self) -> u64 {
+        self.next_index
+    }
+
+    /// The next line gets this number at least, because somebody else has used the ones before it.
+    pub fn count_from(&mut self, index: u64) {
+        self.next_index = self.next_index.max(index);
     }
 
     /// True while somebody speaks, including short pauses.
@@ -212,14 +234,17 @@ impl Segmenter {
         }
     }
 
-    /// Sound of the open line that this function did not return before, with the number of the line
-    /// and the time of the first sample.
-    pub fn fresh(&mut self) -> Option<(u64, i64, &[f32])> {
+    /// Sound of the open line that this function did not return before.
+    pub fn fresh(&mut self) -> Option<Fresh<'_>> {
         let open = self.open.as_mut()?;
         open.announced = true;
         let from = std::mem::replace(&mut open.taken, open.samples.len());
-        let start_ms = self.offset_ms + frame_ms(open.first_frame) + (from * 1000 / SPEECH_RATE as usize) as i64;
-        Some((open.index, start_ms, &open.samples[from..]))
+        Some(Fresh {
+            index: open.index,
+            start_ms: self.offset_ms + frame_ms(open.first_frame) + (from * 1000 / SPEECH_RATE as usize) as i64,
+            speech_end_ms: self.offset_ms + frame_ms(open.speech_end(open.speech.len())),
+            samples: &open.samples[from..],
+        })
     }
 
     /// Finishes the open line, for example when the session stops.
@@ -476,14 +501,43 @@ mod tests {
         for i in 0..frames(9_000) {
             // Every frame has a value of its own. The third one is the first with speech.
             s.push(&[i as f32; FRAME_LEN], i > 2, &mut events);
-            if let Some((index, start_ms, samples)) = s.fresh() {
-                taken.push((index, start_ms, samples[0], samples.len()));
+            if let Some(fresh) = s.fresh() {
+                assert_eq!(fresh.speech_end_ms, frame_ms(i as u64 + 1), "somebody speaks all the time");
+                taken.push((fresh.index, fresh.start_ms, fresh.samples[0], fresh.samples.len()));
             }
         }
         assert_eq!(taken[0], (0, 0, 0.0, 4 * FRAME_LEN), "the sound before the first word belongs to the line");
         assert!(taken[1..].iter().enumerate().all(|(i, t)| (t.1, t.2) == (frame_ms(i as u64 + 4), i as f32 + 4.0)));
         assert_eq!(taken.last().unwrap().0, 1, "the line is cut because it is too long");
         assert_eq!(finished(&events).len(), 1);
+    }
+
+    #[test]
+    fn fresh_sound_and_the_preview_of_a_pause_agree_about_the_last_word() {
+        let mut s = Segmenter::new(SegmenterConfig::for_mode(LatencyMode::Balanced));
+        let (mut events, mut ends) = (vec![], vec![]);
+        for i in 0..frames(960) {
+            s.push(&[0.1; FRAME_LEN], i < frames(640), &mut events);
+            ends.extend(s.fresh().map(|fresh| fresh.speech_end_ms));
+        }
+        assert_eq!(ends_of_speech(&events), [(0, 640, true)]);
+        assert_eq!(ends.iter().filter(|end| **end == 640).count() as u32, frames(960) - frames(640) + 1);
+    }
+
+    #[test]
+    fn numbers_are_never_used_twice() {
+        let mut s = Segmenter::new(SegmenterConfig::for_mode(LatencyMode::Balanced));
+        let speak = |s: &mut Segmenter| {
+            let mut events = vec![];
+            (0..frames(320)).for_each(|_| s.push(&[0.1; FRAME_LEN], true, &mut events));
+            s.flush(&mut events);
+            ends_of_speech(&events)[0].0
+        };
+        assert_eq!((speak(&mut s), s.next_index()), (0, 1));
+        s.count_from(5);
+        assert_eq!((speak(&mut s), s.next_index()), (5, 6));
+        s.count_from(3);
+        assert_eq!(speak(&mut s), 6, "the count never goes back");
     }
 
     #[test]

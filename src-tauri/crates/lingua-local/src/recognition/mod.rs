@@ -6,7 +6,9 @@
 mod automatic;
 pub mod cohere;
 mod engine;
+mod live;
 mod local;
+mod nemotron;
 mod split;
 mod words;
 
@@ -14,6 +16,7 @@ mod words;
 mod real_models;
 
 pub use automatic::AutomaticRecognizer;
+pub use live::LiveModel;
 pub use local::LocalRecognizer;
 
 use lingua_types::{AppError, AppResult, Capabilities, ErrorCode, LANGUAGES, Language, find_language};

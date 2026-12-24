@@ -114,9 +114,9 @@ it("says which service needs attention", async () => {
   await startApp({
     commands: {
       setup_status: () => ({
-        recognition: { service: "recognition", ready: false, provider: null, problem, missingModels: ["m"] },
-        translation: { service: "translation", ready: true, provider: null, problem: null, missingModels: [] },
-        speech: { service: "speech", ready: false, provider: null, problem, missingModels: [] },
+        recognition: { service: "recognition", ready: false, provider: null, problem, missingModels: ["m"], optionalModels: [] },
+        translation: { service: "translation", ready: true, provider: null, problem: null, missingModels: [], optionalModels: [] },
+        speech: { service: "speech", ready: false, provider: null, problem, missingModels: [], optionalModels: [] },
       }),
     },
   });

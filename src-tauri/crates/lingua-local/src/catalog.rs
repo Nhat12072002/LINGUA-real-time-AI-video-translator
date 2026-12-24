@@ -218,6 +218,36 @@ const MODELS: &[CatalogEntry] = &[
         ),
     },
     CatalogEntry {
+        id: "nemotron-streaming-0.6b",
+        kind: LocalModelKind::InstantText,
+        name: "Nemotron 3.5 Streaming",
+        description: "Writes words down while they are spoken, and the quick translation follows them. The finished \
+                      line still comes from the more careful model. For computers with 16 GB of memory or more. Made \
+                      by NVIDIA.",
+        languages: &[
+            "en", "es", "zh-Hans", "hi", "ar", "fr", "de", "ja", "ru", "pt", "ko", "it", "nl", "pl", "tr", "uk", "ro",
+            "cs", "hu", "sv", "da", "fi", "sk", "hr", "bg", "vi", "et", "no",
+        ],
+        license: "OpenMDW-1.1",
+        license_url: "https://openmdw.ai/license/1-1/",
+        source_url: "https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b",
+        speed: 5,
+        quality: 3,
+        recommended: false,
+        revision: "424ce58898995b713f84341f2e1492f9207a26aa",
+        files: hugging_face!(
+            "csukuangfj2/sherpa-onnx-nemotron-3.5-asr-streaming-0.6b-320ms-int8-2026-06-11",
+            "424ce58898995b713f84341f2e1492f9207a26aa",
+            "",
+            [
+                ("encoder.int8.onnx", 657_601_518, "f79c3fcc149f268b54b7d5754bdc2ba5c47c16b1fc70d15728a56f6efbf60ca5"),
+                ("decoder.int8.onnx", 14_978_075, "19f9c98fc6d0a2c33a65a43b36fdb2e914c26c0aa9764be3aebc502a1e982fb0"),
+                ("joiner.int8.onnx", 9_504_438, "4101c7c679a0bc30483794b27a059e34e79232aa2068d78d51231a22c8b0d7ce"),
+                ("tokens.txt", 131_440, "729cc103155bafa785f9cd45746cd41cabe97eab7182fc04d594129587958f8a"),
+            ]
+        ),
+    },
+    CatalogEntry {
         id: "hy-mt3-1.8b",
         kind: LocalModelKind::Translation,
         name: "Hy-MT3 1.8B",

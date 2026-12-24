@@ -64,13 +64,16 @@ export interface Setup {
   missing: ServiceState[];
   /** Local models that have to be downloaded for the current mode, without duplicates. */
   missingModels: string[];
+  /** Local models that would help in the current mode, although it works without them. */
+  optionalModels: string[];
   refresh: () => Promise<void>;
 }
 
 export function useSetup(): Setup {
   const { status, checking, error } = useBackend((backend) => backend.setup);
   const features = useSettings((settings) => settings.features);
-  const missing = status ? requiredServices(features).map((kind) => status[kind]).filter((service) => !service.ready) : [];
+  const needed = status ? requiredServices(features).map((kind) => status[kind]) : [];
+  const missing = needed.filter((service) => !service.ready);
   return {
     status,
     checking,
@@ -78,6 +81,7 @@ export function useSetup(): Setup {
     ready: status !== null && missing.length === 0,
     missing,
     missingModels: [...new Set(missing.flatMap((service) => service.missingModels))],
+    optionalModels: [...new Set(needed.flatMap((service) => service.optionalModels))],
     refresh: refreshSetup,
   };
 }

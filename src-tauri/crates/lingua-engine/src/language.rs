@@ -80,6 +80,11 @@ pub fn detect(text: &str) -> Option<LanguageGuess> {
     Some(LanguageGuess { code: code.into(), confidence: Some(info.confidence() as f32) })
 }
 
+/// Language of a text that leaves no doubt about it.
+pub fn evident(text: &str) -> Option<String> {
+    detect(text).filter(|guess| guess.confidence.is_some_and(|c| c >= CERTAIN)).map(|guess| guess.code)
+}
+
 /// Frequent characters that simplified Chinese writes differently.
 const TRADITIONAL: &str =
     "這們個來時說國會對學過還後沒麼開發經點長見問現實間關無話動樣於種應將兩業電機義從當車頭給讓嗎誰請謝難歡愛聽買賣錢";

@@ -418,6 +418,7 @@ const notReady = (service: ServiceKind, problem: AppError, missingModels: string
   provider: null,
   problem,
   missingModels,
+  optionalModels: [],
 });
 
 it("leads from a missing key straight to the field for it, or to this computer", async () => {

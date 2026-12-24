@@ -127,8 +127,8 @@ impl<T> Slot<T> {
 /// Lines and what was learned from them.
 #[derive(Default)]
 pub(crate) struct Book {
+    /// In the order of the dialogue.
     lines: BTreeMap<i64, TranscriptSegment>,
-    next: i64,
     /// For lines that nobody has finished: the words that their visible translation belongs to.
     drafts: BTreeMap<i64, String>,
     pub conversation: Conversation,
@@ -457,11 +457,9 @@ impl Session {
         self.stages().voice.clone()
     }
 
-    /// Adds a line at the end of the dialogue.
-    fn add(&self, book: &mut Book, fill: impl FnOnce(&mut TranscriptSegment)) -> TranscriptSegment {
+    /// Adds a line with a new number.
+    fn add(&self, book: &mut Book, sequence: i64, fill: impl FnOnce(&mut TranscriptSegment)) -> TranscriptSegment {
         let now = unix_ms();
-        let sequence = book.next;
-        book.next += 1;
         let mut line = TranscriptSegment {
             id: new_id(),
             session_id: self.id.clone(),

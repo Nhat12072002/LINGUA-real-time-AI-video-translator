@@ -266,6 +266,16 @@ pub fn join(carried: &str, text: &str) -> String {
     format!("{carried}{}{text}", if dense { "" } else { " " })
 }
 
+/// Adds a word that somebody wrote along after a careful text. A small letter shows that the
+/// sentence had not ended.
+pub fn append(text: &str, word: &str) -> String {
+    if word.starts_with(char::is_lowercase) || text.is_empty() {
+        return join(text, word);
+    }
+    let space = if word.starts_with(is_dense_script) { "" } else { " " };
+    format!("{text}{space}{word}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -377,6 +387,15 @@ mod tests {
         assert_eq!(join("But you", "never listen."), "But you never listen.");
         assert_eq!(join("私は", "行きます。"), "私は行きます。");
         assert_eq!(join("", "Hi"), "Hi");
+    }
+
+    #[test]
+    fn words_go_on_after_a_text_that_seemed_complete() {
+        assert_eq!(append("I was going.", "to"), "I was going to");
+        assert_eq!(append("I was going.", "Then"), "I was going. Then");
+        assert_eq!(append("I paid", "10"), "I paid 10");
+        assert_eq!(append("私は行きます。", "明日"), "私は行きます。明日");
+        assert_eq!(append("", "Hi"), "Hi");
     }
 
     #[test]

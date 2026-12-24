@@ -9,9 +9,11 @@ import type { DownloadProgress, LocalModel } from "@/types";
 import { describeDownload } from "./describe";
 import { DownloadPanel } from "./download-panel";
 import { LocalModels } from "./local-models";
-import { QuickOffer } from "./quick-offer";
+import { decline } from "./declined";
+import { SpeedOffer } from "./speed-offer";
 
 afterEach(disconnect);
+afterEach(() => decline(["words", "quick-vi", "quick-ja", "s"], true));
 
 const model = (id: string, kind: LocalModel["kind"], change: Partial<LocalModel> = {}): LocalModel => ({
   id,
@@ -41,7 +43,7 @@ const progress = (modelId: string, state: DownloadProgress["state"], part = 0): 
 
 /**
  * The list changes like in the real backend: a finished download is installed, a deleted model is not.
- * `extras` are models that translation works without.
+ * `extras` are models that LINGUA works without.
  */
 async function open(ui: React.ReactNode, first: LocalModel[], extras: string[] = []) {
   let models = first;
@@ -56,7 +58,7 @@ async function open(ui: React.ReactNode, first: LocalModel[], extras: string[] =
       setup_status: () => {
         const setup = readySetup();
         const missing = extras.filter((id) => !models.some((entry) => entry.id === id && entry.installed));
-        return { ...setup, translation: { ...setup.translation, missingModels: missing } };
+        return { ...setup, recognition: { ...setup.recognition, optionalModels: missing } };
       },
     },
   });
@@ -124,7 +126,7 @@ it("downloads all missing models with one click and remembers the finished ones"
   const models = [model("a", "recognition"), model("t", "translation"), model("v", "voice")];
   const { backend, report, rerender } = await open(<DownloadPanel modelIds={["a", "t"]} />, models);
   expect(screen.getByRole("heading")).toHaveTextContent("LINGUA needs 2 models, 1.0 GB");
-  await userEvent.click(button("Download"));
+  await userEvent.click(button("Download 1.0 GB"));
   expect(backend.argsOf("download_models")).toEqual([{ ids: ["a", "t"] }]);
 
   await report(progress("a", "installed", 1));
@@ -138,6 +140,43 @@ it("downloads all missing models with one click and remembers the finished ones"
 
   await report(progress("t", "installed", 1));
   expect(screen.getByRole("heading")).toHaveTextContent("All models are ready");
+});
+
+it("lets the user leave out what LINGUA works without, and remembers that", async () => {
+  const models = [model("a", "recognition"), model("words", "instant_text"), model("s", "speaker_identification")];
+  const panel = <DownloadPanel modelIds={["a"]} optionalIds={["words", "s"]} />;
+  const { backend, report, unmount } = await open(panel, models);
+  // The size of what is needed stands apart from the size of the whole download.
+  expect(screen.getByRole("heading")).toHaveTextContent("LINGUA needs 1 model, 500 MB");
+  expect(button("Download 1.5 GB")).toBeInTheDocument();
+  const words = screen.getByRole("checkbox", { name: "Model words: Shows words while they are spoken" });
+  expect(words).toBeChecked();
+  await userEvent.click(words);
+  await userEvent.click(button("Download 1.0 GB"));
+  expect(backend.argsOf("download_models")).toEqual([{ ids: ["a", "s"] }]);
+
+  await report(progress("a", "downloading", 0.5));
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  await report(progress("a", "installed", 1));
+  await report(progress("s", "installed", 1));
+  expect(screen.getByRole("heading")).toHaveTextContent("All models are ready");
+  unmount();
+
+  render(<DownloadPanel modelIds={[]} optionalIds={["words"]} />, { wrapper: TooltipProvider });
+  expect(screen.getByRole("heading")).toHaveTextContent("Extras for LINGUA");
+  expect(screen.getByRole("checkbox", { name: /Model words/ })).not.toBeChecked();
+  expect(button("Download")).toBeDisabled();
+});
+
+it("forgets a model that is not wanted any more, but not one that is loading", async () => {
+  const models = [model("a", "recognition"), model("b", "recognition"), model("c", "recognition")];
+  const { report, rerender } = await open(<DownloadPanel modelIds={["a", "b"]} />, models);
+  await report(progress("a", "downloading", 0.5));
+  rerender(<DownloadPanel modelIds={["c"]} />);
+  expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "Model aSpeech recognition50 %",
+    "Model cSpeech recognition500 MB",
+  ]);
 });
 
 const pack = (language: string, change: Partial<LocalModel> = {}) =>
@@ -173,24 +212,26 @@ it("lists the quick packs by language, and the ones for the chosen languages fir
   );
 });
 
-it("offers the quick packs when everything else is ready, and says when they are there", async () => {
-  const { backend, report } = await open(<QuickOffer />, [pack("vi"), pack("ja")], ["quick-vi", "quick-ja"]);
-  expect(screen.getByRole("region")).toHaveTextContent("Read along while people are still speaking.");
-  await userEvent.click(button("Download 80 MB"));
-  expect(backend.argsOf("download_models")).toEqual([{ ids: ["quick-vi", "quick-ja"] }]);
+it("offers with one click what makes LINGUA faster, and says when it is there", async () => {
+  const models = [model("words", "instant_text"), pack("vi"), pack("ja"), model("s", "speaker_identification")];
+  const { backend, report } = await open(<SpeedOffer />, models, models.map(({ id }) => id));
+  expect(screen.getByRole("region")).toHaveTextContent("LINGUA can be faster. Two helpers write and translate");
+  await userEvent.click(button("Download 580 MB"));
+  expect(backend.argsOf("download_models")).toEqual([{ ids: ["words", "quick-vi", "quick-ja"] }]);
+  await report(progress("words", "installed", 1));
   await report(progress("quick-vi", "installed", 1));
   await report({ ...progress("quick-ja", "downloading"), downloadedBytes: 20_000_000 });
-  expect(screen.getByText(/^60 MB of 80 MB/)).toBeInTheDocument();
+  expect(screen.getByText(/^560 MB of 580 MB/)).toBeInTheDocument();
   await report(progress("quick-ja", "installed", 1));
-  expect(screen.getByRole("region")).toHaveTextContent("The quick translation is ready.");
+  expect(screen.getByRole("region")).toHaveTextContent("LINGUA is faster now.");
 });
 
-it("does not offer the quick packs again after a no, and not without a need", async () => {
-  const { unmount } = await open(<QuickOffer />, [pack("vi")], ["quick-vi"]);
-  await userEvent.click(button("Not now"));
+it("does not offer the same again after a no", async () => {
+  const { unmount } = await open(<SpeedOffer />, [pack("vi")], ["quick-vi"]);
+  await userEvent.click(button("No, thanks"));
   expect(screen.queryByRole("region")).not.toBeInTheDocument();
   unmount();
-  render(<QuickOffer />, { wrapper: TooltipProvider });
+  render(<SpeedOffer />, { wrapper: TooltipProvider });
   expect(screen.queryByRole("region")).not.toBeInTheDocument();
 });
 

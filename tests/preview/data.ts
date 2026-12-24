@@ -40,9 +40,9 @@ export const SERVICES = {
 } satisfies Record<string, ActiveService>;
 
 export const setup: SetupStatus = {
-  recognition: { service: "recognition", ready: true, provider: SERVICES.recognition, problem: null, missingModels: [] },
-  translation: { service: "translation", ready: true, provider: SERVICES.translation, problem: null, missingModels: [] },
-  speech: { service: "speech", ready: true, provider: SERVICES.speech, problem: null, missingModels: [] },
+  recognition: { service: "recognition", ready: true, provider: SERVICES.recognition, problem: null, missingModels: [], optionalModels: [] },
+  translation: { service: "translation", ready: true, provider: SERVICES.translation, problem: null, missingModels: [], optionalModels: [] },
+  speech: { service: "speech", ready: true, provider: SERVICES.speech, problem: null, missingModels: [], optionalModels: [] },
 };
 
 export const setupWithoutModels: SetupStatus = {
@@ -544,6 +544,7 @@ export const localModels: LocalModel[] = [
     speed: 3,
   }),
   model("whisper-small", "recognition", "Whisper small", "Recognises speech in 99 languages and detects the language by itself. For languages that the other models do not know. Slow on a laptop, and weak in Vietnamese.", 376, { languages: EVERY.filter((code) => code !== "yue"), license: "MIT", speed: 2, quality: 3 }),
+  model("nemotron-streaming-0.6b", "instant_text", "Nemotron 3.5 Streaming", "Writes words down while they are spoken, and the quick translation follows them. The finished line still comes from the more careful model. For computers with 16 GB of memory or more. Made by NVIDIA.", 682, { languages: "en es zh-Hans hi ar fr de ja ru pt ko it nl pl tr uk ro cs hu sv da fi sk hr bg vi et no".split(" "), license: "OpenMDW-1.1", speed: 5, quality: 3, installed: true }),
   model("hy-mt3-1.8b", "translation", "Hy-MT3 1.8B", "Translates between all languages of LINGUA and takes the conversation into account. A subtitle line takes one to two seconds on a laptop.", 1264, { recommended: true, installed: true, speed: 3 }),
   model("supertonic-3", "voice", "Supertonic 3", "Ten natural voices, five female and five male, that speak 31 languages, Vietnamese included. Does not speak Chinese, Thai or Malay.", 146, { languages: "en ko ja ar bg cs da de el es et fi fr hi hr hu id it lt lv nl pl pt ro ru sk sl sv tr uk vi".split(" "), recommended: true, license: "OpenRAIL-M" }),
   model("piper-vi-vais1000", "voice", "Piper Vietnamese", "One female voice with a northern accent that speaks only Vietnamese. Small and quick, but it sounds plainer than Supertonic.", 64, { languages: ["vi"], license: "CC-BY-4.0", speed: 5, quality: 3 }),

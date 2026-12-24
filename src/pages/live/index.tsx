@@ -1,5 +1,5 @@
 import { PanelRight, Play, Square } from "lucide-react";
-import { QuickOffer } from "@/components/models/quick-offer";
+import { SpeedOffer } from "@/components/models/speed-offer";
 import { Page } from "@/components/page";
 import { Button, IconButton } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -51,7 +51,7 @@ export default function LivePage() {
           <Toolbar showMode={!isOpen} />
           <Stage sound={sound} />
           <Problems sound={sound} showNeeds={!showsNeeds} />
-          {!active && <QuickOffer className="shrink-0" />}
+          {!active && <SpeedOffer className="shrink-0" />}
           {showsNeeds ? <Needs /> : <Dialogue sound={sound} />}
           <Performance />
           {hasVoice && !isOpen && <AiVoiceNote className="shrink-0" />}

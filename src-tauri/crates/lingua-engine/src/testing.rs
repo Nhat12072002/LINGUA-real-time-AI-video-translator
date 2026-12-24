@@ -285,6 +285,8 @@ pub struct Script {
     pub dialogue: Mutex<Option<Dialogue>>,
     /// `transcribe` writes the finished lines, although somebody writes along.
     pub is_draft: AtomicBool,
+    /// Lines wait to be recognised as long as this is set.
+    pub hold_recognition: AtomicBool,
     /// Answers for translations. When it is empty, translation works.
     pub translations: Mutex<VecDeque<AppError>>,
     pub translated: Mutex<Vec<TranslationRequest>>,
@@ -321,6 +323,8 @@ pub struct FakeWriter {
     words: Vec<(i64, &'static str)>,
     samples: usize,
     written: Vec<Token>,
+    /// What `begin` was told.
+    pub silences: Arc<Mutex<Vec<Option<Duration>>>>,
     /// Refuses the sound after so many calls.
     pub fails_after: usize,
 }
@@ -331,7 +335,7 @@ impl FakeWriter {
 
     pub fn new(dialogue: Dialogue) -> Self {
         let dialogue = dialogue.into();
-        Self { dialogue, words: vec![], samples: 0, written: vec![], fails_after: usize::MAX }
+        Self { dialogue, words: vec![], samples: 0, written: vec![], silences: Arc::default(), fails_after: usize::MAX }
     }
 
     fn write(&mut self, until_ms: i64) {
@@ -341,7 +345,8 @@ impl FakeWriter {
 }
 
 impl LiveRecognizer for FakeWriter {
-    fn begin(&mut self, _: Option<&str>) {
+    fn begin(&mut self, _: Option<&str>, silence: Option<Duration>) {
+        lock(&self.silences).push(silence);
         self.words = self.dialogue.pop_front().unwrap_or_default();
         (self.samples, self.written) = (0, vec![]);
     }
@@ -445,6 +450,9 @@ impl SpeechRecognizer for Worker {
         if request.preview {
             self.0.previews.fetch_add(1, Ordering::Relaxed);
             return Ok(text("so far".into()));
+        }
+        while self.0.hold_recognition.load(Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
         }
         pause(&self.0.recognition_ms).await;
         lock(&self.0.hints).push(request);

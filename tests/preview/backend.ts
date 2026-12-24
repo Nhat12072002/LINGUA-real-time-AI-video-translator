@@ -169,22 +169,25 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
       const connection = connections.find((entry) => entry.id === connectionId);
       if (connection && connection.kind !== "local") {
         const provider = { connectionId, name: connection.name, model: null, isLocal: connection.builtin };
-        return { ...state, provider, missingModels: extra };
+        return { ...state, provider, optionalModels: extra };
       }
-      if (!isMissing(id)) return { ...state, missingModels: extra };
+      if (!isMissing(id)) return { ...state, optionalModels: extra };
       const name = data.localModels.find((model) => model.id === id)?.name ?? id;
       const problem = appError("model_not_installed", `${name} is not installed.`, "Download it in the setup.");
-      return { ...state, ready: false, problem, missingModels: [id, ...extra] };
+      return { ...state, ready: false, problem, missingModels: [id], optionalModels: extra };
     };
     const { recognition, translation, dubbing } = settings;
-    const speakers = recognition.identifySpeakers && isMissing("campplus") ? ["campplus"] : [];
+    const helpers = [
+      ...(recognition.identifySpeakers && isMissing("campplus") ? ["campplus"] : []),
+      ...(recognition.livePreview && isMissing("nemotron-streaming-0.6b") ? ["nemotron-streaming-0.6b"] : []),
+    ];
     const voice = dubbing.voices[translation.targetLanguage]?.connectionId ?? dubbing.service.connectionId;
     const quick = [recognition.sourceLanguage, translation.targetLanguage]
       .filter((language) => language !== null && language !== "en")
       .map((language) => `quick-${language}`)
       .filter((id) => recognition.livePreview && models.some((model) => model.id === id && !model.installed));
     return {
-      recognition: check(data.setup.recognition, recognition.service.connectionId, "cohere-transcribe-2-nano", speakers),
+      recognition: check(data.setup.recognition, recognition.service.connectionId, "cohere-transcribe-2-nano", helpers),
       translation: check(data.setup.translation, translation.service.connectionId, "hy-mt3-1.8b", quick),
       speech: check(data.setup.speech, voice, "supertonic-3"),
     };

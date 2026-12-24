@@ -13,8 +13,9 @@ import { updateSection, useSettings } from "@/stores/settings";
 import { useSetup } from "@/stores/setup";
 import { Downloads } from "./downloads";
 import { giveJobs, type PlaceControl } from "./place";
+import type { WantedModels } from "./wanted-models";
 
-export function PlaceStep({ control, models }: { control: PlaceControl; models: string[] }) {
+export function PlaceStep({ control, wanted }: { control: PlaceControl; wanted: WantedModels }) {
   const { place, setPlace } = control;
   return (
     <>
@@ -45,12 +46,12 @@ export function PlaceStep({ control, models }: { control: PlaceControl; models: 
           },
         ]}
       />
-      {place === "local" ? <OnThisComputer models={models} /> : <WithAccount accounts={control.accounts} />}
+      {place === "local" ? <OnThisComputer wanted={wanted} /> : <WithAccount accounts={control.accounts} />}
     </>
   );
 }
 
-function OnThisComputer({ models }: { models: string[] }) {
+function OnThisComputer({ wanted }: { wanted: WantedModels }) {
   const { status, missing } = useSetup();
   const problems = missing.filter((state) => state.service !== "speech" && state.missingModels.length === 0);
   if (!status) return null;
@@ -59,10 +60,10 @@ function OnThisComputer({ models }: { models: string[] }) {
       {problems.map((state) => (
         <SetupNeed key={state.service} state={state} offerChoice={false} />
       ))}
-      <Downloads models={models} />
-      {models.length === 0 && problems.length === 0 && (
-        <p className="text-ink-2">Everything for this is already on your computer.</p>
+      {wanted.models.length === 0 && problems.length === 0 && (
+        <p className="text-ink-2">Everything that LINGUA needs is already on your computer.</p>
       )}
+      <Downloads wanted={wanted} />
     </>
   );
 }

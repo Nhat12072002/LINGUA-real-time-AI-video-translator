@@ -5,7 +5,7 @@
 
 use crate::catalog::{self, CATALOG, CatalogEntry};
 use crate::download::ModelStore;
-use crate::recognition::{AutomaticRecognizer, LocalRecognizer, RecognitionModel};
+use crate::recognition::{AutomaticRecognizer, LiveModel, LocalRecognizer, RecognitionModel};
 use crate::speech::{self, LocalVoices};
 use crate::translation::{
     AutomaticTranslator, LocalTranslator, QuickTranslator, Students, connects, quick_is_good_enough,
@@ -30,6 +30,8 @@ const QUICK: &str = "quick";
 const QUICK_NAME: &str = "Quick translation";
 const SPEAKER_MODEL: &str = "campplus";
 const SPEAKER_FILE: &str = "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx";
+/// The model that writes along works all the time, so it leaves the rest to the others.
+const LIVE_THREADS: usize = 2;
 
 pub struct LocalRuntime {
     models: Arc<ModelStore>,
@@ -41,6 +43,7 @@ pub struct LocalRuntime {
 struct Kept {
     threads: usize,
     recognizers: HashMap<RecognitionModel, Arc<LocalRecognizer>>,
+    live: Option<Arc<LiveModel>>,
     translator: Option<Arc<LocalTranslator>>,
     students: Option<Arc<Students>>,
     voices: Option<Arc<LocalVoices>>,
@@ -102,8 +105,14 @@ impl LocalRuntime {
         }
     }
 
-    /// `model` is an id from the catalogue. `language` is the spoken one, when it is known.
-    pub fn recognizer(&self, model: Option<&str>, language: Option<&str>) -> AppResult<Local<dyn SpeechRecognizer>> {
+    /// `model` is an id from the catalogue. `language` is the spoken one, when it is known. With
+    /// `live`, the words appear while they are spoken, as far as a model for it is installed.
+    pub fn recognizer(
+        &self,
+        model: Option<&str>,
+        language: Option<&str>,
+        live: bool,
+    ) -> AppResult<Local<dyn SpeechRecognizer>> {
         self.recognition_obstacle(model, language).map_or(Ok(()), |o| Err(o.error))?;
         let chosen = chosen_recognizer(model)?;
         let candidates: Vec<_> = match chosen {
@@ -121,7 +130,11 @@ impl LocalRuntime {
                 kept.recognizers.entry(model).or_insert_with(|| Arc::new(LocalRecognizer::new(model, folder, threads)));
             recognizers.push(recognizer.clone());
         }
-        let automatic = AutomaticRecognizer::new(recognizers);
+        let folder = self.models.folder(LiveModel::ID).ok().filter(|_| live && LiveModel::supports(language));
+        kept.live = folder.map(|folder| {
+            kept.live.take().unwrap_or_else(|| Arc::new(LiveModel::new(folder, threads.min(LIVE_THREADS))))
+        });
+        let automatic = AutomaticRecognizer::new(recognizers, kept.live.clone());
         automatic.prefer(language);
         Ok(Local { model: automatic.model()?.name().into(), worker: Arc::new(automatic) })
     }
@@ -220,6 +233,11 @@ impl LocalRuntime {
         packs.into_iter().filter(|id| !self.models.is_installed(id)).collect()
     }
 
+    /// Id of the model that would show the words while they are spoken, when it is not installed.
+    pub fn missing_live_model(&self, language: Option<&str>) -> Option<&'static str> {
+        (LiveModel::supports(language) && !self.models.is_installed(LiveModel::ID)).then_some(LiveModel::ID)
+    }
+
     /// Id of the model that tells speakers apart, when it is not installed.
     pub fn missing_speaker_model(&self) -> Option<&'static str> {
         (!self.models.is_installed(SPEAKER_MODEL)).then_some(SPEAKER_MODEL)
@@ -230,6 +248,7 @@ impl LocalRuntime {
         let mut kept = self.kept();
         if !jobs.contains(&ServiceKind::Recognition) {
             kept.recognizers.clear();
+            kept.live = None;
         }
         // The quick models are small, and they also help a translator that is somewhere else.
         if !jobs.contains(&ServiceKind::Translation) {
@@ -242,12 +261,13 @@ impl LocalRuntime {
 
     /// Closes the files of a model, so that it can be deleted.
     pub async fn close(&self, model_id: &str) {
-        let (recognizer, translator, students, voices, prints) = {
+        let (recognizer, live, translator, students, voices, prints) = {
             let mut kept = self.kept();
             let recognizer = RecognitionModel::from_id(model_id).and_then(|m| kept.recognizers.remove(&m));
             let is = |kind| CATALOG.iter().any(|e| e.id == model_id && e.kind == kind);
             (
                 recognizer,
+                kept.live.take_if(|_| is(LocalModelKind::InstantText)),
                 kept.translator.take_if(|_| is(LocalModelKind::Translation)),
                 kept.students.take_if(|_| is(LocalModelKind::QuickTranslation)),
                 kept.voices.take_if(|_| is(LocalModelKind::Voice)),
@@ -256,6 +276,9 @@ impl LocalRuntime {
         };
         if let Some(r) = recognizer {
             r.release().await;
+        }
+        if let Some(l) = live {
+            l.release().await;
         }
         if let Some(t) = translator {
             t.release().await;
@@ -537,6 +560,8 @@ mod tests {
         assert_eq!(heard(Some("th")), ["qwen3-asr-0.6b"]);
         assert_eq!(runtime.speech_obstacle(None, Some("vi")).unwrap().models, ["supertonic-3"]);
         assert_eq!(runtime.missing_speaker_model(), Some("campplus"));
+        let live = [None, Some("vi"), Some("th")].map(|language| runtime.missing_live_model(language));
+        assert_eq!(live, [Some("nemotron-streaming-0.6b"), Some("nemotron-streaming-0.6b"), None]);
 
         let detected = job(None, "vi", LatencyMode::Balanced);
         assert_eq!(runtime.translation_obstacle(&detected).unwrap().models, ["hy-mt3-1.8b"]);
@@ -545,7 +570,7 @@ mod tests {
         let error = runtime.translator(&detected).err().unwrap();
         assert_eq!(error.code, ErrorCode::ModelNotInstalled);
         assert_eq!(error.hint.unwrap(), "Download Hy-MT3 1.8B (1.3 GB), or choose a cloud service.");
-        assert_eq!(runtime.recognizer(None, None).err().unwrap().code, ErrorCode::ModelNotInstalled);
+        assert_eq!(runtime.recognizer(None, None, true).err().unwrap().code, ErrorCode::ModelNotInstalled);
         assert!(runtime.speaker_identifier().is_none());
     }
 

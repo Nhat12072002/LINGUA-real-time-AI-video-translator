@@ -137,23 +137,10 @@ impl Desk {
         };
         let account = self.account(connection_id);
         let is_local = account.as_ref().is_some_and(|a| a.connection.kind == ProviderKind::Local);
-        let mut missing_models = vec![];
-        if is_local && let Some(obstacle) = self.obstacle(settings, job) {
-            missing_models = obstacle.models;
-        }
-        // Two extras are offered together with what is needed: telling speakers apart, and the
-        // translation of a line while it is still being spoken.
-        let mut offer = |id: &str| {
-            if !missing_models.iter().any(|known| known == id) {
-                missing_models.push(id.to_owned());
-            }
-        };
-        if job == ServiceKind::Recognition && settings.recognition.identify_speakers {
-            self.runtime.missing_speaker_model().into_iter().for_each(&mut offer);
-        }
-        if job == ServiceKind::Translation && is_local && settings.recognition.live_preview {
-            self.runtime.missing_quick_models(&self.translation_job(settings, None)).into_iter().for_each(offer);
-        }
+        let obstacle = if is_local { self.obstacle(settings, job) } else { None };
+        let missing_models = obstacle.map_or_else(Vec::new, |o| o.models);
+        let mut optional_models = self.optional_models(settings, job, is_local);
+        optional_models.retain(|id| !missing_models.contains(id));
         let provider = match &outcome {
             Ok(info) => Some(info.clone()),
             Err(_) => account.map(|a| ActiveService {
@@ -163,7 +150,29 @@ impl Desk {
                 model: None,
             }),
         };
-        ServiceState { service: job, ready: outcome.is_ok(), provider, problem: outcome.err(), missing_models }
+        let (ready, problem) = (outcome.is_ok(), outcome.err());
+        ServiceState { service: job, ready, provider, problem, missing_models, optional_models }
+    }
+
+    /// Models that tell speakers apart, or show the words and the translation of a line while it is
+    /// still being spoken.
+    fn optional_models(&self, settings: &Settings, job: ServiceKind, is_local: bool) -> Vec<String> {
+        let shows_words = is_local && settings.recognition.live_preview;
+        let ids: Vec<&str> = match job {
+            ServiceKind::Recognition => {
+                let speakers =
+                    settings.recognition.identify_speakers.then(|| self.runtime.missing_speaker_model()).flatten();
+                let has_room = shows_words && crate::memory_bytes() >= crate::ENOUGH_FOR_INSTANT_TEXT;
+                let language = settings.recognition.source_language.as_deref();
+                let instant = has_room.then(|| self.runtime.missing_live_model(language)).flatten();
+                speakers.into_iter().chain(instant).collect()
+            }
+            ServiceKind::Translation if shows_words => {
+                self.runtime.missing_quick_models(&self.translation_job(settings, None))
+            }
+            ServiceKind::Translation | ServiceKind::Speech => vec![],
+        };
+        ids.into_iter().map(str::to_owned).collect()
     }
 
     fn translation_job<'a>(&self, settings: &'a Settings, model: Option<&'a str>) -> TranslationJob<'a> {
@@ -222,7 +231,7 @@ impl Services for Desk {
         let account = self.chosen(settings, &choice.connection_id, ServiceKind::Recognition)?;
         if account.connection.kind == ProviderKind::Local {
             let model = choice.model.as_deref().or(account.connection.models.get(ServiceKind::Recognition));
-            let local = self.runtime.recognizer(model, language)?;
+            let local = self.runtime.recognizer(model, language, settings.recognition.live_preview)?;
             return Ok(Service { worker: local.worker, info: here(&account.connection, local.model) });
         }
         let model = choice.model.as_deref();
