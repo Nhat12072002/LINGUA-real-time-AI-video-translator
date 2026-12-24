@@ -221,6 +221,8 @@ impl App {
         let mut sender = Some(sender);
         let mut all: Vec<f32> = vec![];
         let mut problem = None;
+        // The sample may still be heard on another device, so this matters only when it stops early.
+        let mut device_problem = None;
         loop {
             tokio::select! {
                 chunk = stream.chunks.recv(), if sender.is_some() => match chunk {
@@ -251,8 +253,11 @@ impl App {
                             let _ = started.send(Ok(()));
                         }
                     }
-                    Some(PlayerEvent::DeviceProblem(error)) => problem = Some(error),
-                    Some(PlayerEvent::Finished { completed: false, .. }) => return problem.map_or(Ok(()), Err),
+                    Some(PlayerEvent::DeviceProblem(error)) => device_problem = Some(error),
+                    Some(PlayerEvent::DeviceReady) => {}
+                    Some(PlayerEvent::Finished { completed: false, .. }) => {
+                        return problem.or(device_problem).map_or(Ok(()), Err);
+                    }
                     Some(PlayerEvent::Finished { completed: true, .. }) | None => {
                         tokio::time::sleep(FADE_OUT).await;
                         return problem.map_or(Ok(()), Err);

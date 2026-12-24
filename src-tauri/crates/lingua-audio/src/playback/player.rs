@@ -1,3 +1,4 @@
+use super::route::Route;
 use crate::com::{ComGuard, wasapi_error};
 use crate::devices;
 use crate::dsp::resample::Resampler;
@@ -38,8 +39,10 @@ pub enum PlayerEvent {
         id: u64,
         completed: bool,
     },
-    /// The selected device failed. The voice continues on the default device if there is one.
+    /// The chosen device cannot be used. The voice plays on the default device instead, if there is one.
     DeviceProblem(AppError),
+    /// The chosen device plays again.
+    DeviceReady,
 }
 
 enum Command {
@@ -55,7 +58,8 @@ pub struct Player {
 }
 
 impl Player {
-    /// `device_id` of `None` follows the Windows default device.
+    /// `device_id` of `None` follows the Windows default device. This one also plays while the chosen
+    /// device is not there. Fails when there is no device at all.
     pub fn open(device_id: Option<String>, on_event: impl FnMut(PlayerEvent) + Send + 'static) -> AppResult<Self> {
         let (commands, rx) = channel();
         let (ready, opened) = sync_channel(1);
@@ -148,55 +152,45 @@ impl Drop for Output {
 }
 
 fn run(
-    mut device_id: Option<String>,
+    device_id: Option<String>,
     commands: Receiver<Command>,
     mut on_event: impl FnMut(PlayerEvent),
     ready: SyncSender<AppResult<()>>,
 ) {
     let _com = ComGuard::new();
     let _priority = crate::process::audio_thread_priority();
-    let mut output = match Output::open(device_id.as_deref()) {
-        Ok(o) => {
-            let _ = ready.send(Ok(()));
-            Some(o)
-        }
-        Err(e) => return drop(ready.send(Err(e))),
+    let mut route = match Route::new(Output::open, device_id, &mut on_event) {
+        Ok(route) => route,
+        Err(error) => return drop(ready.send(Err(error))),
     };
+    let _ = ready.send(Ok(()));
     let mut queue = Queue::default();
     let mut bytes = vec![];
-    let mut retry_at = Instant::now();
     loop {
         loop {
             match commands.try_recv() {
                 Ok(Command::Play(line)) => queue.push(line),
                 Ok(Command::Stop) => queue.stop(&mut on_event),
+                // Comes with every change of a sound setting, mostly with the same device.
                 Ok(Command::Device(id)) => {
-                    if id != device_id {
-                        device_id = id;
-                        output = None;
-                        retry_at = Instant::now();
+                    if id.as_deref() != route.chosen() {
+                        queue.stop(&mut on_event);
+                        route.choose(id, Instant::now(), &mut on_event);
                     }
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return queue.stop(&mut on_event),
             }
         }
-        let Some(open) = &output else {
+        route.keep_open(Instant::now(), queue.is_idle(), &mut on_event);
+        let Some(output) = &route.output else {
             // Without a device the dialogue must not queue up.
             queue.stop(&mut on_event);
-            if Instant::now() >= retry_at {
-                retry_at = Instant::now() + Duration::from_secs(1);
-                output = Output::open(device_id.as_deref()).or_else(|_| Output::open(None)).ok();
-            }
-            if output.is_none() {
-                std::thread::sleep(Duration::from_millis(30));
-            }
+            std::thread::sleep(Duration::from_millis(30));
             continue;
         };
-        if let Err(error) = open.write(&mut queue, &mut bytes, &mut on_event) {
-            on_event(PlayerEvent::DeviceProblem(error));
-            output = None;
-            retry_at = Instant::now() + Duration::from_millis(150);
+        if let Err(error) = output.write(&mut queue, &mut bytes, &mut on_event) {
+            route.lost(error, Instant::now(), &mut on_event);
         }
     }
 }
@@ -274,6 +268,10 @@ struct Queue {
 impl Queue {
     fn push(&mut self, line: VoiceLine) {
         self.waiting.push_back(line);
+    }
+
+    fn is_idle(&self) -> bool {
+        self.active.is_none() && self.waiting.is_empty()
     }
 
     /// Returns `frames` mono samples. Silence stands in for audio that is not there yet.

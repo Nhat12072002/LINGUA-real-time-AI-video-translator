@@ -9,12 +9,12 @@ use lingua_audio::volume::VolumeTarget;
 use lingua_engine::ports::{OriginalSound, Sound, VoiceOutput};
 use lingua_store::{KeyStore, MemoryKeyStore};
 use lingua_types::{
-    AppEvent, AppResult, AudioLevels, CaptureInfo, CaptureSource, Connection, ConnectionInput, ConnectionStatus,
-    EngineState, ErrorCode, ExportContent, ExportFormat, ExportOptions, LOCAL_CONNECTION_ID, ProviderKind,
-    ServiceChoice, ServiceModels, SessionQuery, TranslationStatus, VoiceRef, VoiceStatus,
+    AppError, AppEvent, AppResult, AudioLevels, CaptureInfo, CaptureSource, Connection, ConnectionInput,
+    ConnectionStatus, EngineState, ErrorCode, ExportContent, ExportFormat, ExportOptions, LOCAL_CONNECTION_ID,
+    PreviewState, ProviderKind, ServiceChoice, ServiceModels, SessionQuery, TranslationStatus, VoiceRef, VoiceStatus,
 };
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use wiremock::matchers::{method, path};
@@ -37,6 +37,10 @@ impl Windows for Screen {
 struct SoundCard {
     recording: Arc<[f32]>,
     played: Arc<AtomicUsize>,
+    /// The chosen device for the voice is not there, so another one plays.
+    no_headset: AtomicBool,
+    /// The device for the voice disappears while it plays.
+    breaks: AtomicBool,
 }
 
 impl Sound for SoundCard {
@@ -63,9 +67,13 @@ impl Sound for SoundCard {
     fn open_voice(
         &self,
         _: Option<String>,
-        on_event: Box<dyn FnMut(PlayerEvent) + Send>,
+        mut on_event: Box<dyn FnMut(PlayerEvent) + Send>,
     ) -> AppResult<Box<dyn VoiceOutput>> {
-        Ok(Box::new(Loudspeaker { on_event: Arc::new(Mutex::new(on_event)), played: self.played.clone() }))
+        if self.no_headset.load(Ordering::Relaxed) {
+            on_event(PlayerEvent::DeviceProblem(AppError::new(ErrorCode::NoAudioDevice, "No headset.")));
+        }
+        let breaks = self.breaks.load(Ordering::Relaxed);
+        Ok(Box::new(Loudspeaker { on_event: Arc::new(Mutex::new(on_event)), played: self.played.clone(), breaks }))
     }
 
     fn original(&self, _: VolumeTarget, _: Arc<CaptureControl>) -> Box<dyn OriginalSound> {
@@ -78,15 +86,20 @@ type OnEvent = Arc<Mutex<Box<dyn FnMut(PlayerEvent) + Send>>>;
 struct Loudspeaker {
     on_event: OnEvent,
     played: Arc<AtomicUsize>,
+    breaks: bool,
 }
 
 impl VoiceOutput for Loudspeaker {
     fn play(&self, line: VoiceLine) {
-        let (on_event, played) = (self.on_event.clone(), self.played.clone());
+        let (on_event, played, breaks) = (self.on_event.clone(), self.played.clone(), self.breaks);
         std::thread::spawn(move || {
-            on_event.lock().unwrap()(PlayerEvent::Started { id: line.id });
+            let tell = |event| on_event.lock().unwrap()(event);
+            tell(PlayerEvent::Started { id: line.id });
             played.fetch_add(line.audio.iter().map(|chunk| chunk.len()).sum(), Ordering::Relaxed);
-            on_event.lock().unwrap()(PlayerEvent::Finished { id: line.id, completed: true });
+            if breaks {
+                tell(PlayerEvent::DeviceProblem(AppError::new(ErrorCode::AudioDeviceLost, "It is gone.")));
+            }
+            tell(PlayerEvent::Finished { id: line.id, completed: !breaks });
         });
     }
     fn stop(&self) {}
@@ -303,6 +316,30 @@ async fn use_server(app: &App, server: &MockServer, history: bool) {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sample_only_complains_about_the_device_when_it_was_cut_off() {
+    let (computer, server) = (Computer::new(vec![]), a_server().await);
+    let app = computer.open();
+    use_server(&app, &server, false).await;
+    let voice = app.bootstrap().settings.dubbing.voices["vi"].clone();
+    computer.sound.no_headset.store(true, Ordering::Relaxed);
+    for (breaks, expected) in [(false, None), (true, Some("It is gone."))] {
+        computer.sound.breaks.store(breaks, Ordering::Relaxed);
+        computer.screen.0.lock().unwrap().clear();
+        app.preview_voice(voice.clone(), "vi".into(), None).await.unwrap();
+        let is_over = |e: &AppEvent| matches!(e, AppEvent::VoicePreview { state: PreviewState::Stopped, .. });
+        eventually("the sample is over", || computer.screen.0.lock().unwrap().iter().any(is_over)).await;
+        // A complaint would come right after that.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let events = computer.screen.0.lock().unwrap();
+        let complaint = events.iter().find_map(|e| match e {
+            AppEvent::Notice { notice } => notice.message.as_deref(),
+            _ => None,
+        });
+        assert_eq!(complaint, expected);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
