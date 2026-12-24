@@ -338,7 +338,7 @@ mod tests {
     #[test]
     fn a_draft_does_not_bring_a_repetition_back() {
         let text = written_without_end(&[]).0;
-        for draft in [vec![10, 11].repeat(30), vec![11, 10].repeat(9), [&text[..], &[10, 11].repeat(20)].concat()] {
+        for draft in [[10, 11].repeat(30), [11, 10].repeat(9), [&text[..], &[10, 11].repeat(20)].concat()] {
             assert_eq!(written_without_end(&draft).0, text, "{draft:?}");
         }
     }
