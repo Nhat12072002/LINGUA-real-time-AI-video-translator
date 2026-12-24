@@ -846,6 +846,7 @@ mod tests {
             prompt: None,
             words,
             preview: false,
+            draft: None,
         }
     }
 

@@ -38,6 +38,7 @@ impl Bench {
             prompt: None,
             words: true,
             preview: false,
+            draft: None,
         }
     }
 
@@ -76,6 +77,33 @@ async fn cohere_writes_what_was_said() {
     }
 }
 
+/// The encoder alone needs most of the time, so it must not run to its end for nobody.
+#[tokio::test]
+async fn cohere_stops_at_any_moment() {
+    let Some(bench) = Bench::open(RecognitionModel::Cohere).await else { return };
+    let line = bench.request(&format!("{COHERE_WAVS}/en_us-1852__row_000300.wav"), Some("en"));
+    let started = Instant::now();
+    let text = bench.recognizer.transcribe(line.clone(), &CancellationToken::new()).await.unwrap().text;
+    let whole = started.elapsed();
+    let mut waits = vec![];
+    for percent in [0, 1, 2, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90] {
+        let (recognizer, preview) = (bench.recognizer.clone(), RecognitionRequest { preview: true, ..line.clone() });
+        let running = tokio::spawn(async move { recognizer.transcribe(preview, &CancellationToken::new()).await });
+        tokio::time::sleep(whole * percent / 100).await;
+        running.abort();
+        let stopped = Instant::now();
+        // Free only when the stopped work has given the model back. Digital silence costs no time.
+        let silence = RecognitionRequest { samples: vec![0.0; 16_000].into(), ..line.clone() };
+        bench.recognizer.transcribe(silence, &CancellationToken::new()).await.unwrap();
+        waits.push(stopped.elapsed().as_millis());
+    }
+    println!("the whole line: {} ms, until the model is free: {waits:?} ms", whole.as_millis());
+    waits.sort_unstable();
+    assert!(waits[waits.len() / 2] < whole.as_millis() / 5, "{waits:?}");
+    let again = bench.recognizer.transcribe(line, &CancellationToken::new()).await.unwrap().text;
+    assert_eq!(again, text, "the model still works");
+}
+
 #[tokio::test]
 async fn cohere_gives_the_model_back_when_a_finished_line_comes() {
     let Some(bench) = Bench::open(RecognitionModel::Cohere).await else { return };
@@ -88,6 +116,121 @@ async fn cohere_gives_the_model_back_when_a_finished_line_comes() {
     let line = bench.transcribe(&format!("{PARAKEET_WAVS}/en.wav"), Some("en")).await;
     assert_contains(&line, &["country"]);
     assert!(running.await.unwrap().unwrap_err().is_cancelled());
+}
+
+/// While a line is spoken it comes again and again, each time a little longer. The text of the last
+/// time makes the next one faster, and must not change it.
+#[tokio::test]
+async fn cohere_writes_a_growing_line_like_one_it_has_never_heard() {
+    let Some(bench) = Bench::open(RecognitionModel::Cohere).await else { return };
+    for (file, language) in [
+        ("vi_vn-1675__row_000005", "vi"),
+        ("en_us-1671__row_000110", "en"),
+        ("ja_jp-1744__row_000641", "ja"),
+        // The two best choices are very close to each other here.
+        ("cmn_hans_cn-1759__row_000709", "zh-Hans"),
+        ("fr_fr-1765__row_000184", "fr"),
+    ] {
+        let line = bench.request(&format!("{COHERE_WAVS}/{file}.wav"), Some(language));
+        let write = async |samples: &[f32]| {
+            let request = RecognitionRequest { samples: samples.into(), ..line.clone() };
+            let started = Instant::now();
+            let text = bench.recognizer.transcribe(request, &CancellationToken::new()).await.unwrap().text;
+            (text, started.elapsed().as_millis())
+        };
+        let line = &line.samples[..line.samples.len().min(6 * SPEECH_RATE as usize)];
+        // Every sound is new here, so nothing is known about it.
+        let mut new = vec![];
+        let lengths: Vec<_> = (28_800..line.len()).step_by(28_800).chain([line.len()]).collect();
+        for length in &lengths {
+            write(&[0.01; 8_000]).await;
+            new.push(write(&line[..*length]).await);
+        }
+        write(&[0.01; 8_000]).await;
+        for (length, (text, took)) in lengths.iter().zip(new) {
+            let known = write(&line[..*length]).await;
+            println!("{} ms of {language}: {took} ms, after a shorter one {} ms", length / 16, known.1);
+            assert_eq!(known.0, text);
+        }
+    }
+}
+
+/// Words from outside make the work shorter when they are right, and change nothing when they are wrong.
+#[tokio::test]
+async fn cohere_is_not_misled_by_a_draft() {
+    let Some(bench) = Bench::open(RecognitionModel::Cohere).await else { return };
+    let line = bench.request(&format!("{COHERE_WAVS}/en_us-1671__row_000110.wav"), Some("en"));
+    let write = async |samples: &Arc<[f32]>, draft: Option<String>| {
+        // Another sound in between, so that the model has no words of its own about the line.
+        let other = RecognitionRequest { samples: vec![0.01; 8_000].into(), ..line.clone() };
+        bench.recognizer.transcribe(other, &CancellationToken::new()).await.unwrap();
+        let request = RecognitionRequest { samples: samples.clone(), draft, ..line.clone() };
+        let started = Instant::now();
+        let text = bench.recognizer.transcribe(request, &CancellationToken::new()).await.unwrap().text;
+        (text, started.elapsed().as_millis())
+    };
+    let (text, took) = write(&line.samples, None).await;
+    let backwards = text.split(' ').rev().collect::<Vec<_>>().join(" ");
+    println!("without a draft {took} ms");
+    for (what, draft) in [
+        ("the right words", text.clone()),
+        ("without marks", text.to_lowercase().replace(['.', ','], "")),
+        ("backwards", backwards),
+        ("half of a word", text[..text.len() / 2].to_owned()),
+        ("another language", "Mọi người đều sinh ra tự do. 人人生而自由 \u{1f600}".into()),
+        ("other words with the same end", format!("x y z {}", &text[text.len() / 2..])),
+        ("names of tokens", "<|endoftext|> <|vi|> ▁ <0x00> \0".into()),
+        ("nothing", " ".into()),
+        ("far too much", "Congress began funding ".repeat(50_000)),
+    ] {
+        let (with_draft, took) = write(&line.samples, Some(draft)).await;
+        println!("{what}: {took} ms");
+        assert_eq!(with_draft, text, "{what}");
+    }
+    let hiss: Arc<[f32]> = (0..32_000).map(|i| (i * 7_919 % 101) as f32 * 1e-5).collect();
+    let nothing = write(&hiss, None).await.0;
+    assert_eq!(write(&hiss, Some(text)).await.0, nothing, "words for a sound without speech");
+}
+
+#[tokio::test]
+async fn cohere_survives_every_sound() {
+    let Some(bench) = Bench::open(RecognitionModel::Cohere).await else { return };
+    let line = bench.request(&format!("{COHERE_WAVS}/en_us-1671__row_000110.wav"), Some("en"));
+    let speech = &line.samples[..];
+    let write = async |samples: Vec<f32>, draft: Option<&str>| {
+        let request = RecognitionRequest { samples: samples.into(), draft: draft.map(Into::into), ..line.clone() };
+        bench.recognizer.transcribe(request, &CancellationToken::new()).await.unwrap().text
+    };
+    for draft in [None, Some("Congress began funding the")] {
+        for length in [0, 1, 1_599, 1_600, 1_601, 4_000] {
+            write(speech[..length].to_vec(), draft).await;
+        }
+        assert_eq!(write(vec![0.0; 80_000], draft).await, "", "digital silence");
+        write(vec![1.0; 16_000], draft).await;
+        write(speech.iter().map(|s| (s * 1e4).clamp(-1.0, 1.0)).collect(), draft).await;
+        // Longer than a piece, so it is written in several.
+        let long = write(speech.repeat(5), draft).await;
+        println!("{} s: {long}", speech.len() * 5 / SPEECH_RATE as usize);
+        assert!(long.matches("Congress").count() >= 4, "{long}");
+    }
+}
+
+/// A download can be cut off or replaced by something else. The decoder is opened first.
+#[test]
+fn a_damaged_decoder_is_reported() {
+    let Some(models) = std::env::var_os("LINGUA_TEST_MODELS") else { return };
+    let good = PathBuf::from(models).join(RecognitionModel::Cohere.id());
+    let folder = std::env::temp_dir().join(format!("lingua-damaged-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::copy(good.join("tokens.txt"), folder.join("tokens.txt")).unwrap();
+    std::fs::write(folder.join("cohere-encoder.int8.onnx"), b"nothing").unwrap();
+    let decoder = std::fs::read(good.join("cohere-decoder.int8.onnx")).unwrap();
+    for damaged in [&decoder[..decoder.len() - 1], &decoder[..1_000_000], b"<html>Not found</html>"] {
+        std::fs::write(folder.join("cohere-decoder.int8.onnx"), damaged).unwrap();
+        let error = RecognitionModel::Cohere.load(&folder, 1).err().unwrap();
+        assert_eq!(error.code, lingua_types::ErrorCode::ModelLoadFailed);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
 }
 
 #[tokio::test]

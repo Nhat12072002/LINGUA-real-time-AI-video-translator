@@ -252,6 +252,7 @@ mod tests {
             prompt: Some("Xin chào Lan.".into()),
             words: true,
             preview: false,
+            draft: None,
         }
     }
 

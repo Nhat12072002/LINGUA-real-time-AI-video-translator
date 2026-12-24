@@ -64,7 +64,8 @@ impl Graph {
         Ok(self.builder()?.commit_from_file(file)?)
     }
 
-    /// For small models that are part of the program.
+    /// For models that are part of the program, or that were changed after reading. ONNX Runtime
+    /// makes its own copy.
     pub fn open_bytes(&self, model: &[u8]) -> Result<Session> {
         Ok(self.builder()?.commit_from_memory(model)?)
     }

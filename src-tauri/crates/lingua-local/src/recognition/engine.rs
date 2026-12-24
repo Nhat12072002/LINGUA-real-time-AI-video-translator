@@ -9,16 +9,20 @@ use lingua_providers::Recognition;
 use lingua_types::{AppError, AppResult, ErrorCode, LANGUAGES, Language, LanguageGuess, normalize_language};
 use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig};
 use std::path::Path;
+use tokio_util::sync::CancellationToken;
 
 /// A loaded model.
 pub trait Engine: Send {
     /// Transcribes one piece of at most [`super::split::MAX_PIECE`] samples. The model knows
-    /// `language`. `stop` ends the work early if the model can do that; the result is worthless then.
+    /// `language`. `draft` are words that somebody else has written for the sound; a model that cannot
+    /// check them ignores them. `stop` ends the work early if the model can do that; the result is
+    /// worthless then.
     fn transcribe(
         &mut self,
         samples: &[f32],
         language: Option<&'static Language>,
-        stop: &dyn Fn() -> bool,
+        draft: Option<&str>,
+        stop: &CancellationToken,
     ) -> Result<Recognition>;
 }
 
@@ -67,10 +71,11 @@ impl Engine for Cohere {
         &mut self,
         samples: &[f32],
         language: Option<&'static Language>,
-        stop: &dyn Fn() -> bool,
+        draft: Option<&str>,
+        stop: &CancellationToken,
     ) -> Result<Recognition> {
         let name = language.and_then(|l| RecognitionModel::Cohere.own_name(l));
-        Ok(Recognition { text: Cohere::transcribe(self, samples, name, stop)?, ..Default::default() })
+        Ok(Recognition { text: Cohere::transcribe(self, samples, name, draft, stop)?, ..Default::default() })
     }
 }
 
@@ -120,7 +125,8 @@ impl Engine for Sherpa {
         &mut self,
         samples: &[f32],
         language: Option<&'static Language>,
-        _stop: &dyn Fn() -> bool,
+        _draft: Option<&str>,
+        _stop: &CancellationToken,
     ) -> Result<Recognition> {
         let seconds = samples.len() as f32 / SPEECH_RATE as f32;
         let stream = self.recognizer.create_stream();
