@@ -124,6 +124,32 @@ it("shows only the lines without a translation, and keeps one that was just corr
   expect(screen.getByRole("combobox", { name: "Lines to show" })).toHaveTextContent("Without translation (0)");
 });
 
+it("keeps what was typed when the line is filtered away and comes back", async () => {
+  const { user, backend } = await openStudio({ page: "studio", sessionId: "s1" });
+  const show = async (choice: RegExp) => {
+    await user.click(screen.getByRole("combobox", { name: "Lines to show" }));
+    await user.click(await screen.findByRole("option", { name: choice }));
+  };
+  const field = () => screen.getByRole("textbox", { name: "Translation" });
+  const edit = async () => {
+    const [row] = await rows();
+    act(() => row?.focus());
+    await user.keyboard("{Enter}");
+  };
+  await edit();
+  await user.type(field(), " Thật đấy");
+  await show(/Without translation/);
+  expect(screen.queryByRole("textbox", { name: "Translation" })).not.toBeInTheDocument();
+  await show(/All lines/);
+  expect(field()).toHaveValue("Anh quay lại rồi. Thật đấy");
+
+  // After the user has given it up, the editor starts with the saved text again.
+  await user.type(field(), "{Escape}");
+  await edit();
+  expect(field()).toHaveValue("Anh quay lại rồi.");
+  expect(backend.argsOf("update_segment")).toEqual([]);
+});
+
 it("shows the line that the user goes to as a subtitle", async () => {
   await openStudio({ page: "studio", sessionId: "s1" });
   const stage = await screen.findByRole("figure", { name: "The chosen line as a subtitle" });

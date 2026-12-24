@@ -16,6 +16,12 @@ export type LineDialog =
   /** Asks before a translation that the user wrote is replaced. */
   | { kind: "replace"; line: TranscriptSegment };
 
+/** What the user has typed in the editor of a line. A field that was not touched is `null`. */
+export interface LineDraft {
+  original: string | null;
+  translation: string | null;
+}
+
 interface ListState {
   /** The row that has the focus, or had it last. The Tab key enters the list here. */
   active: string | null;
@@ -48,6 +54,9 @@ function createControls(search: TranscriptSearchState, callbacks: () => Callback
     dialog: null,
   }));
 
+  /** Kept outside of the rows, because a filter can take the row of an open editor out of the list for a while. */
+  const drafts = new Map<string, LineDraft>();
+
   async function translate(line: TranscriptSegment) {
     state.setState(({ translating }) => ({ translating: withId(translating, line.id) }));
     try {
@@ -63,13 +72,18 @@ function createControls(search: TranscriptSearchState, callbacks: () => Callback
   return {
     state,
     search,
+    drafts,
 
     openEditor: (id: string) => state.setState(({ editing }) => ({ editing: withId(editing, id), active: id })),
-    closeEditor: (id: string) => state.setState(({ editing }) => ({ editing: without(editing, id) })),
+    closeEditor(id: string) {
+      drafts.delete(id);
+      state.setState(({ editing }) => ({ editing: without(editing, id) }));
+    },
 
     /** Rejects when saving failed, so that the editor keeps the text. */
     async save(line: TranscriptSegment, patch: SegmentPatch) {
       const saved = await ipc.updateSegment(line.id, patch);
+      drafts.delete(line.id);
       callbacks().onChange?.(saved);
       const isOutdated = patch.originalText !== undefined && patch.translatedText === undefined && canRetranslate(saved);
       state.setState(({ editing, outdated }) => ({

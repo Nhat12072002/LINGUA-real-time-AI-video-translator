@@ -6,7 +6,7 @@ import { Textarea } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { toAppError } from "@/lib/ipc";
 import type { AppError, SegmentPatch, TranscriptSegment } from "@/types";
-import { useControls } from "./controls";
+import { type LineDraft, useControls } from "./controls";
 import { isTargetLanguage } from "./line";
 
 const KEYS = [
@@ -21,8 +21,10 @@ const KEYS = [
  */
 export function LineEditor({ line }: { line: TranscriptSegment }) {
   const controls = useControls();
-  const [original, setOriginal] = useState<string | null>(null);
-  const [translation, setTranslation] = useState<string | null>(null);
+  const [draft, setDraft] = useState<LineDraft>(
+    () => controls.drafts.get(line.id) ?? { original: null, translation: null },
+  );
+  const { original, translation } = draft;
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
@@ -42,6 +44,12 @@ export function LineEditor({ line }: { line: TranscriptSegment }) {
     box.current?.scrollIntoView({ block: "nearest" });
     // Only once, when the editor opens.
   }, []);
+
+  const change = (part: Partial<LineDraft>) => {
+    const next = { ...draft, ...part };
+    controls.drafts.set(line.id, next);
+    setDraft(next);
+  };
 
   const save = async () => {
     if (busy) return;
@@ -80,7 +88,7 @@ export function LineEditor({ line }: { line: TranscriptSegment }) {
       <Field label="Original" error={tried && emptyOriginal ? "The original cannot be empty." : null}>
         <Textarea
           value={original ?? line.originalText}
-          onChange={setOriginal}
+          onChange={(text) => change({ original: text })}
           lang={line.sourceLanguage ?? undefined}
           dir="auto"
           data-dialogue
@@ -91,7 +99,7 @@ export function LineEditor({ line }: { line: TranscriptSegment }) {
         <Field label="Translation" error={tried && emptyTranslation ? "The translation cannot be empty." : null}>
           <Textarea
             value={translation ?? line.translatedText ?? ""}
-            onChange={setTranslation}
+            onChange={(text) => change({ translation: text })}
             lang={line.targetLanguage}
             dir="auto"
             data-dialogue
