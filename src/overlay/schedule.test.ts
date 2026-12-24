@@ -199,6 +199,27 @@ describe("how long a line stays", () => {
     expect(shown(ended, TRANSLATION, 27_000)).toEqual([]);
   });
 
+  it.each([
+    ["only the translation is shown", TRANSLATION, {}],
+    ["both languages are shown with a delay", DUAL, { delayMs: 3000 }],
+    ["only the original is shown, with a delay", ORIGINAL, { delayMs: 3000 }],
+  ])("does not come back when somebody speaks again after a pause and %s", (_, features, timing) => {
+    const schedule = play([0, translated(1)], [30_000, speaking(2, "Then")]);
+    expect(shown(schedule, features, 30_000, timing)).toEqual([]);
+  });
+
+  it("is not kept by one line after the other when none of them gets a translation", () => {
+    const schedule = play(
+      [0, translated(1)],
+      [4000, speaking(2, "Then")],
+      [6000, segment(2)],
+      [8000, speaking(3, "And then")],
+      [10_000, segment(3)],
+    );
+    expect(shown(schedule, TRANSLATION, 11_900)).toEqual(["Bản dịch 1"]);
+    expect(shown(schedule, TRANSLATION, 12_000)).toEqual([]);
+  });
+
   it("keeps the original until its translation arrives, although the next line has begun", () => {
     const schedule = play([0, segment(1)], [500, speaking(2, "And")]);
     expect(shown(schedule, DUAL, 2500)).toEqual(["Original 1 / *waiting", "And / *waiting"]);

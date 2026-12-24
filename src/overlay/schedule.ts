@@ -86,17 +86,18 @@ export function linesAt(
     if (time > now && time !== Infinity) next = Math.min(next ?? Infinity, time);
   };
   let laterIsVisible = false;
-  let laterIsComing = false;
+  // When somebody began to speak a later line that cannot be shown yet.
+  let comingSince = Infinity;
 
   for (const entry of schedule.entries.toReversed()) {
     const line = toLine(entry, features, speakers);
     const readyAt = features.originalSubtitles ? (entry.heardAt ?? entry.writtenAt) : entry.writtenAt;
     if (!line || readyAt === null) {
-      // Somebody is speaking, but there is nothing to show yet. The line before it stays until then.
+      // Somebody is speaking, but there is nothing to show yet.
       const givenUpAt = entry.endedAt === null ? Infinity : entry.endedAt + LONGEST_WAIT_MS;
       const isComing = features.originalSubtitles || features.translatedSubtitles;
       if (isComing && entry.translatedAt === null && now < givenUpAt) {
-        laterIsComing = true;
+        comingSince = Math.min(comingSince, entry.heardAt ?? now);
         lookAgainAt(givenUpAt);
       }
       continue;
@@ -104,7 +105,7 @@ export function linesAt(
 
     const appearsAt = readyAt + delayMs;
     if (now < appearsAt) {
-      laterIsComing = true;
+      comingSince = Math.min(comingSince, entry.heardAt ?? now);
       lookAgainAt(appearsAt);
       continue;
     }
@@ -115,8 +116,10 @@ export function linesAt(
       const completeAt = Math.max(appearsAt, entry.endedAt, line.translation ? translatedAt : 0);
       const isIncomplete = line.missing === "waiting" || line.writing;
       const needed = isIncomplete ? LONGEST_WAIT_MS : readingTimeMs(line);
+      const heldUntil = completeAt + Math.max(needed, holdMs);
       if (laterIsVisible) leavesAt = completeAt + needed;
-      else if (!laterIsComing) leavesAt = completeAt + Math.max(needed, holdMs);
+      // It waits for a next line that began in time. When that one began later, this one is gone and stays away.
+      else if (heldUntil <= comingSince) leavesAt = heldUntil;
     }
     if (now < leavesAt) {
       lines.unshift(line);

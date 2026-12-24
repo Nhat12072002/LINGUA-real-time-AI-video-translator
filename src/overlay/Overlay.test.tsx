@@ -1,7 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { appError, defaultSettings, emptyBootstrap, mockBackend } from "@/test/backend";
-import type { AppError, AppEvent, Bootstrap, EngineState, OverlaySettings, Settings } from "@/types";
+import type {
+  AppError,
+  AppEvent,
+  Bootstrap,
+  EngineState,
+  OverlaySettings,
+  Settings,
+  TranscriptSegment,
+} from "@/types";
 import { Overlay } from "./Overlay";
 import { segment, speaking, translated, writing } from "./testSegment";
 import { ENDING_MS, FAILURE_MS } from "./useOverlay";
@@ -117,6 +125,76 @@ describe("the subtitles", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("how long a line is on the screen", () => {
+  type Scene = [second: number, event: AppEvent];
+  const says = (second: number, line: TranscriptSegment): Scene => [second, { type: "segment", segment: line }];
+  const gone = (second: number, segmentId: string): Scene => [second, { type: "segment_removed", segmentId }];
+
+  const first = [says(0, speaking(1, "Original 1")), says(2, segment(1)), says(3, translated(1))];
+  const second = [says(30, speaking(2, "Original 2")), says(32, segment(2)), says(33, translated(2))];
+  const untranslated = second.slice(0, 2);
+  const noise = [says(30, speaking(2, "Original 2")), gone(31, "line-2")];
+
+  const original = { originalSubtitles: true, translatedSubtitles: false };
+  const translation = { originalSubtitles: false, translatedSubtitles: true };
+  const both = { originalSubtitles: true, translatedSubtitles: true };
+
+  /** Plays the dialogue with a pause of half a minute. Tells from which second to which each line was there. */
+  async function watch(languages: typeof both, delay: number, scenes: Scene[]) {
+    const { subtitles, features, ...settings } = defaultSettings();
+    const { send } = await open({
+      ...running(),
+      settings: {
+        ...settings,
+        subtitles: { ...subtitles, holdMs: 5000, delayMs: delay * 1000 },
+        features: { ...features, ...languages },
+      },
+    });
+    const seen: string[] = [];
+    let before: string[] = [];
+    vi.useFakeTimers();
+    try {
+      for (let now = 0; now <= 45; now += 1) {
+        for (const [when, event] of scenes) if (when === now) await send(event);
+        const lines = ["1", "2"].filter((number) => texts().some((text) => text?.endsWith(number)));
+        for (const line of lines) if (!before.includes(line)) seen.push(`${line} from ${now}`);
+        for (const line of before) if (!lines.includes(line)) seen.push(`${line} until ${now}`);
+        before = lines;
+        act(() => vi.advanceTimersByTime(1000));
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+    return seen;
+  }
+
+  it.each([
+    ["the original", original, 0, ["1 from 0", "1 until 7", "2 from 30", "2 until 37"]],
+    ["the original with a delay", original, 2, ["1 from 2", "1 until 7", "2 from 32", "2 until 37"]],
+    ["the translation", translation, 0, ["1 from 3", "1 until 8", "2 from 33", "2 until 38"]],
+    ["the translation with a delay", translation, 2, ["1 from 5", "1 until 10", "2 from 35", "2 until 40"]],
+    ["both languages", both, 0, ["1 from 0", "1 until 8", "2 from 30", "2 until 38"]],
+    ["both languages with a delay", both, 2, ["1 from 2", "1 until 8", "2 from 32", "2 until 38"]],
+  ])("shows %s once, and not again when somebody speaks after a pause", async (_, languages, delay, expected) => {
+    expect(await watch(languages, delay, [...first, ...second])).toEqual(expected);
+  });
+
+  it.each([
+    ["the original", original, ["1 from 0", "1 until 7", "2 from 30", "2 until 37"]],
+    ["the translation", translation, ["1 from 3", "1 until 8"]],
+    ["both languages", both, ["1 from 0", "1 until 8", "2 from 30", "2 until 38"]],
+  ])("does not wait for ever for a translation when it shows %s", async (_, languages, expected) => {
+    expect(await watch(languages, 0, [...first, ...untranslated])).toEqual(expected);
+  });
+
+  it.each([
+    ["the original", original, ["1 from 0", "1 until 7", "2 from 30", "2 until 31"]],
+    ["the translation", translation, ["1 from 3", "1 until 8"]],
+  ])("does not bring a line back for a noise when it shows %s", async (_, languages, expected) => {
+    expect(await watch(languages, 0, [...first, ...noise])).toEqual(expected);
   });
 });
 
