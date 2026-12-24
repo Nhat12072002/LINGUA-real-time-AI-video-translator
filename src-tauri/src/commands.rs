@@ -54,7 +54,11 @@ pub async fn update_settings(
 
 #[tauri::command]
 pub async fn reset_settings(app: State<'_, App>, handle: AppHandle) -> AppResult<Settings> {
-    shortcuts::save(&handle, &Settings::default().shortcuts, app.reset_settings()).await
+    let settings = app.reset_settings().await?;
+    // Another program may use one of the default shortcuts. The user hears of it, but has the defaults all the same.
+    shortcuts::start(&handle, &app);
+    app.catch_up();
+    Ok(settings)
 }
 
 #[tauri::command]

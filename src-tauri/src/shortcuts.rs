@@ -3,81 +3,118 @@
 use crate::{actions, main_window};
 use lingua_app::App;
 use lingua_types::{AppError, AppResult, ErrorCode, Notice, NoticeLevel, Shortcut, ShortcutAction};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_global_shortcut::{Builder, GlobalShortcutExt, Modifiers, Shortcut as Keys, ShortcutState};
 
-/// The keys that Windows reports to LINGUA at the moment.
+/// Where keys are registered. That is Windows, except in tests.
+trait Keyboard {
+    fn release_all(&self);
+    /// Returns `false` when another program has the keys.
+    fn register(&self, keys: Keys) -> bool;
+}
+
+impl Keyboard for AppHandle {
+    fn release_all(&self) {
+        if let Err(error) = self.global_shortcut().unregister_all() {
+            tracing::warn!(%error, "old shortcuts could not be released");
+        }
+    }
+
+    fn register(&self, keys: Keys) -> bool {
+        self.global_shortcut().register(keys).is_ok()
+    }
+}
+
 #[derive(Default)]
-pub struct Shortcuts(Mutex<Vec<(ShortcutAction, Keys)>>);
+pub struct Shortcuts {
+    /// The keys that Windows reports to LINGUA at the moment.
+    known: Mutex<Vec<(ShortcutAction, Keys)>>,
+    /// The user records new keys. Windows would keep known ones from the page and carry them out.
+    paused: AtomicBool,
+}
+
+impl Shortcuts {
+    fn action_of(&self, pressed: &Keys) -> Option<ShortcutAction> {
+        let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        known.iter().find(|(_, keys)| keys.id() == pressed.id()).map(|(action, _)| *action)
+    }
+
+    /// Returns those that are refused.
+    fn register(&self, keyboard: &impl Keyboard, wanted: &[Shortcut]) -> Vec<Shortcut> {
+        keyboard.release_all();
+        let (mut known, mut refused) = (vec![], vec![]);
+        for shortcut in wanted {
+            match parse(&shortcut.keys) {
+                Ok(None) => {}
+                Ok(Some(keys)) if keyboard.register(keys) => known.push((shortcut.action, keys)),
+                _ => refused.push(shortcut.clone()),
+            }
+        }
+        *self.known.lock().unwrap_or_else(PoisonError::into_inner) = known;
+        refused
+    }
+
+    /// Lets the shortcuts work, as soon as the user has finished recording. Returns those that are refused.
+    fn activate(&self, keyboard: &impl Keyboard, wanted: &[Shortcut]) -> Vec<Shortcut> {
+        let wanted = if self.paused.load(Ordering::Relaxed) { &[] } else { wanted };
+        self.register(keyboard, wanted)
+    }
+
+    /// Finds out whether new shortcuts are available. When a changed one is not, everything stays as it was.
+    /// One that did not work before must not keep the user from changing another.
+    fn replace(&self, keyboard: &impl Keyboard, old: &[Shortcut], new: &[Shortcut]) -> AppResult<()> {
+        for shortcut in new.iter().filter(|s| !old.contains(s)) {
+            parse(&shortcut.keys)?;
+        }
+        let refused = self.register(keyboard, new).into_iter().find(|s| !old.contains(s));
+        let Some(refused) = refused else { return Ok(()) };
+        self.activate(keyboard, old);
+        let message = format!("{} is already used by another program.", refused.keys);
+        let error = AppError::new(ErrorCode::ShortcutUnavailable, message);
+        Err(error.with_hint("Choose other keys, or close that program."))
+    }
+}
 
 pub fn plugin() -> TauriPlugin<Wry> {
     let builder = Builder::new().with_handler(|handle, pressed, event| {
         if event.state != ShortcutState::Pressed {
             return;
         }
-        let state = handle.state::<Shortcuts>();
-        let known = state.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let action = known.iter().find(|(_, keys)| keys.id() == pressed.id()).map(|(action, _)| *action);
-        drop(known);
-        if let Some(action) = action {
+        if let Some(action) = handle.state::<Shortcuts>().action_of(pressed) {
             actions::run(handle, action);
         }
     });
     builder.build()
 }
 
-/// Reports what does not work, but LINGUA starts anyway.
+/// Lets the stored shortcuts work. LINGUA is useful without them, so a refused one is only reported.
 pub fn start(handle: &AppHandle, app: &App) {
-    let failed = register(handle, &app.settings().shortcuts);
-    if failed.is_empty() {
-        return;
+    let refused = handle.state::<Shortcuts>().activate(handle, &app.settings().shortcuts);
+    if let Some(notice) = warning(&refused) {
+        app.tell_later(notice);
     }
-    let keys: Vec<&str> = failed.iter().map(|s| s.keys.as_str()).collect();
+}
+
+fn warning(refused: &[Shortcut]) -> Option<Notice> {
+    let keys: Vec<&str> = refused.iter().map(|s| s.keys.as_str()).collect();
     let (title, message) = match keys.as_slice() {
+        [] => return None,
         [one] => (format!("{one} does not work"), "Another program uses this shortcut."),
         many => (format!("{} do not work", many.join(", ")), "Other programs use these shortcuts."),
     };
     let message = format!("{message} You can choose another one in Settings, under Keyboard shortcuts.");
-    app.tell_later(Notice { message: Some(message), ..Notice::new(NoticeLevel::Warning, title) });
+    Some(Notice { message: Some(message), ..Notice::new(NoticeLevel::Warning, title) })
 }
 
-/// While the user records new keys. Windows would keep known ones from the page and carry them out.
+/// No shortcut works while the user records new keys.
 pub fn pause(handle: &AppHandle, paused: bool) {
-    let wanted = if paused { vec![] } else { handle.state::<App>().settings().shortcuts };
+    let shortcuts = handle.state::<Shortcuts>();
+    shortcuts.paused.store(paused, Ordering::Relaxed);
     // What is refused now was refused before, and the user knows about it.
-    register(handle, &wanted);
-}
-
-/// Replaces all shortcuts. When a changed one is not available, everything stays as it was.
-/// One that did not work before must not keep the user from changing another.
-pub fn replace(handle: &AppHandle, old: &[Shortcut], new: &[Shortcut]) -> AppResult<()> {
-    for shortcut in new.iter().filter(|s| !old.contains(s)) {
-        parse(&shortcut.keys)?;
-    }
-    let Some(refused) = register(handle, new).into_iter().find(|s| !old.contains(s)) else { return Ok(()) };
-    register(handle, old);
-    let message = format!("{} is already used by another program.", refused.keys);
-    Err(AppError::new(ErrorCode::ShortcutUnavailable, message).with_hint("Choose other keys, or close that program."))
-}
-
-/// Returns those that Windows has refused.
-fn register(handle: &AppHandle, wanted: &[Shortcut]) -> Vec<Shortcut> {
-    let windows = handle.global_shortcut();
-    if let Err(error) = windows.unregister_all() {
-        tracing::warn!(%error, "old shortcuts could not be released");
-    }
-    let (mut known, mut refused) = (vec![], vec![]);
-    for shortcut in wanted {
-        match parse(&shortcut.keys) {
-            Ok(None) => {}
-            Ok(Some(keys)) if windows.register(keys).is_ok() => known.push((shortcut.action, keys)),
-            _ => refused.push(shortcut.clone()),
-        }
-    }
-    *handle.state::<Shortcuts>().0.lock().unwrap_or_else(PoisonError::into_inner) = known;
-    refused
+    shortcuts.activate(handle, &handle.state::<App>().settings().shortcuts);
 }
 
 /// `None` means that the user has switched the shortcut off.
@@ -103,11 +140,12 @@ pub async fn save<T>(
     wanted: &[Shortcut],
     save: impl Future<Output = AppResult<T>>,
 ) -> AppResult<T> {
+    let shortcuts = handle.state::<Shortcuts>();
     let old = handle.state::<App>().settings().shortcuts;
-    replace(handle, &old, wanted)?;
+    shortcuts.replace(handle, &old, wanted)?;
     let saved = save.await;
     // Somebody who left the field meanwhile has brought the old ones back.
-    register(handle, if saved.is_ok() { wanted } else { &old });
+    shortcuts.activate(handle, if saved.is_ok() { wanted } else { &old });
     saved
 }
 
@@ -124,6 +162,80 @@ pub fn report(handle: &AppHandle, title: &str, error: &AppError) {
 mod tests {
     use super::*;
     use lingua_types::default_shortcuts;
+    use std::cell::RefCell;
+
+    /// Another program has the keys in `taken`.
+    #[derive(Default)]
+    struct FakeKeyboard {
+        taken: Vec<Keys>,
+        registered: RefCell<Vec<Keys>>,
+    }
+
+    impl Keyboard for FakeKeyboard {
+        fn release_all(&self) {
+            self.registered.borrow_mut().clear();
+        }
+
+        fn register(&self, keys: Keys) -> bool {
+            let is_free = !self.taken.contains(&keys);
+            if is_free {
+                self.registered.borrow_mut().push(keys);
+            }
+            is_free
+        }
+    }
+
+    fn keyboard(taken: &str) -> FakeKeyboard {
+        FakeKeyboard { taken: vec![taken.parse().unwrap()], ..Default::default() }
+    }
+
+    /// The defaults with other keys for one of them.
+    fn with(action: ShortcutAction, keys: &str) -> Vec<Shortcut> {
+        let mut all = default_shortcuts();
+        all.iter_mut().filter(|s| s.action == action).for_each(|s| s.keys = keys.into());
+        all
+    }
+
+    #[test]
+    fn a_shortcut_of_another_program_leaves_the_others_alone() {
+        let (keyboard, shortcuts) = (keyboard("Ctrl+Shift+S"), Shortcuts::default());
+        let refused = shortcuts.activate(&keyboard, &default_shortcuts());
+        assert_eq!(keyboard.registered.borrow().len(), 4);
+        assert_eq!(shortcuts.action_of(&"Ctrl+Shift+H".parse().unwrap()), Some(ShortcutAction::ToggleOverlay));
+        assert_eq!(shortcuts.action_of(&"Ctrl+Shift+S".parse().unwrap()), None);
+
+        let notice = warning(&refused).unwrap();
+        assert_eq!((notice.level, notice.title.as_str()), (NoticeLevel::Warning, "Ctrl+Shift+S does not work"));
+        assert!(warning(&default_shortcuts()[..2]).unwrap().title.starts_with("Ctrl+Shift+S, Ctrl+Shift+D do not"));
+        assert!(warning(&[]).is_none());
+    }
+
+    #[test]
+    fn a_change_is_refused_only_for_the_changed_shortcut() {
+        let (keyboard, shortcuts) = (keyboard("Ctrl+Shift+S"), Shortcuts::default());
+        let old = default_shortcuts();
+        let new = with(ShortcutAction::CycleMode, "Ctrl+Alt+M");
+        shortcuts.replace(&keyboard, &old, &new).unwrap();
+        assert_eq!(shortcuts.action_of(&"Ctrl+Alt+M".parse().unwrap()), Some(ShortcutAction::CycleMode));
+
+        let taken = with(ShortcutAction::CycleMode, "Ctrl+Shift+S");
+        let error = shortcuts.replace(&keyboard, &new, &taken).unwrap_err();
+        assert_eq!(error.code, ErrorCode::ShortcutUnavailable);
+        assert_eq!(shortcuts.action_of(&"Ctrl+Alt+M".parse().unwrap()), Some(ShortcutAction::CycleMode));
+    }
+
+    #[test]
+    fn refused_keys_do_not_wake_the_shortcuts_while_the_user_records() {
+        let (keyboard, shortcuts) = (keyboard("F12"), Shortcuts::default());
+        let old = default_shortcuts();
+        shortcuts.paused.store(true, Ordering::Relaxed);
+        assert!(shortcuts.replace(&keyboard, &old, &with(ShortcutAction::CycleMode, "F12")).is_err());
+        assert_eq!(keyboard.registered.borrow().len(), 0);
+        assert_eq!(shortcuts.action_of(&"Ctrl+Shift+S".parse().unwrap()), None);
+        shortcuts.paused.store(false, Ordering::Relaxed);
+        assert!(shortcuts.activate(&keyboard, &old).is_empty());
+        assert_eq!(keyboard.registered.borrow().len(), old.len());
+    }
 
     #[test]
     fn the_defaults_are_valid_and_all_different() {

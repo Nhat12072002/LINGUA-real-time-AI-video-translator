@@ -211,6 +211,7 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 | `open_folder` | `folder: "data" \| "models" \| "logs"` | |
 | `open_url` | `url` | |
 
+- `reset_settings` always goes through. When another program uses one of the default shortcuts, LINGUA only warns about it, as it does at the start.
 - `test_connection` works before a connection is saved. With an `id` and without a key it uses the stored key.
 - `preview_voice` and `speak_segment` play through their own small player. While a session runs, its voice waits until the sample is over.
 - `pause_shortcuts` is for the field that records new keys: known ones would do their work instead of reaching the page.
