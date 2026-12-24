@@ -75,7 +75,7 @@ pub struct VoiceTuning {
     pub stability: f32,
     /// 0 to 1.
     pub similarity: f32,
-    /// One of [`Voice::styles`], or free text for providers that accept instructions.
+    /// One of [`Voice::styles`]. It has no effect on a voice that does not list it.
     pub style: Option<String>,
 }
 
