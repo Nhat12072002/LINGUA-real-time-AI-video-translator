@@ -3,11 +3,16 @@
 //! The model remembers what it has read in a cache. Reading costs time for every
 //! token, so the cache is kept between calls and only edited where needed.
 
+use super::writer::LanguageModel;
 use crate::onnx::{Failure, Graph, Result, failed, largest};
-use ort::session::Session;
-use ort::value::{DynValue, Tensor};
+use ort::session::{IoBinding, Session};
+use ort::value::Tensor;
 use std::ops::Range;
 use std::path::Path;
+
+/// Tokens that fit into a new cache. Six lines of dialogue have about 300. The cache reserves 134 MB,
+/// but it only occupies memory for the tokens that were read.
+const ROOM: usize = 1024;
 
 /// Shape of the model, as fixed by its export.
 #[derive(Debug, Clone, Copy)]
@@ -19,108 +24,99 @@ pub struct Shape {
 
 pub struct TextModel {
     session: Session,
+    binding: IoBinding,
     shape: Shape,
-    /// Keys and values of every layer, each `[1, heads, length, head_size]`.
-    cache: Vec<DynValue>,
-    length: usize,
-    /// Position of the next token. It is ahead of `length` once something was
-    /// forgotten: the model looks at distances, so a gap is just a longer pause.
-    position: usize,
+    /// Keys and values of every layer, each `[1, heads, room, head_size]`. Every run gets the same
+    /// memory as its old cache and as its new one, and then the model only writes the new rows.
+    cache: Vec<Tensor<f32>>,
+    room: usize,
+    /// What stands in the cache.
+    tokens: Vec<i64>,
+    /// Position of every token. There is a gap where something was forgotten: the model looks at
+    /// distances, so that is just a longer pause.
+    positions: Vec<i64>,
 }
 
 impl TextModel {
     pub fn load(file: &Path, graph: &Graph, shape: Shape) -> Result<Self> {
-        let mut model = Self { session: graph.open(file)?, shape, cache: vec![], length: 0, position: 0 };
-        model.clear()?;
+        let session = graph.open(file)?;
+        let binding = session.create_binding()?;
+        let mut model = Self { session, binding, shape, cache: vec![], room: 0, tokens: vec![], positions: vec![] };
+        model.resize(ROOM)?;
         Ok(model)
     }
 
-    /// Forgets everything.
-    pub fn clear(&mut self) -> Result<()> {
-        let empty = [1, self.shape.heads, 0, self.shape.head_size];
-        self.cache = (0..self.shape.layers * 2)
-            .map(|_| Ok(Tensor::<f32>::new(self.session.allocator(), empty)?.into_dyn()))
-            .collect::<Result<_>>()?;
-        (self.length, self.position) = (0, 0);
-        Ok(())
-    }
-
-    /// Number of tokens in the cache.
-    pub fn length(&self) -> usize {
-        self.length
-    }
-
-    pub fn position(&self) -> usize {
-        self.position
-    }
-
-    /// Reads tokens and returns the most likely next one. After an error the cache is empty.
-    pub fn read(&mut self, tokens: &[i64]) -> Result<i64> {
-        let outcome = self.run(tokens);
-        if outcome.is_err() {
-            // The old cache was moved into the failed run.
-            self.clear()?;
+    /// Makes a cache for `room` tokens. The ones that were read move into it.
+    fn resize(&mut self, room: usize) -> Result<()> {
+        let Shape { layers, heads, head_size } = self.shape;
+        let mut cache = vec![];
+        for _ in 0..layers * 2 {
+            cache.push(Tensor::<f32>::new(self.session.allocator(), [1, heads, room, head_size])?);
         }
-        outcome
-    }
-
-    fn run(&mut self, tokens: &[i64]) -> Result<i64> {
-        let (new, total) = (tokens.len(), self.length + tokens.len());
-        let positions: Vec<i64> = (self.position..self.position + new).map(|p| p as i64).collect();
-        let mut inputs: Vec<(String, DynValue)> = vec![
-            ("input_ids".into(), Tensor::from_array(([1, new], tokens.to_vec()))?.into_dyn()),
-            ("attention_mask".into(), Tensor::from_array(([1, total], vec![1i64; total]))?.into_dyn()),
-            ("position_ids".into(), Tensor::from_array(([1, new], positions))?.into_dyn()),
-        ];
-        let part = |i: usize| if i.is_multiple_of(2) { "key" } else { "value" };
-        let count = self.cache.len();
-        inputs.extend(
-            self.cache.drain(..).enumerate().map(|(i, v)| (format!("past_key_values.{}.{}", i / 2, part(i)), v)),
-        );
-        let mut outputs = self.session.run(inputs)?;
-        let next = {
-            let (shape, logits) = outputs["logits"].try_extract_tensor::<f32>()?;
-            let vocabulary = shape.last().map_or(0, |v| *v as usize);
-            largest(&logits[logits.len() - vocabulary..]) as i64
-        };
-        self.cache = (0..count)
-            .map(|i| outputs.remove(format!("present.{}.{}", i / 2, part(i))))
-            .collect::<Option<_>>()
-            .ok_or_else(|| failed("the model did not return its cache"))?;
-        self.length = total;
-        self.position += new;
-        Ok(next)
-    }
-
-    /// Removes tokens from the cache. The tokens after them keep their positions.
-    pub fn forget(&mut self, range: Range<usize>) -> Result<()> {
-        let range = range.start.min(self.length)..range.end.min(self.length);
-        if range.is_empty() {
-            return Ok(());
+        let used = self.tokens.len() * head_size;
+        for (old, new) in self.cache.iter().zip(&mut cache) {
+            let ((_, old), (_, new)) = (old.try_extract_tensor::<f32>()?, new.try_extract_tensor_mut::<f32>()?);
+            for (old, new) in old.chunks(self.room * head_size).zip(new.chunks_mut(room * head_size)) {
+                new[..used].copy_from_slice(&old[..used]);
+            }
         }
-        let (length, size) = (self.length, self.shape.head_size);
-        let kept = length - range.len();
-        for value in &mut self.cache {
-            let (_, old) = value.try_extract_tensor::<f32>()?;
-            let new = without(old, length * size, range.start * size..range.end * size);
-            *value = Tensor::from_array(([1, self.shape.heads, kept, size], new))?.into_dyn();
+        for (i, tensor) in cache.iter_mut().enumerate() {
+            let part = if i.is_multiple_of(2) { "key" } else { "value" };
+            self.binding.bind_input(format!("past_key_values.{}.{part}", i / 2), tensor)?;
+            self.binding.bind_output(format!("present.{}.{part}", i / 2), tensor)?;
         }
-        if range.end == length {
-            self.position -= range.len();
-        }
-        self.length = kept;
+        (self.cache, self.room) = (cache, room);
         Ok(())
     }
 }
 
-/// Cuts the same range out of every row.
-fn without(values: &[f32], row: usize, cut: Range<usize>) -> Vec<f32> {
-    let mut kept = Vec::with_capacity(values.len() / row.max(1) * (row - cut.len()));
-    for row in values.chunks_exact(row) {
-        kept.extend_from_slice(&row[..cut.start]);
-        kept.extend_from_slice(&row[cut.end..]);
+impl LanguageModel for TextModel {
+    fn memory(&self) -> &[i64] {
+        &self.tokens
     }
-    kept
+
+    fn position(&self) -> i64 {
+        self.positions.last().map_or(0, |last| last + 1)
+    }
+
+    fn read(&mut self, tokens: &[i64], count: usize) -> Result<Vec<i64>> {
+        let (new, total) = (tokens.len(), self.tokens.len() + tokens.len());
+        if total > self.room {
+            self.resize(total.next_multiple_of(ROOM))?;
+        }
+        let positions: Vec<i64> = (self.position()..).take(new).collect();
+        self.binding.bind_input("input_ids", &Tensor::from_array(([1, new], tokens.to_vec()))?)?;
+        self.binding.bind_input("position_ids", &Tensor::from_array(([1, new], positions.clone()))?)?;
+        // Its length tells the model how much of the cache is in use.
+        self.binding.bind_input("attention_mask", &Tensor::from_array(([1, total], vec![1i64; total]))?)?;
+        // The binding still has the output of the last run, and that one had another size.
+        self.binding.bind_output_to_device("logits", self.session.allocator().memory_info())?;
+        let outputs = self.session.run_binding(&self.binding)?;
+        let (shape, logits) = outputs["logits"].try_extract_tensor::<f32>()?;
+        let vocabulary = shape.last().map_or(1, |v| *v as usize);
+        let next = logits.chunks(vocabulary).skip(new - count).map(|row| largest(row) as i64).collect();
+        self.tokens.extend(tokens);
+        self.positions.extend(positions);
+        Ok(next)
+    }
+
+    fn forget(&mut self, range: Range<usize>) -> Result<()> {
+        let (size, end) = (self.shape.head_size, self.tokens.len());
+        for tensor in &mut self.cache {
+            let (_, values) = tensor.try_extract_tensor_mut::<f32>()?;
+            close_gap(values, self.room * size, range.start * size..range.end * size, end * size);
+        }
+        self.tokens.drain(range.clone());
+        self.positions.drain(range);
+        Ok(())
+    }
+}
+
+/// In every head, moves the numbers between a gap and `end` to the start of the gap.
+fn close_gap(values: &mut [f32], head: usize, gap: Range<usize>, end: usize) {
+    for values in values.chunks_mut(head) {
+        values.copy_within(gap.end..end, gap.start);
+    }
 }
 
 impl From<tokenizers::Error> for Failure {
@@ -134,10 +130,42 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_range_is_cut_out_of_every_row() {
-        let values = [0.0, 1.0, 2.0, 3.0, 10.0, 11.0, 12.0, 13.0];
-        assert_eq!(without(&values, 4, 1..3), [0.0, 3.0, 10.0, 13.0]);
-        assert_eq!(without(&values, 4, 0..4), [0.0f32; 0]);
-        assert_eq!(without(&values, 4, 2..2), values);
+    fn a_gap_is_closed_in_every_head() {
+        // Two heads with room for five numbers each. Four are in use.
+        let before = [0.0, 1.0, 2.0, 3.0, 9.0, 10.0, 11.0, 12.0, 13.0, 9.0];
+        let closed = |gap| {
+            let mut values = before;
+            close_gap(&mut values, 5, gap, 4);
+            values
+        };
+        assert_eq!((&closed(1..3)[..2], &closed(1..3)[5..7]), (&[0.0, 3.0][..], &[10.0, 13.0][..]));
+        assert_eq!(closed(0..1)[..3], [1.0, 2.0, 3.0]);
+        // Nothing stands behind the last ones, so nothing moves.
+        assert_eq!(closed(2..4), before);
+    }
+
+    /// Runs only when `LINGUA_TEST_MODELS` names a folder with one sub-folder for each model id.
+    #[test]
+    fn a_real_model_does_not_notice_changes_of_its_cache() {
+        let Some(models) = std::env::var_os("LINGUA_TEST_MODELS") else { return };
+        let file = Path::new(&models).join("hy-mt3-1.8b/model.onnx");
+        let shape = Shape { layers: 32, heads: 4, head_size: 128 };
+        let mut model = TextModel::load(&file, &Graph::new(4), shape).unwrap();
+        let mut next = |change: &dyn Fn(&mut TextModel)| {
+            model.forget(0..model.memory().len()).unwrap();
+            model.read(&[120_000, 120_006, 26_403, 252, 1_873, 2_602], 0).unwrap();
+            change(&mut model);
+            let answer = (0..4).map(|i| model.read(&[1_079 + i, 50_148, 13], 2).unwrap()).collect::<Vec<_>>();
+            (answer, model.memory().to_vec(), model.position())
+        };
+        let plain = next(&|_| ());
+        assert_eq!((plain.0[3].len(), plain.1.len(), plain.2), (2, 18, 18));
+        // The last run does not fit into a small cache, so it grows on the way.
+        assert_eq!(next(&|model| model.resize(16).unwrap()), plain);
+        let detour = next(&|model| {
+            model.read(&[1_015, 1_029, 1_370], 1).unwrap();
+            model.forget(6..9).unwrap();
+        });
+        assert_eq!(detour, plain);
     }
 }
