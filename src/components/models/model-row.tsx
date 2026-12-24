@@ -7,6 +7,7 @@ import { DeleteModel } from "./delete-model";
 import { DownloadProgress } from "./download-progress";
 import { ModelFacts } from "./model-facts";
 import { isActive, useDownload, useStartDownloads } from "./store";
+import { UseRules } from "./use-rules";
 
 /** One model with everything that can be done with it. */
 export function ModelRow({ model, others }: { model: LocalModel; others: readonly LocalModel[] }) {
@@ -51,6 +52,7 @@ export function ModelRow({ model, others }: { model: LocalModel; others: readonl
         </div>
       </div>
       <ModelFacts model={model} />
+      {!model.installed && <UseRules models={[model]} />}
       {!model.installed && active && <DownloadProgress download={download} name={model.name} />}
       {!model.installed && error && (
         <ErrorNotice compact error={error} onRetry={() => void start([model.id])} />

@@ -12,6 +12,7 @@ import type { LocalModel } from "@/types";
 import { decline, useDeclined } from "./declined";
 import { describeDownload, EXTRAS, formatRemaining, MODEL_JOBS, type SetProgress, sumUp, totalSize } from "./describe";
 import { cancelDownload, isActive, useDownload, useLocalModels, useStartDownloads } from "./store";
+import { UseRules } from "./use-rules";
 
 const countModels = (count: number) => (count === 1 ? "1 model" : `${count} models`);
 
@@ -213,6 +214,7 @@ export function DownloadPanel({ modelIds, optionalIds = [], className }: Downloa
           <Row key={model.id} model={model} optional={canChoose && isExtra(model)} wanted={chosen.includes(model)} />
         ))}
       </ul>
+      <UseRules models={open} className="mt-4" />
       {!busy &&
         sum.failed.map(
           (download) =>
