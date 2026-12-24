@@ -4,13 +4,17 @@
 //! values for the decoder, which then writes the text token by token.
 
 mod graph;
+mod writer;
 
 use crate::mel::LogMel;
 use crate::onnx::{Graph, Result, failed};
+use lingua_audio::dsp::SPEECH_RATE;
 use ort::session::Session;
 use ort::value::Tensor;
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::Path;
+use writer::Writer;
 
 /// Languages of the model, as LINGUA codes and as the model names them.
 pub const LANGUAGES: &[(&str, &str)] = &[
@@ -41,11 +45,30 @@ const MAX_TOKENS: usize = 1024;
 pub struct Cohere {
     encoder: Session,
     decoder: Session,
-    /// Whether the decoder takes a cache that is only as long as the line needs it.
-    short_cache: bool,
+    /// Whether the decoder is the one that LINGUA knows, see `graph.rs`. Then it takes a cache that is
+    /// only as long as the line needs it, and it can check a draft without changing its mind.
+    is_adapted: bool,
     mel: LogMel,
     tokens: Vec<String>,
     ids: HashMap<String, i64>,
+    last: Last,
+}
+
+/// What was written last.
+#[derive(Default)]
+struct Last {
+    /// The first second of the sound.
+    beginning: Vec<f32>,
+    tokens: Vec<i64>,
+}
+
+impl Last {
+    /// The last text, if `samples` are the same line. A line that is still being spoken comes again
+    /// and again, each time a little longer, and most of its text stays the same.
+    fn draft(&self, samples: &[f32]) -> Vec<i64> {
+        let is_same_line = !self.beginning.is_empty() && samples.starts_with(&self.beginning);
+        if is_same_line { self.tokens.clone() } else { vec![] }
+    }
 }
 
 impl Cohere {
@@ -63,9 +86,9 @@ impl Cohere {
             ids.insert(token.to_owned(), id as i64);
         }
         // The decoder comes first, because the bytes of its file are only needed until it is open.
-        let (decoder, short_cache) = open_decoder(&dir.join("cohere-decoder.int8.onnx"), graph)?;
+        let (decoder, is_adapted) = open_decoder(&dir.join("cohere-decoder.int8.onnx"), graph)?;
         let encoder = graph.open(&dir.join("cohere-encoder.int8.onnx"))?;
-        Ok(Self { encoder, decoder, short_cache, mel: LogMel::new(BANDS), tokens, ids })
+        Ok(Self { encoder, decoder, is_adapted, mel: LogMel::new(BANDS), tokens, ids, last: Last::default() })
     }
 
     fn id(&self, token: &str) -> Result<i64> {
@@ -73,7 +96,7 @@ impl Cohere {
     }
 
     /// Transcribes 16 kHz audio of up to 35 seconds. `language` is the name the model uses,
-    /// `None` lets it decide. `stop` is asked before every token.
+    /// `None` lets it decide. `stop` is asked before every run of the decoder.
     pub fn transcribe(&mut self, samples: &[f32], language: Option<&str>, stop: &dyn Fn() -> bool) -> Result<String> {
         let Some(features) = self.mel.compute(samples) else { return Ok(String::new()) };
         // "clean" leaves out filler words and false starts, which suits subtitles.
@@ -93,47 +116,56 @@ impl Cohere {
         let cross_v = encoded.remove("n_layer_cross_v").ok_or_else(missing)?;
         drop(encoded);
 
-        let places = if self.short_cache { prompt.len() + budget } else { MAX_TOKENS };
+        let (places, draft) =
+            if self.is_adapted { (prompt.len() + budget, self.last.draft(samples)) } else { (MAX_TOKENS, vec![]) };
         let shape = [LAYERS, 1, HEADS, places, HEAD_SIZE];
         let empty = || Tensor::from_array((shape, vec![0f32; shape.iter().product()]));
         let (mut keys, mut values) = (empty()?.into_dyn(), empty()?.into_dyn());
-        let (mut input, mut offset, mut written) = (prompt, 0usize, vec![]);
-        while written.len() < budget && !stop() {
-            let length = input.len();
+        let mut writer = Writer::new(prompt, end, budget, draft);
+        while let Some((tokens, known)) = writer.to_read()
+            && !stop()
+        {
+            let read = tokens.len();
             let mut out = self.decoder.run(ort::inputs![
-                "tokens" => Tensor::from_array(([1, length], input))?,
+                "tokens" => Tensor::from_array(([1, read], tokens))?,
                 "in_n_layer_self_k_cache" => keys,
                 "in_n_layer_self_v_cache" => values,
                 "n_layer_cross_k" => cross_k.view(),
                 "n_layer_cross_v" => cross_v.view(),
-                "offset" => Tensor::from_array(((), vec![offset as i64]))?,
+                "offset" => Tensor::from_array(((), vec![known as i64]))?,
             ])?;
-            offset += length;
-            let next = {
-                let (_, logits) = out["logits"].try_extract_tensor::<f32>()?;
-                crate::onnx::largest(&logits[logits.len() - self.tokens.len()..]) as i64
-            };
-            if next == end {
-                break;
+            {
+                let (_, scores) = out["logits"].try_extract_tensor::<f32>()?;
+                if scores.len() != read * self.tokens.len() {
+                    return Err(failed("the decoder and the list of tokens do not belong together"));
+                }
+                writer.take(scores.chunks_exact(self.tokens.len()));
             }
+            // Behind a wrong guess the cache holds entries that do not belong to the text. The next
+            // run writes over them.
             let lost = || failed("the decoder lost its cache");
             keys = out.remove("out_n_layer_self_k_cache").ok_or_else(lost)?;
             values = out.remove("out_n_layer_self_v_cache").ok_or_else(lost)?;
-            written.push(next as usize);
-            input = vec![next];
         }
-        Ok(to_text(written.iter().filter_map(|id| self.tokens.get(*id)).map(String::as_str)))
+        let text = to_text(writer.text().iter().filter_map(|id| self.tokens.get(*id as usize)).map(String::as_str));
+        let beginning = samples[..samples.len().min(SPEECH_RATE as usize)].to_vec();
+        self.last = Last { beginning, tokens: writer.into_draft() };
+        Ok(text)
     }
 }
 
-/// Opens the decoder and tells whether its cache may have any length.
-fn open_decoder(file: &Path, graph: &Graph) -> Result<(Session, bool)> {
-    let mut bytes = std::fs::read(file).map_err(failed)?;
-    let short_cache = graph::free_cache_length(&mut bytes);
-    if !short_cache {
-        tracing::warn!("the decoder of Cohere is not the known one, so it keeps its long cache and is slower");
+/// Opens the decoder and tells whether it could be adapted.
+fn open_decoder(path: &Path, graph: &Graph) -> Result<(Session, bool)> {
+    let mut file = std::fs::File::open(path).map_err(failed)?;
+    let length = file.metadata().map_err(failed)?.len() as usize;
+    // Room for what is added, so that 200 MB are not copied for it.
+    let mut bytes = Vec::with_capacity(length + graph::EXTRA);
+    file.read_to_end(&mut bytes).map_err(failed)?;
+    let is_adapted = graph::adapt(&mut bytes);
+    if !is_adapted {
+        tracing::warn!("the decoder of Cohere is not the known one, so it runs unchanged and is slower");
     }
-    Ok((graph.open_bytes(&bytes)?, short_cache))
+    Ok((graph.open_bytes(&bytes)?, is_adapted))
 }
 
 /// Joins tokens. `▁` stands for a space, `<0xE4>` for one byte of a character

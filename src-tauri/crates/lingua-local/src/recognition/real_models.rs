@@ -90,6 +90,41 @@ async fn cohere_gives_the_model_back_when_a_finished_line_comes() {
     assert!(running.await.unwrap().unwrap_err().is_cancelled());
 }
 
+/// While a line is spoken it comes again and again, each time a little longer. The text of the last
+/// time makes the next one faster, and must not change it.
+#[tokio::test]
+async fn cohere_writes_a_growing_line_like_one_it_has_never_heard() {
+    let Some(bench) = Bench::open(RecognitionModel::Cohere).await else { return };
+    for (file, language) in [
+        ("vi_vn-1675__row_000005", "vi"),
+        ("en_us-1671__row_000110", "en"),
+        ("ja_jp-1744__row_000641", "ja"),
+        ("fr_fr-1765__row_000184", "fr"),
+    ] {
+        let line = bench.request(&format!("{COHERE_WAVS}/{file}.wav"), Some(language));
+        let write = async |samples: &[f32]| {
+            let request = RecognitionRequest { samples: samples.into(), ..line.clone() };
+            let started = Instant::now();
+            let text = bench.recognizer.transcribe(request, &CancellationToken::new()).await.unwrap().text;
+            (text, started.elapsed().as_millis())
+        };
+        let line = &line.samples[..line.samples.len().min(6 * SPEECH_RATE as usize)];
+        // Every sound is new here, so nothing is known about it.
+        let mut new = vec![];
+        let lengths: Vec<_> = (28_800..line.len()).step_by(28_800).chain([line.len()]).collect();
+        for length in &lengths {
+            write(&[0.01; 8_000]).await;
+            new.push(write(&line[..*length]).await);
+        }
+        write(&[0.01; 8_000]).await;
+        for (length, (text, took)) in lengths.iter().zip(new) {
+            let known = write(&line[..*length]).await;
+            println!("{} ms of {language}: {took} ms, after a shorter one {} ms", length / 16, known.1);
+            assert_eq!(known.0, text);
+        }
+    }
+}
+
 #[tokio::test]
 async fn qwen_writes_what_was_said() {
     let Some(bench) = Bench::open(RecognitionModel::QwenAsr).await else { return };
