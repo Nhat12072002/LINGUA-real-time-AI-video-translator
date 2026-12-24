@@ -6,11 +6,18 @@
 //! into the text, so a wrong draft costs time and nothing else. This needs a decoder whose answer for
 //! a token does not depend on the guesses behind it, see `graph.rs`.
 
-use crate::onnx::largest;
 use std::ops::Range;
 
 /// Most tokens of the draft in one run. A run with so many takes about as long as two with one.
 const GUESS: usize = 24;
+
+/// Sometimes the decoder repeats a few tokens until the budget is used up, most often in Chinese. This
+/// many tokens in a row that only repeat themselves are too many. People do say "no, no, no, no".
+const REPEATED: usize = 16;
+/// Most tokens in the part that repeats.
+const LONGEST_REPEATED: usize = 12;
+/// How often a repetition is cut out before the text ends there.
+const MOST_CUTS: usize = 3;
 
 pub struct Writer {
     prompt: Vec<i64>,
@@ -22,12 +29,25 @@ pub struct Writer {
     /// The part of the draft that the decoder checks in the next run.
     guess: Range<usize>,
     text: Vec<i64>,
+    /// Places in the text and tokens that must not stand there, because a repetition began with them.
+    forbidden: Vec<(usize, i64)>,
+    cuts: usize,
     is_complete: bool,
 }
 
 impl Writer {
     pub fn new(prompt: Vec<i64>, end: i64, budget: usize, draft: Vec<i64>) -> Self {
-        let mut writer = Self { prompt, end, budget, draft, guess: 0..0, text: vec![], is_complete: false };
+        let mut writer = Self {
+            prompt,
+            end,
+            budget,
+            draft,
+            guess: 0..0,
+            text: vec![],
+            forbidden: vec![],
+            cuts: 0,
+            is_complete: false,
+        };
         writer.guess_from(0, GUESS);
         writer
     }
@@ -51,12 +71,17 @@ impl Writer {
         // What follows inside the prompt is of no interest.
         let known = if self.text.is_empty() { self.prompt.len() - 1 } else { 0 };
         for (place, scores) in (self.guess.start..).zip(scores.skip(known)) {
-            let token = largest(scores) as i64;
+            let token = self.best(scores);
             if token == self.end {
                 self.is_complete = true;
                 return;
             }
             self.text.push(token);
+            if let Some(once) = without_repetition(&self.text) {
+                self.cut(once);
+                self.follow(place);
+                return;
+            }
             if self.text.len() >= self.budget {
                 self.is_complete = true;
                 return;
@@ -66,6 +91,22 @@ impl Writer {
                 return;
             }
         }
+    }
+
+    /// The token that follows best among those that are allowed here.
+    fn best(&self, scores: &[f32]) -> i64 {
+        let is_allowed = |token: &i64| !self.forbidden.contains(&(self.text.len(), *token));
+        let tokens = (0..).zip(scores).filter(|(token, _)| is_allowed(token));
+        tokens.fold((self.end, f32::MIN), |best, (token, score)| if *score > best.1 { (token, *score) } else { best }).0
+    }
+
+    /// Takes a repetition out of the text and lets the decoder try something else there.
+    fn cut(&mut self, length: usize) {
+        self.forbidden.retain(|(place, _)| *place <= length);
+        self.forbidden.push((length, self.text[length]));
+        self.text.truncate(length);
+        self.cuts += 1;
+        self.is_complete = self.cuts >= MOST_CUTS;
     }
 
     /// The decoder has written something else than the draft has at `place`. Goes on behind the same
@@ -97,6 +138,16 @@ impl Writer {
         }
         self.text
     }
+}
+
+/// The length of the text when the part that repeats itself at the end stands there only once. `None`
+/// when nothing repeats too often.
+fn without_repetition(text: &[i64]) -> Option<usize> {
+    (1..=LONGEST_REPEATED).find_map(|size| {
+        let start = text.len().checked_sub(size * REPEATED.div_ceil(size).max(4))?;
+        let repeated = &text[start..];
+        (repeated[size..] == repeated[..repeated.len() - size]).then_some(start + size)
+    })
 }
 
 /// The place behind `token`, the nearest one to `place` if the token occurs several times.
@@ -216,7 +267,7 @@ mod tests {
 
     #[test]
     fn a_wrong_draft_never_changes_the_text() {
-        let wanted: Vec<i64> = (0..40).map(|i| 10 + i * i % 7).collect();
+        let wanted: Vec<i64> = (0..40).map(|i| 10 + i * i % 7 + i / 14).collect();
         let mut seed = 1u32;
         for length in 0..200 {
             let mut random = || {
@@ -237,6 +288,80 @@ mod tests {
             while decoder.run(&mut writer) {}
             assert_eq!(writer.text(), &endless[..BUDGET]);
         }
+    }
+
+    #[test]
+    fn a_repetition_is_too_much_only_when_it_is_long() {
+        let repeat = |tokens: &[i64], times: usize| [&[9][..], &tokens.repeat(times)].concat();
+        assert_eq!(without_repetition(&[]), None);
+        assert_eq!(without_repetition(&numbers(10..60)), None);
+        for (tokens, times) in [(&[10][..], 16), (&[10, 11], 8), (&[10, 11, 12], 6), (&[1, 2, 3, 4, 5, 6, 7, 8], 4)] {
+            assert_eq!(without_repetition(&repeat(tokens, times - 1)), None, "{tokens:?}");
+            assert_eq!(without_repetition(&repeat(tokens, times)), Some(1 + tokens.len()));
+        }
+    }
+
+    /// Writes with a decoder that repeats two tokens for ever, and is right again when it gets past them.
+    fn written_without_end(draft: &[i64]) -> (Vec<i64>, usize) {
+        let mut writer = writer(draft);
+        let mut runs = 0;
+        while let Some((tokens, known)) = writer.to_read() {
+            runs += 1;
+            let first = if known == 0 { PROMPT.len() - 1 } else { 0 };
+            let scores: Vec<Vec<f32>> = (0..tokens.len())
+                .map(|i| {
+                    let mut scores = vec![0.0; VOCABULARY];
+                    let next = match tokens[i] {
+                        _ if i < first => 0,
+                        10 => 11,
+                        20 => 21,
+                        21 => END as usize,
+                        _ => 10,
+                    };
+                    (scores[next], scores[20]) = (1.0, 0.5);
+                    scores
+                })
+                .collect();
+            writer.take(scores.iter().map(Vec::as_slice));
+        }
+        (writer.into_draft(), runs)
+    }
+
+    #[test]
+    fn an_endless_repetition_is_cut_out() {
+        let (text, runs) = written_without_end(&[]);
+        // The repeated part stays once, and the second best token leads out of it.
+        assert_eq!(text, [10, 11, 20, 21]);
+        assert!(runs < 25, "{runs} runs");
+    }
+
+    #[test]
+    fn a_draft_does_not_bring_a_repetition_back() {
+        let text = written_without_end(&[]).0;
+        for draft in [vec![10, 11].repeat(30), vec![11, 10].repeat(9), [&text[..], &[10, 11].repeat(20)].concat()] {
+            assert_eq!(written_without_end(&draft).0, text, "{draft:?}");
+        }
+    }
+
+    #[test]
+    fn writing_ends_when_every_way_leads_to_a_repetition() {
+        let mut writer = writer(&[]);
+        let mut runs = 0;
+        while let Some((tokens, _)) = writer.to_read() {
+            runs += 1;
+            // Always the last token again, or the next number where that is forbidden.
+            let scores: Vec<Vec<f32>> = tokens
+                .iter()
+                .map(|token| {
+                    let mut scores = vec![0.0; VOCABULARY];
+                    (scores[*token as usize], scores[*token as usize + 1]) = (1.0, 0.5);
+                    scores
+                })
+                .collect();
+            writer.take(scores.iter().map(Vec::as_slice));
+        }
+        assert_eq!(writer.text().len(), MOST_CUTS);
+        assert!(runs < MOST_CUTS * (REPEATED + 1), "{runs} runs");
     }
 
     #[test]
