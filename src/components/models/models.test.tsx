@@ -240,3 +240,13 @@ it("promises no time while the speed is unknown", () => {
   expect(describeDownload({ ...progress("a", "downloading", 0.5), bytesPerSecond: 0 })).toBe("250 MB of 500 MB");
   expect(describeDownload(progress("a", "verifying", 1))).toBe("Checking the files");
 });
+
+it("shows the rules of a voice before its download, and only for models that have some", async () => {
+  const voice = model("v", "voice", { license: "OpenRAIL-M", licenseUrl: "https://example.com/rules" });
+  const { backend, report } = await open(<DownloadPanel modelIds={["a", "v"]} />, [model("a", "recognition"), voice]);
+  expect(screen.getByText(/With the download of Model v you accept/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("link", { name: "rules of use" }));
+  expect(backend.argsOf("open_url")).toEqual([{ url: "https://example.com/rules" }]);
+  await report(progress("v", "installed", 1));
+  expect(screen.queryByText(/you accept/)).not.toBeInTheDocument();
+});
