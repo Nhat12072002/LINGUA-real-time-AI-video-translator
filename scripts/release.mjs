@@ -26,6 +26,10 @@ const tauri = (...args) =>
   execFileSync(process.execPath, [join(root, "node_modules/@tauri-apps/cli/tauri.js"), ...args], { cwd: root, stdio: "inherit" });
 
 tauri("build", "--no-bundle");
+const licenses = join(built, "licenses");
+rmSync(licenses, { recursive: true, force: true });
+cpSync(join(root, "licenses"), licenses, { recursive: true });
+execFileSync(process.execPath, [join(root, "scripts/licenses.mjs"), join(licenses, "THIRD-PARTY.txt")], { stdio: "inherit" });
 // The setup needs the DLLs that the first step has put beside the program, so it has a configuration of its own.
 tauri("bundle", "--bundles", "nsis", "--config", "src-tauri/tauri.bundle.conf.json");
 
@@ -39,5 +43,5 @@ const setups = join(built, "bundle", "nsis");
 const setup = readdirSync(setups).find((name) => name.includes(`_${version}_`) && name.endsWith("-setup.exe"));
 if (!setup) throw new Error("The setup program was not built.");
 copyFileSync(join(setups, setup), join(out, setup));
-for (const file of ["README.md", "licenses"]) cpSync(join(root, file), join(portable, file), { recursive: true });
+cpSync(licenses, join(portable, "licenses"), { recursive: true });
 console.log(`\nrelease/${setup}\nrelease/LINGUA/LINGUA.exe`);
