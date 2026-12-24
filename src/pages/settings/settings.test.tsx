@@ -162,10 +162,12 @@ it("never lets the wait before speaking reach the limit for late lines", async (
       dubbing.maxLagMs = 3000;
     },
   });
-  act(() => screen.getByRole("slider", { name: "Wait before speaking" }).focus());
+  const wait = screen.getByRole("slider", { name: "Wait before speaking" });
+  act(() => wait.focus());
   await userEvent.keyboard("{End}");
   await waitFor(() => expect(settings().dubbing.delayMs).toBe(10_000));
   expect(settings().dubbing.maxLagMs).toBe(12_000);
+  expect(wait).toHaveAttribute("aria-valuetext", "10 s");
 });
 
 it("shows the measured numbers during a session", async () => {
