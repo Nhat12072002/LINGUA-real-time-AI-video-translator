@@ -3,6 +3,7 @@
 mod icu;
 mod models;
 mod normalize;
+mod paradee;
 mod piper;
 mod polish;
 mod sentences;
@@ -319,9 +320,9 @@ mod tests {
     async fn voices_are_listed_before_they_are_installed() {
         let voices = LocalVoices::new("no such folder", 1);
         let all = voices.voices().await.unwrap();
-        assert_eq!(all.len(), 11);
+        assert_eq!(all.len(), PRESETS.len());
         assert!(all.iter().all(|v| !v.installed && v.model_id.is_some() && v.license.is_some()));
-        assert!(all.iter().filter(|v| v.speaks("vi")).count() == 11 && all.iter().all(|v| !v.speaks("th")));
+        assert!(all.iter().any(|v| v.speaks("vi")) && all.iter().all(|v| !v.speaks("th")));
     }
 
     #[tokio::test]

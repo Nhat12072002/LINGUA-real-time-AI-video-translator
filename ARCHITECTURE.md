@@ -116,11 +116,12 @@ Everything runs inside the LINGUA process. There is no server, no Python and no 
 | Quick translation, 15 languages from and to English | "Student" models that Mozilla has trained for Firefox | Own Rust code |
 | Voices, 31 languages | Supertonic 3 | sherpa-onnx |
 | Quick voice, Vietnamese | Piper VAIS1000 | ONNX Runtime |
+| Quick voices, English | Paradee 8M, copies of Kokoro voices | ONNX Runtime |
 | Voice prints | CAM++ | sherpa-onnx |
 
 sherpa-onnx and the `ort` crate share one `onnxruntime.dll`. Files are downloaded from a pinned revision and verified with SHA-256 before they are used.
 
-The quick voices know nothing about spelling. `lingua-local/src/speech/sounds` turns the text into the phonetic letters that each voice was trained with: words come from a pronunciation list, and rules cover what the list lacks. It uses no espeak-ng, whose licence (GPL) does not fit this program.
+The quick voices know nothing about spelling. `lingua-local/src/speech/sounds` turns the text into the phonetic letters that each voice was trained with: words come from a pronunciation list, and rules cover what the list lacks. For English names a small recurrent network guesses the sounds. It uses no espeak-ng, whose licence (GPL) does not fit this program.
 
 The large translation model keeps the last lines of the dialogue in its cache. Context therefore costs almost no time: only the new line has to be read.
 

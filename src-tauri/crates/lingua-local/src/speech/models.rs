@@ -1,9 +1,9 @@
 //! The families of voices: how fast each one speaks clearly, and what runs it.
 
 use super::sentences::{self, Piece};
-use super::sounds::Vietnamese;
+use super::sounds::{Vietnamese, english_accents};
 use super::voices::{Preset, Speaker};
-use super::{piper, sherpa};
+use super::{paradee, piper, sherpa};
 use crate::catalog::{self, CatalogEntry};
 use lingua_types::AppResult;
 use std::path::Path;
@@ -52,8 +52,21 @@ pub static MODELS: &[Model] = &[
         id: "piper-vi-vais1000",
         name: "Piper",
         rate: 22_050,
+        // The recogniser understood everything at 0.7, and all but one of 20 lines at 1.3.
         pace: |_, _| Pace { normal: 1.0, slowest: 0.7, fastest: 1.3 },
         open: |folder, threads| piper::open(folder, "vi_VN-vais1000-medium", Vietnamese::read, "Tôi nói rồi,", threads),
+    },
+    Model {
+        id: "paradee-en",
+        name: "Paradee",
+        rate: 24_000,
+        // At 1.4 the recogniser missed the first small word of some lines.
+        pace: |_, _| Pace { normal: 1.0, slowest: 0.7, fastest: 1.3 },
+        open: |folder, threads| {
+            // Heart, Isabella, Puck and Fable.
+            let accents = |folder: &Path| english_accents(folder).map(|[us, gb]| vec![us.clone(), gb.clone(), us, gb]);
+            paradee::open(folder, accents, threads)
+        },
     },
 ];
 

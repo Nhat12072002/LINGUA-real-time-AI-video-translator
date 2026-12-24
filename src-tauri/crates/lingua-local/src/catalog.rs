@@ -326,6 +326,55 @@ const MODELS: &[CatalogEntry] = &[
         ],
     },
     CatalogEntry {
+        id: "paradee-en",
+        kind: LocalModelKind::Voice,
+        name: "Paradee English",
+        description: "Four English voices, American and British, that answer in about a tenth of a second. Very small \
+                      copies of the Kokoro voices, so they sound a little plainer than Supertonic.",
+        languages: &["en"],
+        license: "Apache-2.0",
+        license_url: APACHE_2,
+        source_url: "https://huggingface.co/sahilmahendrakar/Paradee-8M-v1.3",
+        speed: 5,
+        quality: 4,
+        recommended: false,
+        // The voices, the word lists, and the network for unknown words.
+        revision: "b569f5efb789af5ba643a44af348427242ceb784 57adb37fc0e8d4bd430cfc1b8f8c2294945b9af2 \
+                   c6439c274c42b9724a7fee1dc07ca6a4c68a0538",
+        files: &[
+            ModelFile {
+                path: "paradee_int8.onnx",
+                url: "https://huggingface.co/sahilmahendrakar/Paradee-8M-v1.3/resolve/b569f5efb789af5ba643a44af348427242ceb784/onnx/paradee_int8.onnx",
+                size: 8_462_503,
+                sha256: "f68ed87562d040693dd0dd34e99c11b35ca24294e2149b840503bd1f25a2199f",
+            },
+            ModelFile {
+                path: "config.json",
+                url: "https://huggingface.co/sahilmahendrakar/Paradee-8M-v1.3/resolve/b569f5efb789af5ba643a44af348427242ceb784/config.json",
+                size: 2_103,
+                sha256: "021428dbdf35d2cc1d25f66e012ca2fef0439326eb3d60bea79955e223fdd713",
+            },
+            ModelFile {
+                path: "lexicon-us-en.txt",
+                url: "https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0/resolve/57adb37fc0e8d4bd430cfc1b8f8c2294945b9af2/lexicon-us-en.txt",
+                size: 5_956_885,
+                sha256: "7daaab53a181be9885b853a8582bf1838186317e5dadacbcef9c426d6fa0da14",
+            },
+            ModelFile {
+                path: "lexicon-gb-en.txt",
+                url: "https://huggingface.co/csukuangfj/kokoro-int8-multi-lang-v1_0/resolve/57adb37fc0e8d4bd430cfc1b8f8c2294945b9af2/lexicon-gb-en.txt",
+                size: 6_366_635,
+                sha256: "c4cbb37316f62210dff52718a7afcaae24f50c032cc75ab47ae67b831d1049e7",
+            },
+            ModelFile {
+                path: "checkpoint20.npz",
+                url: "https://raw.githubusercontent.com/Kyubyong/g2p/c6439c274c42b9724a7fee1dc07ca6a4c68a0538/g2p_en/checkpoint20.npz",
+                size: 3_342_298,
+                sha256: "b8af35e4596d8dd5836dfd3fe9b2ba4f97b9c311efe8879544cbcfcbd566d8c6",
+            },
+        ],
+    },
+    CatalogEntry {
         id: "campplus",
         kind: LocalModelKind::SpeakerIdentification,
         name: "CAM++ voice prints",

@@ -40,8 +40,21 @@ const fn supertonic(
     Preset { id, model: "supertonic-3", speaker, name, gender, age, accent: None, description, tags }
 }
 
+const fn paradee(
+    id: &'static str,
+    speaker: usize,
+    name: &'static str,
+    gender: Gender,
+    accent: &'static str,
+    description: &'static str,
+    tags: &'static [&'static str],
+) -> Preset {
+    let (speaker, accent) = (Speaker(speaker), Some(accent));
+    Preset { id, model: "paradee-en", speaker, name, gender, age: None, accent, description, tags }
+}
+
 /// Descriptions of the Supertonic voices: <https://github.com/supertone-inc/supertonic-py/blob/main/docs/voices.md>.
-/// Piper: the data set VAIS-1000, <https://ieee-dataport.org/documents/vais-1000-vietnamese-speech-synthesis-corpus>.
+/// VAIS1000: the data set, <https://ieee-dataport.org/documents/vais-1000-vietnamese-speech-synthesis-corpus>.
 pub const PRESETS: &[Preset] = &[
     supertonic(
         "F1",
@@ -134,6 +147,42 @@ pub const PRESETS: &[Preset] = &[
         description: "Vietnamese voice with a northern accent. Needs little computing power.",
         tags: &["fast"],
     },
+    paradee(
+        "heart",
+        0,
+        "Heart",
+        Gender::Female,
+        "American",
+        "Natural American woman. Answers at once and needs little computing power.",
+        &["natural", "fast"],
+    ),
+    paradee(
+        "isabella",
+        1,
+        "Isabella",
+        Gender::Female,
+        "British",
+        "Calm British woman. Answers at once and needs little computing power.",
+        &["calm", "fast"],
+    ),
+    paradee(
+        "puck",
+        2,
+        "Puck",
+        Gender::Male,
+        "American",
+        "Lively American man. Answers at once and needs little computing power.",
+        &["lively", "fast"],
+    ),
+    paradee(
+        "fable",
+        3,
+        "Fable",
+        Gender::Male,
+        "British",
+        "Lively British man. Answers at once and needs little computing power.",
+        &["lively", "fast"],
+    ),
 ];
 
 impl Preset {

@@ -1,14 +1,19 @@
 //! Turns text into sounds for the small voices. They know nothing about spelling: every
 //! model wants the phonetic letters it was trained with.
 
+mod english;
+mod guess;
 mod vietnamese;
+mod vietnamese_names;
 mod word_list;
 
+use crate::speech::icu;
+pub use english::english_accents;
 pub use vietnamese::Vietnamese;
 use word_list::WordList;
 
 /// How a language is pronounced.
-pub trait Sounds: Send {
+pub trait Sounds: Send + Sync {
     /// The sounds of a piece of a line, with a space between two words and the signs
     /// `. , ! ? ; : … —` behind the word they follow.
     fn of(&self, text: &str) -> String;
@@ -48,6 +53,98 @@ fn write(text: &str, mut say: impl FnMut(&str) -> String) -> String {
         out.push('.');
     }
     out
+}
+
+/// How a language says the signs that stand for words.
+struct Signs {
+    and: &'static str,
+    percent: &'static str,
+    plus: &'static str,
+    at: &'static str,
+}
+
+/// The entry of `word` in a small table.
+fn find(table: &[(&str, &'static str)], word: &str) -> Option<&'static str> {
+    table.iter().find(|(written, _)| *written == word).map(|(_, spoken)| *spoken)
+}
+
+/// Writes signs and abbreviations in words. `known` gets the small letters of a word together
+/// with its full stops, and the word behind it.
+fn written_out(text: &str, signs: &Signs, known: impl Fn(&str, &str) -> Option<&'static str>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut tokens = text.split_whitespace().peekable();
+    while let Some(token) = tokens.next() {
+        let start = token.find(char::is_alphanumeric).unwrap_or(0);
+        let core = token[start..].trim_end_matches(|c: char| !(c.is_alphanumeric() || matches!(c, '.' | '/')));
+        let end = start + core.len();
+        let next = tokens.peek().copied().unwrap_or_default();
+        let letters = core.strip_suffix('.').unwrap_or_default();
+        let spoken = if let Some(spoken) = known(&core.to_lowercase(), next) {
+            spoken.to_owned()
+        } else if letters.contains('.') && letters.split('.').all(is_one_letter) {
+            // "U.S." and "a.m."
+            letters.replace('.', "").to_uppercase()
+        } else if is_one_letter(letters) && letters != "I" && !next.is_empty() {
+            // "J. Smith"
+            letters.to_owned()
+        } else {
+            core.to_owned()
+        };
+        out.push_str(&token[..start]);
+        out.push_str(&spoken);
+        // The full stop of "etc." also ends the sentence.
+        if next.is_empty() && core.ends_with('.') && !spoken.ends_with('.') {
+            out.push('.');
+        }
+        out.push_str(&token[end..]);
+        out.push(' ');
+    }
+    for (sign, word) in [('&', signs.and), ('%', signs.percent), ('+', signs.plus), ('@', signs.at)] {
+        if out.contains(sign) {
+            out = out.replace(sign, &format!(" {word} "));
+        }
+    }
+    out
+}
+
+fn is_one_letter(text: &str) -> bool {
+    let mut letters = text.chars();
+    letters.next().is_some_and(char::is_alphabetic) && letters.next().is_none()
+}
+
+/// Small letters. Accents that are not in `keep` are taken off, and letters of other scripts left out.
+fn plain(word: &str, keep: &str) -> String {
+    let lower = icu::compose(&word.to_lowercase()).replace('’', "'");
+    let mut out = String::with_capacity(lower.len());
+    for c in lower.chars() {
+        match c {
+            c if c.is_ascii() || keep.contains(c) => out.push(c),
+            'đ' | 'ð' => out.push('d'),
+            'ø' => out.push('o'),
+            'ł' => out.push('l'),
+            'ı' => out.push('i'),
+            'ß' => out.push_str("ss"),
+            'æ' => out.push_str("ae"),
+            'œ' => out.push_str("oe"),
+            'þ' => out.push_str("th"),
+            c => out.extend(icu::decompose(&c.to_string()).chars().filter(char::is_ascii)),
+        }
+    }
+    out
+}
+
+/// The words that [`write`] finds in `text`.
+fn words(text: &str) -> Vec<&str> {
+    let mut words = vec![];
+    let mut rest = text;
+    while let Some(c) = rest.chars().next() {
+        let (word, after) = rest.split_at(word(rest).max(c.len_utf8()));
+        if word.starts_with(is_letter) {
+            words.push(word);
+        }
+        rest = after;
+    }
+    words
 }
 
 /// Length of the word at the start of `text`. An apostrophe belongs to it when letters follow.
