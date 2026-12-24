@@ -14,10 +14,11 @@ use lingua_types::{AppError, AudioLevels, CaptureSource, ErrorCode, LatencyMode,
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::Duration;
+use tokio::sync::oneshot;
 
 pub(super) enum Command {
-    /// Listen to something else from now on.
-    Source(CaptureStream),
+    /// Listen to something else from now on, and say when that is the case.
+    Source(CaptureStream, oneshot::Sender<()>),
     Tune {
         detector: Box<dyn VoiceDetector>,
         mode: LatencyMode,
@@ -58,12 +59,13 @@ fn run(session: &Arc<Session>, mut stream: CaptureStream, commands: &Receiver<Co
     while !session.hush.is_cancelled() {
         while let Ok(command) = commands.try_recv() {
             match command {
-                Command::Source(next) => {
+                Command::Source(next, done) => {
                     ears.interrupt(session);
                     // The new source starts to count at zero, the session does not.
                     ears.segmenter.skip_to(session.clock.now_ms());
                     session.capture_changed(next.info.clone(), next.control.clone());
                     stream = next;
+                    let _ = done.send(());
                 }
                 Command::Tune { detector, mode } => {
                     ears.interrupt(session);

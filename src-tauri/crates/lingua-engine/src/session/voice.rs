@@ -18,6 +18,7 @@ use lingua_types::{
 };
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::{Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -42,6 +43,8 @@ pub(crate) struct Voice {
     breaker: Breaker,
     messages: mpsc::UnboundedSender<Message>,
     cancel: CancellationToken,
+    /// The chosen playback device cannot be used, so the default one plays.
+    is_replaced: AtomicBool,
 }
 
 enum Message {
@@ -99,6 +102,7 @@ impl Voice {
             breaker: Breaker::default(),
             messages: messages.clone(),
             cancel: session.cancel.child_token(),
+            is_replaced: AtomicBool::new(false),
         });
         let first = voice.choose(None, &settings);
         let sound = session.ports.sound.clone();
@@ -147,6 +151,11 @@ impl Voice {
 
     pub fn settings_changed(&self) {
         self.send(Message::SettingsChanged);
+    }
+
+    /// True while the default playback device stands in for the chosen one.
+    pub fn is_replaced(&self) -> bool {
+        self.is_replaced.load(Ordering::Relaxed)
     }
 
     /// While held, LINGUA stays silent, for example because the user listens to a voice sample.
@@ -389,8 +398,10 @@ impl Speaker {
                 });
             }
             PlayerEvent::DeviceProblem(error) => {
+                self.voice.is_replaced.store(true, Ordering::Relaxed);
                 self.session.board.problem("The device for the voice has a problem", &error);
             }
+            PlayerEvent::DeviceReady => self.voice.is_replaced.store(false, Ordering::Relaxed),
             _ => {}
         }
     }

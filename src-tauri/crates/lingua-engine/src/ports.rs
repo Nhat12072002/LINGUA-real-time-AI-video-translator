@@ -66,6 +66,8 @@ pub trait Sound: Send + Sync {
     fn capture(&self, source: &CaptureSource) -> AppResult<CaptureStream>;
     /// The playback device Windows uses by default.
     fn default_playback(&self) -> Option<String>;
+    /// Whether this playback device can be used right now.
+    fn is_connected(&self, device_id: &str) -> bool;
     /// Blocks for a moment while the device opens.
     fn open_voice(
         &self,
@@ -111,6 +113,10 @@ impl Sound for WindowsSound {
 
     fn default_playback(&self) -> Option<String> {
         devices::default_playback_id()
+    }
+
+    fn is_connected(&self, device_id: &str) -> bool {
+        devices::is_connected(device_id)
     }
 
     fn open_voice(

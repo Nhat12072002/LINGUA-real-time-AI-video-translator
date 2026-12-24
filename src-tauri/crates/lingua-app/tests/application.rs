@@ -64,6 +64,10 @@ impl Sound for SoundCard {
         None
     }
 
+    fn is_connected(&self, _: &str) -> bool {
+        false
+    }
+
     fn open_voice(
         &self,
         _: Option<String>,

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::testing::{Dialogue, Fakes, Take, Take::*, eventually, problem};
+use lingua_audio::playback::PlayerEvent;
 use lingua_types::{
     CaptureSource, ErrorCode, OriginalAudio, OutputFeatures, TranscriptionStatus, TranslationStatus, VoiceStatus,
 };
@@ -782,10 +783,18 @@ async fn the_audio_source_can_change_while_listening() {
     assert_eq!(fakes.sound.running.load(Ordering::Relaxed), 1, "the old capture still runs");
 }
 
+fn device(id: &str) -> CaptureSource {
+    CaptureSource::Device { device_id: id.into() }
+}
+
+fn source(engine: &Engine) -> CaptureSource {
+    engine.status().capture.unwrap().source
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn lingua_never_listens_to_the_device_it_speaks_on() {
     let mut s = settings(true);
-    s.audio.source = CaptureSource::Device { device_id: "speakers".into() };
+    s.audio.source = device("speakers");
     let (engine, fakes) = engine(&[], s.clone());
     let capture = engine.start().await.unwrap().capture.unwrap();
     assert_eq!(capture.source, CaptureSource::System);
@@ -796,6 +805,80 @@ async fn lingua_never_listens_to_the_device_it_speaks_on() {
     engine.apply(&s);
     engine.start().await.unwrap();
     assert_eq!(fakes.sound.opened.lock().unwrap()[1], s.audio.source);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lingua_leaves_a_device_as_soon_as_its_voice_moves_there() {
+    let mut s = settings(true);
+    s.audio.source = device("speakers");
+    let (engine, fakes) = engine(&[], s);
+    // The voice follows the default device, which is the first one.
+    fakes.sound.connect(&["headphones", "speakers"]);
+    engine.start().await.unwrap();
+    assert_eq!(source(&engine), device("speakers"));
+    fakes.sound.connect(&["speakers"]);
+    eventually("all applications are heard", || source(&engine) == CaptureSource::System).await;
+    assert!(engine.status().capture.unwrap().warning.is_some());
+    fakes.sound.connect(&["headphones", "speakers"]);
+    eventually("the speakers are heard again", || source(&engine) == device("speakers")).await;
+    let expected = [device("speakers"), CaptureSource::System, device("speakers")];
+    assert_eq!(*fakes.sound.opened.lock().unwrap(), expected);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lingua_leaves_a_device_that_stands_in_for_the_one_of_its_voice() {
+    let mut s = settings(true);
+    s.audio.source = device("speakers");
+    s.audio.output_device_id = Some("headphones".into());
+    let (engine, fakes) = engine(&[], s);
+    engine.start().await.unwrap();
+    assert_eq!(source(&engine), device("speakers"));
+    // Another program uses the headphones alone.
+    fakes.sound.tell(PlayerEvent::DeviceProblem(problem(ErrorCode::CaptureBlocked)));
+    eventually("all applications are heard", || source(&engine) == CaptureSource::System).await;
+    fakes.sound.tell(PlayerEvent::DeviceReady);
+    eventually("the speakers are heard again", || source(&engine) == device("speakers")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_device_for_the_voice_does_not_stop_the_start() {
+    let mut s = settings(true);
+    s.audio.source = device("speakers");
+    s.audio.output_device_id = Some("headset".into());
+    let (engine, fakes) = engine(&LINE, s);
+    engine.start().await.unwrap();
+    assert_eq!(source(&engine), CaptureSource::System, "the voice plays on the speakers");
+    eventually("the line is spoken", || fakes.sound.played.lock().unwrap().len() == 1).await;
+    let titles: Vec<_> = fakes.recorder.notices().into_iter().map(|n| n.title).collect();
+    assert_eq!(titles, ["The device for the voice has a problem"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_device_that_came_back_is_heard_again_once_it_stays() {
+    let mut s = settings(false);
+    s.audio.source = device("tv");
+    let (engine, fakes) = engine(&[Gate, Replaced], s);
+    fakes.sound.connect(&["speakers", "tv"]);
+    engine.start().await.unwrap();
+    fakes.sound.connect(&["speakers"]);
+    fakes.sound.go_on();
+    eventually("all applications are heard", || source(&engine) == CaptureSource::System).await;
+    let many_looks = async || {
+        let looks = || fakes.sound.looks.load(Ordering::Relaxed);
+        let before = looks();
+        eventually("many looks", || looks() > before + 20).await;
+    };
+    many_looks().await;
+
+    // It comes and goes.
+    fakes.sound.is_flaky.store(true, Ordering::Relaxed);
+    fakes.sound.connect(&["speakers", "tv"]);
+    many_looks().await;
+    assert_eq!(*fakes.sound.opened.lock().unwrap(), [device("tv")]);
+
+    fakes.sound.is_flaky.store(false, Ordering::Relaxed);
+    eventually("the device is heard again", || source(&engine) == device("tv")).await;
+    assert_eq!(*fakes.sound.opened.lock().unwrap(), [device("tv"), device("tv")]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -220,13 +220,13 @@ async fn blocking<T: Send + 'static>(job: impl FnOnce() -> AppResult<T> + Send +
     tokio::task::spawn_blocking(job).await.unwrap_or_else(|_| Err(AppError::internal("LINGUA ran into a problem.")))
 }
 
-/// The source to open. A device that also plays LINGUA's voice cannot be used,
-/// because LINGUA would translate itself.
-fn listening_source(settings: &Settings, default_playback: Option<String>) -> (CaptureSource, Option<String>) {
+/// The source to open. A device that also plays LINGUA's voice cannot be used, because LINGUA would
+/// translate itself. The voice goes back to its chosen device as soon as it can, so this one counts too.
+fn listening_source(settings: &Settings, own_device: Option<&String>) -> (CaptureSource, Option<String>) {
     let wanted = &settings.audio.source;
     if let CaptureSource::Device { device_id } = wanted
         && settings.features.voice
-        && settings.audio.output_device_id.clone().or(default_playback).as_ref() == Some(device_id)
+        && [own_device, settings.audio.output_device_id.as_ref()].contains(&Some(device_id))
     {
         let warning = "LINGUA speaks on this device. To avoid hearing itself, it listens to all applications instead.";
         return (CaptureSource::System, Some(warning.into()));
@@ -373,16 +373,25 @@ impl Session {
         self.tasks.spawn(reconfigure::run(self.clone()));
     }
 
-    async fn open_capture(&self) -> AppResult<CaptureStream> {
-        let sound = self.ports.sound.clone();
-        let settings = self.settings();
+    async fn open_capture(self: &Arc<Self>) -> AppResult<CaptureStream> {
+        let session = self.clone();
         blocking(move || {
-            let (source, warning) = listening_source(&settings, sound.default_playback());
-            let mut stream = sound.capture(&source)?;
+            let settings = session.settings();
+            let (source, warning) = listening_source(&settings, session.own_device(&settings).as_ref());
+            let mut stream = session.ports.sound.capture(&source)?;
             stream.info.warning = warning.or(stream.info.warning.take());
             Ok(stream)
         })
         .await
+    }
+
+    /// The playback device on which LINGUA is heard. The Windows default stands in for a chosen one
+    /// that cannot be used. Asking Windows blocks for a moment.
+    fn own_device(&self, settings: &Settings) -> Option<String> {
+        let sound = &self.ports.sound;
+        let is_replaced = self.voice().on().is_some_and(|voice| voice.is_replaced());
+        let chosen = settings.audio.output_device_id.clone();
+        chosen.filter(|id| !is_replaced && sound.is_connected(id)).or_else(|| sound.default_playback())
     }
 
     /// A new capture was opened.

@@ -182,6 +182,10 @@ impl Sound for Recording {
         None
     }
 
+    fn is_connected(&self, _: &str) -> bool {
+        false
+    }
+
     fn open_voice(
         &self,
         _: Option<String>,

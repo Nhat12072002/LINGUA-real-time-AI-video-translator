@@ -101,6 +101,8 @@ pub enum Take {
     Gate,
     Interrupted,
     Recovered,
+    /// The device did not come back. All applications are heard instead.
+    Replaced,
     Lost,
 }
 
@@ -120,6 +122,14 @@ pub struct Played {
 #[derive(Default)]
 pub struct FakeSound {
     pub takes: Mutex<Vec<Take>>,
+    /// Playback devices that are connected. The first one is the default.
+    pub devices: Mutex<Vec<&'static str>>,
+    /// How often somebody has looked for a device.
+    pub looks: AtomicUsize,
+    /// Every fourth look does not find the device.
+    pub is_flaky: AtomicBool,
+    /// Receives what happens to the player.
+    on_event: Mutex<Option<OnEvent>>,
     /// Error for the next attempt to capture.
     pub refuse: Mutex<Option<AppError>>,
     pub opened: Mutex<Vec<CaptureSource>>,
@@ -136,12 +146,28 @@ impl FakeSound {
     pub fn go_on(&self) {
         self.gate.fetch_add(1, Ordering::Relaxed);
     }
+
+    pub fn connect(&self, devices: &[&'static str]) {
+        *lock(&self.devices) = devices.to_vec();
+    }
+
+    /// Something happens to the device for the voice.
+    pub fn tell(&self, event: PlayerEvent) {
+        if let Some(on_event) = &*lock(&self.on_event) {
+            lock(on_event)(event);
+        }
+    }
 }
 
 impl Sound for FakeSound {
     fn capture(&self, source: &CaptureSource) -> AppResult<CaptureStream> {
         if let Some(error) = lock(&self.refuse).take() {
             return Err(error);
+        }
+        if let CaptureSource::Device { device_id } = source
+            && !lock(&self.devices).contains(&device_id.as_str())
+        {
+            return Err(problem(lingua_types::ErrorCode::NoAudioDevice));
         }
         lock(&self.opened).push(source.clone());
         let info =
@@ -176,6 +202,11 @@ impl Sound for FakeSound {
                         out.event(CaptureEvent::Recovered(info.clone()));
                         continue;
                     }
+                    Take::Replaced => {
+                        let info = CaptureInfo { source: CaptureSource::System, ..info.clone() };
+                        out.event(CaptureEvent::Recovered(info));
+                        continue;
+                    }
                     Take::Lost => {
                         out.event(CaptureEvent::Ended(Some(problem(lingua_types::ErrorCode::AudioDeviceLost))));
                         continue;
@@ -199,19 +230,26 @@ impl Sound for FakeSound {
     }
 
     fn default_playback(&self) -> Option<String> {
-        Some("speakers".into())
+        lock(&self.devices).first().map(|name| (*name).into())
+    }
+
+    fn is_connected(&self, device_id: &str) -> bool {
+        let look = self.looks.fetch_add(1, Ordering::Relaxed);
+        let is_hidden = self.is_flaky.load(Ordering::Relaxed) && look % 4 == 0;
+        !is_hidden && lock(&self.devices).contains(&device_id)
     }
 
     fn open_voice(
         &self,
-        _: Option<String>,
+        device_id: Option<String>,
         on_event: Box<dyn FnMut(PlayerEvent) + Send>,
     ) -> AppResult<Box<dyn VoiceOutput>> {
-        Ok(Box::new(FakePlayer {
-            on_event: Arc::new(Mutex::new(on_event)),
-            played: self.played.clone(),
-            stops: self.silenced.clone(),
-        }))
+        let on_event = Arc::new(Mutex::new(on_event));
+        *lock(&self.on_event) = Some(on_event.clone());
+        if device_id.is_some_and(|id| !lock(&self.devices).contains(&id.as_str())) {
+            self.tell(PlayerEvent::DeviceProblem(problem(lingua_types::ErrorCode::NoAudioDevice)));
+        }
+        Ok(Box::new(FakePlayer { on_event, played: self.played.clone(), stops: self.silenced.clone() }))
     }
 
     fn original(&self, _: VolumeTarget, _: Arc<CaptureControl>) -> Box<dyn OriginalSound> {
@@ -374,7 +412,12 @@ pub struct Fakes {
 impl Fakes {
     pub fn new(takes: &[Take]) -> (Self, Ports) {
         let recorder = Arc::new(Recorder::default());
-        let sound = FakeSound { takes: Mutex::new(takes.to_vec()), live: recorder.live.clone(), ..Default::default() };
+        let sound = FakeSound {
+            takes: Mutex::new(takes.to_vec()),
+            devices: Mutex::new(vec!["speakers", "headphones"]),
+            live: recorder.live.clone(),
+            ..Default::default()
+        };
         let fakes = Self { recorder, sound: Arc::new(sound), script: Arc::default() };
         let ports = Ports {
             services: Arc::new(FakeServices(fakes.script.clone())),
