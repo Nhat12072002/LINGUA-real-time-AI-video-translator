@@ -129,6 +129,17 @@ it("sends nothing when the editor is cancelled", async () => {
   expect(backend.argsOf("update_segment")).toEqual([]);
 });
 
+it("opens the editor once and saves once while Enter is held down", async () => {
+  const { user, backend } = await openStored([translated()]);
+  focusRow();
+  await user.keyboard("{Enter>2/}");
+  expect(field("Translation")).toHaveFocus();
+  await user.keyboard(" Nhanh lên{Enter>2/}");
+  await waitFor(() => expect(row()).toHaveFocus());
+  expect(row()).toHaveTextContent("Anh làm gì ở đây? Nhanh lên");
+  expect(backend.argsOf("update_segment")).toHaveLength(1);
+});
+
 it("keeps the text of the user when saving fails, also when Escape is pressed meanwhile", async () => {
   let fail: () => void = () => {};
   const { user } = await openStored([translated()], {

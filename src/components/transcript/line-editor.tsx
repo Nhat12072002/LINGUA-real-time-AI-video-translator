@@ -79,7 +79,8 @@ export function LineEditor({ line }: { line: TranscriptSegment }) {
       if (!busy) controls.closeEditor(line.id);
     } else if (event.key === "Enter" && !event.shiftKey && event.target instanceof HTMLTextAreaElement) {
       event.preventDefault();
-      void save();
+      // The key that has opened the editor may still be held down.
+      if (!event.repeat) void save();
     }
   };
 
