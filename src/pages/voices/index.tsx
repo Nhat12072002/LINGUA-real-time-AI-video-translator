@@ -12,6 +12,7 @@ import { useSettings } from "@/stores/settings";
 import { useVoices } from "@/stores/voices";
 import { ChosenVoices } from "./chosen-voices";
 import { CurrentVoice } from "./current-voice";
+import { WindowsVoices } from "./windows-voices";
 
 export default function VoicesPage() {
   const target = useSettings((settings) => settings.translation.targetLanguage);
@@ -72,6 +73,7 @@ function Sidebar({ language, onShowLanguage }: { language: string; onShowLanguag
         <VoiceControls compact language={language} />
       </Panel>
       <ChosenVoices shown={language} onShowLanguage={show} />
+      <WindowsVoices />
     </aside>
   );
 }

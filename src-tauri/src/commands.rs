@@ -315,6 +315,6 @@ pub async fn open_url(app: State<'_, App>, handle: AppHandle, url: String) -> Ap
     }
     handle.opener().open_url(url, None::<&str>).map_err(|error| {
         tracing::warn!(%error, "a page could not be opened");
-        AppError::internal("Windows could not open the browser.")
+        AppError::internal("Windows could not open this address.")
     })
 }
