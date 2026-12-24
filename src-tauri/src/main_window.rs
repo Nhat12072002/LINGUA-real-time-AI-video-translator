@@ -1,8 +1,8 @@
 //! The window of the application, and how LINGUA ends.
 
 use crate::overlay::Overlay;
-use crate::shortcuts;
-use crate::tray::Tray;
+use crate::tray::{self, Tray};
+use crate::{native, shortcuts};
 use lingua_app::App;
 use lingua_types::Theme;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,6 +61,12 @@ pub fn open(handle: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build()?;
+    let app = handle.clone();
+    native::on_new_taskbar_button(window.hwnd()?.into(), move || {
+        let app = app.clone();
+        // Not at once, because the window is still busy with the message of Windows.
+        tauri::async_runtime::spawn(async move { tray::mark_taskbar_button(&app) });
+    });
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(PATIENCE).await;
         if !WAS_SHOWN.load(Ordering::Relaxed) {

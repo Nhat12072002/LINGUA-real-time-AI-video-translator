@@ -4,16 +4,18 @@
 //! whenever it changes one of its properties. That would take the keyboard away from the video.
 
 use std::iter::successors;
-use windows::Win32::Foundation::{HWND, POINT, RECT};
+use std::sync::LazyLock;
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
-    GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, MB_ICONERROR, MB_OK, MESSAGEBOX_STYLE, MessageBoxW, SW_HIDE,
-    SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW,
-    SetWindowPos, ShowWindow, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
-    WS_SIZEBOX,
+    GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, MB_ICONERROR, MB_OK, MESSAGEBOX_STYLE, MessageBoxW,
+    RegisterWindowMessageW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow, WM_NCDESTROY, WS_EX_APPWINDOW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_SIZEBOX,
 };
-use windows::core::HSTRING;
+use windows::core::{HSTRING, w};
 
 /// Physical pixels on the desktop.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -147,6 +149,45 @@ impl Handle {
     }
 }
 
+type Action = Box<dyn Fn()>;
+
+/// Windows makes a new button in the task bar whenever the window was hidden, and after a crash of Explorer.
+/// Only the thread of the window may call this.
+pub fn on_new_taskbar_button(window: Handle, action: impl Fn() + 'static) {
+    let action: *mut Action = Box::into_raw(Box::new(Box::new(action)));
+    // SAFETY: `watch_taskbar` frees the action together with the window. Without it nobody else knows the pointer.
+    unsafe {
+        if !SetWindowSubclass(window.window(), Some(watch_taskbar), 0, action as usize).as_bool() {
+            drop(Box::from_raw(action));
+        }
+    }
+}
+
+/// # Safety
+/// `action` comes from `on_new_taskbar_button`.
+unsafe extern "system" fn watch_taskbar(
+    window: HWND,
+    message: u32,
+    first: WPARAM,
+    second: LPARAM,
+    id: usize,
+    action: usize,
+) -> LRESULT {
+    // SAFETY: the name is a constant.
+    static NEW_BUTTON: LazyLock<u32> = LazyLock::new(|| unsafe { RegisterWindowMessageW(w!("TaskbarButtonCreated")) });
+    let action = action as *mut Action;
+    // SAFETY: the action lives as long as the window, and all calls come from its thread.
+    unsafe {
+        if message == *NEW_BUTTON {
+            (*action)();
+        } else if message == WM_NCDESTROY {
+            let _ = RemoveWindowSubclass(window, Some(watch_taskbar), id);
+            drop(Box::from_raw(action));
+        }
+        DefSubclassProc(window, message, first, second)
+    }
+}
+
 /// The window that has the keyboard.
 pub fn foreground() -> Handle {
     // SAFETY: no parameters.
@@ -176,8 +217,11 @@ pub fn show_message(title: &str, text: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_EX_TOPMOST, WS_POPUP};
-    use windows::core::w;
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, SendMessageW, WM_NULL, WS_EX_TOPMOST, WS_POPUP,
+    };
 
     /// It never appears on the screen, but it has a place among the other windows.
     fn hidden_window() -> Handle {
@@ -203,5 +247,23 @@ mod tests {
             // SAFETY: this thread has created the window.
             unsafe { DestroyWindow(window.window()) }.unwrap();
         }
+    }
+
+    #[test]
+    fn a_new_button_in_the_task_bar_is_noticed_as_long_as_the_window_lives() {
+        let window = hidden_window();
+        let count = Rc::new(Cell::new(0));
+        let counter = count.clone();
+        on_new_taskbar_button(window, move || counter.set(counter.get() + 1));
+        // SAFETY: this thread has created the window.
+        unsafe {
+            let message = RegisterWindowMessageW(w!("TaskbarButtonCreated"));
+            SendMessageW(window.window(), message, None, None);
+            SendMessageW(window.window(), WM_NULL, None, None);
+            SendMessageW(window.window(), message, None, None);
+            DestroyWindow(window.window()).unwrap();
+        }
+        assert_eq!(count.get(), 2);
+        assert_eq!(Rc::strong_count(&count), 1);
     }
 }
