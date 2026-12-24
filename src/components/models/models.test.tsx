@@ -227,6 +227,11 @@ it("offers with one click what makes LINGUA faster, and says when it is there", 
   expect(screen.getByRole("region")).toHaveTextContent("LINGUA is faster now.");
 });
 
+it("offers a voice that speaks at once", async () => {
+  await open(<SpeedOffer />, [model("v", "voice")], ["v"]);
+  expect(screen.getByRole("region")).toHaveTextContent("LINGUA can be faster. A small voice speaks the translation nearly");
+});
+
 it("does not offer the same again after a no", async () => {
   const { unmount } = await open(<SpeedOffer />, [pack("vi")], ["quick-vi"]);
   await userEvent.click(button("No, thanks"));

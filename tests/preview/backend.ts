@@ -3,6 +3,7 @@ import type {
   AppEvent,
   Connection,
   EngineStatus,
+  LocalModel,
   ServiceState,
   Session,
   Settings,
@@ -186,10 +187,14 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
       .filter((language) => language !== null && language !== "en")
       .map((language) => `quick-${language}`)
       .filter((id) => recognition.livePreview && models.some((model) => model.id === id && !model.installed));
+    const speaks = ({ kind, id, languages }: LocalModel) =>
+      kind === "voice" && id !== "supertonic-3" && languages.includes(translation.targetLanguage);
+    const isOpen = recognition.latencyMode !== "accuracy" && !dubbing.voices[translation.targetLanguage];
+    const quickVoices = isOpen ? models.filter((model) => speaks(model) && !model.installed).map(({ id }) => id) : [];
     return {
       recognition: check(data.setup.recognition, recognition.service.connectionId, "cohere-transcribe-2-nano", helpers),
       translation: check(data.setup.translation, translation.service.connectionId, "hy-mt3-1.8b", quick),
-      speech: check(data.setup.speech, voice, "supertonic-3"),
+      speech: check(data.setup.speech, voice, "supertonic-3", quickVoices),
     };
   }
 

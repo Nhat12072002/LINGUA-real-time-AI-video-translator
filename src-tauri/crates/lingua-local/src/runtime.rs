@@ -238,6 +238,11 @@ impl LocalRuntime {
         (LiveModel::supports(language) && !self.models.is_installed(LiveModel::ID)).then_some(LiveModel::ID)
     }
 
+    /// Id of a model that speaks the language nearly at once, when none of them is installed.
+    pub fn missing_fast_voice(&self, language: &str) -> Option<&'static str> {
+        missing_fast_voice(&|id| self.models.is_installed(id), language)
+    }
+
     /// Id of the model that tells speakers apart, when it is not installed.
     pub fn missing_speaker_model(&self) -> Option<&'static str> {
         (!self.models.is_installed(SPEAKER_MODEL)).then_some(SPEAKER_MODEL)
@@ -439,6 +444,11 @@ fn speech_obstacle(
     })
 }
 
+fn missing_fast_voice(installed: &dyn Fn(&str) -> bool, language: &str) -> Option<&'static str> {
+    let is_there = speech::fast_models(language).any(installed);
+    speech::fast_models(language).next().filter(|_| !is_there)
+}
+
 /// `None` is the automatic choice.
 fn chosen_translator(id: Option<&str>) -> AppResult<Option<&'static str>> {
     match id {
@@ -593,6 +603,17 @@ mod tests {
         assert_eq!((wrong.error.code, wrong.models.len()), (ErrorCode::UnsupportedLanguage, 0));
         assert_eq!(wrong.error.message, "Cohere Transcribe 2 Nano does not understand Thai.");
         assert_eq!(needed(Recognition, &have, Some("gone"), None).unwrap().error.code, ErrorCode::NotFound);
+    }
+
+    #[test]
+    fn one_voice_that_speaks_at_once_is_enough() {
+        assert_eq!(missing_fast_voice(&|_| false, "vi"), Some("piper-vi-vais1000"));
+        assert_eq!(missing_fast_voice(&|id| id == "supertonic-3", "vi"), Some("piper-vi-vais1000"));
+        assert_eq!(missing_fast_voice(&|id| id == "piper-vi-vais1000", "vi"), None);
+        // There are two for German.
+        let kerstin = |id: &str| id == "piper-de-kerstin";
+        assert!(missing_fast_voice(&|_| false, "de").is_some() && missing_fast_voice(&kerstin, "de").is_none());
+        assert_eq!(missing_fast_voice(&|_| false, "ja"), None, "there is none");
     }
 
     #[test]

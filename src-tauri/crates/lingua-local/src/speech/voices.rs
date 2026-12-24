@@ -368,6 +368,11 @@ impl Preset {
         PRESETS.iter().find(|p| p.voice_id() == voice_id)
     }
 
+    /// Speaks nearly at once.
+    pub fn is_fast(&self) -> bool {
+        self.tags.contains(&Voice::FAST)
+    }
+
     pub fn model(&self) -> &'static Model {
         Model::find(self.model).expect("every voice has a model")
     }
