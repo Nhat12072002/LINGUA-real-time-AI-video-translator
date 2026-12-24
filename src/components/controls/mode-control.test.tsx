@@ -2,7 +2,7 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { getBackend } from "@/stores/backend";
-import { settingsSaved } from "@/stores/settings";
+import { receiveSettings, settingsSaved } from "@/stores/settings";
 import { disconnect } from "@/stores/start";
 import { startApp } from "@/test/app";
 import { defaultSettings } from "@/test/backend";
@@ -44,6 +44,23 @@ describe.each([{ compact: false }, { compact: true }])("the mode with $compact a
     await open(features(false, true, false));
     await userEvent.click(screen.getByRole("radio", { name: "Both" }));
     expect(await saved()).toEqual(features(false, true, true));
+  });
+
+  it("comes back from the voice to the languages that the user reads", async () => {
+    await open(features(false, true, false));
+    await userEvent.click(screen.getByRole("radio", { name: "Voice" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Both" }));
+    expect(await saved()).toEqual(features(false, true, true));
+    // The shortcut for the mode changes the settings without this page.
+    await act(() => receiveSettings({ ...defaultSettings(), features: features(false, false, true) }));
+    await userEvent.click(screen.getByRole("radio", { name: "Subtitles" }));
+    expect(await saved()).toEqual(features(false, true, false));
+  });
+
+  it("shows both languages when it does not know what the user reads", async () => {
+    await open(features(false, false, true));
+    await userEvent.click(screen.getByRole("radio", { name: "Subtitles" }));
+    expect(await saved()).toEqual(features(true, true, false));
   });
 
   it("does not let the last result be switched off, and says why", async () => {

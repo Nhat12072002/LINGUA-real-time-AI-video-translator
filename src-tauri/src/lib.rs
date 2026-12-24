@@ -9,6 +9,7 @@ mod overlay;
 mod shortcuts;
 mod tray;
 
+use actions::LastSubtitles;
 use lingua_app::{App, Paths, Surroundings, logging};
 use lingua_types::{AppEvent, AudioLevels, EVENT_NAME, LEVELS_EVENT_NAME};
 use overlay::Overlay;
@@ -127,6 +128,7 @@ fn start(handle: &AppHandle) -> tauri::Result<()> {
     let settings = app.settings();
     handle.manage(app.clone());
     handle.manage(Shortcuts::default());
+    handle.manage(LastSubtitles::new(&settings));
     handle.manage(Overlay::start(handle, &settings)?);
     handle.manage(tray::create(handle, &settings)?);
     shortcuts::start(handle, &app);
@@ -163,6 +165,9 @@ impl lingua_app::Windows for Screens {
         }
         if let Some(tray) = self.0.try_state::<Tray>() {
             tray.follow(&self.0, &event);
+        }
+        if let Some(subtitles) = self.0.try_state::<LastSubtitles>() {
+            subtitles.follow(&event);
         }
         if matches!(
             event,

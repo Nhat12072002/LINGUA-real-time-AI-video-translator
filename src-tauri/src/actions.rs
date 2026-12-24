@@ -3,8 +3,36 @@
 use crate::overlay::{self, Overlay};
 use crate::shortcuts;
 use lingua_app::App;
-use lingua_types::{AppResult, EngineState, OperatingMode, OutputFeatures, Settings, ShortcutAction};
+use lingua_types::{AppEvent, AppResult, EngineState, OperatingMode, OutputFeatures, Settings, ShortcutAction};
+use std::sync::{Mutex, PoisonError};
 use tauri::{AppHandle, Manager};
+
+/// The subtitles that were on last. Without them, the way back from the voice alone could only guess.
+pub struct LastSubtitles(Mutex<OutputFeatures>);
+
+impl LastSubtitles {
+    pub fn new(settings: &Settings) -> Self {
+        let last = Self(Mutex::new(OutputFeatures::default()));
+        last.remember(settings.features);
+        last
+    }
+
+    pub fn follow(&self, event: &AppEvent) {
+        if let AppEvent::Settings { settings } = event {
+            self.remember(settings.features);
+        }
+    }
+
+    fn remember(&self, features: OutputFeatures) {
+        if overlay::has_subtitles(features) {
+            *self.0.lock().unwrap_or_else(PoisonError::into_inner) = features;
+        }
+    }
+
+    fn get(&self) -> OutputFeatures {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
 
 pub fn on_shortcut(handle: &AppHandle, action: ShortcutAction) {
     let app = handle.state::<App>();
@@ -19,18 +47,18 @@ pub fn on_shortcut(handle: &AppHandle, action: ShortcutAction) {
 /// The subtitle window is switched on, but there is nothing to show. Nobody would notice that the shortcut
 /// switches it off, and the next session would have no subtitles.
 fn is_hidden_anyway(state: EngineState, settings: &Settings) -> bool {
-    let features = settings.features;
-    let has_subtitles = features.original_subtitles || features.translated_subtitles;
-    settings.overlay.visible && !(overlay::is_session(state) && has_subtitles)
+    let is_shown = overlay::is_session(state) && overlay::has_subtitles(settings.features);
+    settings.overlay.visible && !is_shown
 }
 
 pub fn run(handle: &AppHandle, action: ShortcutAction) {
     let handle = handle.clone();
     let app = handle.state::<App>().inner().clone();
+    let last = handle.state::<LastSubtitles>().get();
     tauri::async_runtime::spawn(async move {
         let done: AppResult<()> = match action {
             ShortcutAction::ToggleListening => app.toggle_session().await.map(drop),
-            action => app.change_settings(|settings| switch(settings, action)).await.map(drop),
+            action => app.change_settings(|settings| switch(settings, action, last)).await.map(drop),
         };
         if let Err(error) = done {
             shortcuts::report(&handle, "That did not work", &error);
@@ -38,7 +66,7 @@ pub fn run(handle: &AppHandle, action: ShortcutAction) {
     });
 }
 
-fn switch(settings: &mut Settings, action: ShortcutAction) {
+fn switch(settings: &mut Settings, action: ShortcutAction, last: OutputFeatures) {
     let (features, overlay) = (&mut settings.features, &mut settings.overlay);
     match action {
         ShortcutAction::ToggleListening => {}
@@ -47,24 +75,18 @@ fn switch(settings: &mut Settings, action: ShortcutAction) {
             (features.original_subtitles, features.translated_subtitles) = (!is_dual, true);
         }
         ShortcutAction::ToggleOverlay => overlay.visible = !overlay.visible,
-        ShortcutAction::CycleMode => *features = next_mode(*features),
+        ShortcutAction::CycleMode => *features = next_mode(*features, last),
         ShortcutAction::ToggleOverlayLock => overlay.locked = !overlay.locked,
     }
 }
 
-/// A user who reads only the translation keeps it that way.
-fn next_mode(features: OutputFeatures) -> OutputFeatures {
-    let next = match features.mode() {
-        OperatingMode::LiveSubtitles => OperatingMode::VoiceDubbing,
-        OperatingMode::VoiceDubbing => OperatingMode::SubtitlesAndVoice,
-        OperatingMode::SubtitlesAndVoice => OperatingMode::LiveSubtitles,
-    };
-    let had_subtitles = features.original_subtitles || features.translated_subtitles;
-    let wants_subtitles = next != OperatingMode::VoiceDubbing;
-    if had_subtitles && wants_subtitles {
-        return OutputFeatures { voice: next == OperatingMode::SubtitlesAndVoice, ..features };
+/// A user who reads only the translation finds it like that in every mode.
+fn next_mode(features: OutputFeatures, last: OutputFeatures) -> OutputFeatures {
+    match features.mode() {
+        OperatingMode::LiveSubtitles => OutputFeatures::preset(OperatingMode::VoiceDubbing),
+        OperatingMode::VoiceDubbing => OutputFeatures { voice: true, ..last },
+        OperatingMode::SubtitlesAndVoice => OutputFeatures { voice: false, ..features },
     }
-    OutputFeatures::preset(next)
 }
 
 #[cfg(test)]
@@ -73,7 +95,11 @@ mod tests {
 
     fn after(actions: &[ShortcutAction]) -> Settings {
         let mut settings = Settings::default();
-        actions.iter().for_each(|action| switch(&mut settings, *action));
+        let last = LastSubtitles::new(&settings);
+        for action in actions {
+            switch(&mut settings, *action, last.get());
+            last.follow(&AppEvent::Settings { settings: settings.clone() });
+        }
         settings
     }
 
@@ -105,10 +131,15 @@ mod tests {
         let modes: Vec<_> = (0..4).map(|n| after(&vec![CycleMode; n]).features.mode()).collect();
         use OperatingMode::{LiveSubtitles, SubtitlesAndVoice, VoiceDubbing};
         assert_eq!(modes, [LiveSubtitles, VoiceDubbing, SubtitlesAndVoice, LiveSubtitles]);
-        let both = after(&[CycleMode, CycleMode, ToggleDualSubtitles, CycleMode]);
-        assert_eq!(
-            both.features,
-            OutputFeatures { original_subtitles: false, translated_subtitles: true, voice: false }
-        );
+        let translation = OutputFeatures { original_subtitles: false, translated_subtitles: true, voice: false };
+        assert_eq!(after(&[CycleMode, CycleMode, ToggleDualSubtitles, CycleMode]).features, translation);
+        assert_eq!(after(&[ToggleDualSubtitles, CycleMode, CycleMode, CycleMode]).features, translation);
+    }
+
+    #[test]
+    fn both_subtitles_come_when_nobody_knows_what_the_user_reads() {
+        let voice = OutputFeatures::preset(OperatingMode::VoiceDubbing);
+        let last = LastSubtitles::new(&Settings { features: voice, ..Default::default() });
+        assert_eq!(next_mode(voice, last.get()), OutputFeatures::preset(OperatingMode::SubtitlesAndVoice));
     }
 }

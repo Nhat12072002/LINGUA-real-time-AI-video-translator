@@ -7,7 +7,7 @@
 use crate::main_window::{self, MAIN};
 use crate::native::{self, Handle, Rect};
 use lingua_app::App;
-use lingua_types::{AppEvent, EngineState, OverlaySettings, Settings};
+use lingua_types::{AppEvent, EngineState, OutputFeatures, OverlaySettings, Settings};
 use serde::Deserialize;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -65,11 +65,7 @@ struct Wanted {
 
 impl From<&Settings> for Wanted {
     fn from(settings: &Settings) -> Self {
-        let features = settings.features;
-        Self {
-            overlay: settings.overlay.clone(),
-            has_subtitles: features.original_subtitles || features.translated_subtitles,
-        }
+        Self { overlay: settings.overlay.clone(), has_subtitles: has_subtitles(settings.features) }
     }
 }
 
@@ -200,6 +196,10 @@ impl Plan {
 /// Between START and the end of the last line.
 pub fn is_session(state: EngineState) -> bool {
     !matches!(state, EngineState::Idle | EngineState::Failed)
+}
+
+pub fn has_subtitles(features: OutputFeatures) -> bool {
+    features.original_subtitles || features.translated_subtitles
 }
 
 /// The window goes back to its first place.
