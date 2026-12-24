@@ -6,6 +6,7 @@ use crate::terms::escape;
 use async_trait::async_trait;
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
+use lingua_audio::dsp::stretch::stretch;
 use lingua_audio::dsp::wav;
 use lingua_types::{AppError, AppResult, Capabilities, ErrorCode, Gender, Voice, normalize_language};
 use serde::{Deserialize, Serialize};
@@ -27,6 +28,8 @@ pub const LANGUAGES: &[&str] = &[
 /// The only voices with speaking styles.
 const STYLED_VOICES: &[&str] = &["en-US-Neural2-F", "en-US-Neural2-J"];
 const STYLES: &[&str] = &["apologetic", "calm", "empathetic", "firm", "lively"];
+/// The first generation of Chirp. It may refuse a request with a speed.
+const FIRST_CHIRP: &str = "Chirp-HD";
 
 pub struct GoogleVoices {
     api: Api,
@@ -110,7 +113,7 @@ impl SpeechSynthesizer for GoogleVoices {
 
     async fn synthesize(&self, request: &SpeechRequest, cancel: &CancellationToken) -> AppResult<SpeechStream> {
         let name = request.voice_id.as_str();
-        let Some(VoiceName { locale, .. }) = VoiceName::parse(name) else {
+        let Some(VoiceName { locale, family, .. }) = VoiceName::parse(name) else {
             return Err(AppError::new(ErrorCode::NotFound, "Google Cloud has no such voice.")
                 .with_hint("Choose another voice."));
         };
@@ -124,7 +127,8 @@ impl SpeechSynthesizer for GoogleVoices {
         };
         // The natural speed is left out, in case a voice does not accept the setting.
         let speed = request.tuning.speed;
-        let speaking_rate = ((speed - 1.0).abs() > 0.005).then(|| speed.clamp(0.25, 2.0));
+        let knows_speed = family != FIRST_CHIRP;
+        let speaking_rate = (knows_speed && (speed - 1.0).abs() > 0.005).then(|| speed.clamp(0.25, 2.0));
         let body = Body {
             input,
             voice: VoiceSelection { language_code: locale, name },
@@ -142,6 +146,12 @@ impl SpeechSynthesizer for GoogleVoices {
         if samples.is_empty() {
             return Err(unusable("empty"));
         }
+        if knows_speed {
+            return Ok(SpeechStream::complete(samples, rate));
+        }
+        let samples = tokio::task::spawn_blocking(move || stretch(&samples, rate, speed))
+            .await
+            .map_err(|e| AppError::internal(format!("The speed of the voice could not be changed: {e}")))?;
         Ok(SpeechStream::complete(samples, rate))
     }
 }
@@ -213,7 +223,7 @@ fn describe_family(family: &str) -> (&str, Option<&'static str>, Option<&'static
             Some("Chirp 3 HD, Google's latest generation, made for conversations."),
             Some("conversational"),
         ),
-        "Chirp-HD" => ("Chirp HD", None, None),
+        FIRST_CHIRP => ("Chirp HD", None, None),
         "Studio" => ("Studio", Some("Studio voice, made for narration and news."), Some("narrator")),
         "Neural2" => ("Neural2", Some("Neural2 voice for general use."), None),
         "Wavenet" => ("WaveNet", Some("WaveNet voice for general use, trained on recordings of people."), None),
@@ -350,6 +360,16 @@ mod tests {
             assert_eq!(sent["input"], json!({ "text": "R&D <3" }));
             assert_eq!(sent["audioConfig"]["speakingRate"], 2.0);
         }
+    }
+
+    #[tokio::test]
+    async fn the_first_generation_of_chirp_gets_its_speed_from_lingua() {
+        let line = request("en-US-Chirp-HD-F", VoiceTuning { speed: 2.0, ..Default::default() });
+        let (stream, sent) = exchange(&line, audio(&[0.1; 24_000], 24_000)).await;
+        assert_eq!(sent["audioConfig"], json!({ "audioEncoding": "LINEAR16" }));
+        let (samples, rate) = stream.unwrap().collect().await.unwrap();
+        assert_eq!(rate, 24_000);
+        assert!((10_000..14_000).contains(&samples.len()), "{}", samples.len());
     }
 
     #[tokio::test]
