@@ -12,7 +12,8 @@ use lingua_providers::{
 };
 use lingua_types::{
     ActiveService, AppError, AppEvent, AppResult, AudioLevels, Capabilities, CaptureInfo, CaptureSource, EngineMetrics,
-    EngineStatus, Gender, Notice, PipelineActivity, Session, Settings, SpeakerProfile, TranscriptSegment, Voice,
+    EngineStatus, Gender, LanguageGuess, Notice, PipelineActivity, Session, Settings, SpeakerProfile,
+    TranscriptSegment, Voice,
 };
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -278,6 +279,8 @@ impl VoiceDetector for LoudnessDetector {
 pub struct Script {
     /// Answers for finished lines. When it is empty, lines are numbered.
     pub texts: Mutex<VecDeque<AppResult<String>>>,
+    /// What the recogniser says about the language of the finished lines. When it is empty, nothing.
+    pub guesses: Mutex<VecDeque<LanguageGuess>>,
     pub recognised: AtomicUsize,
     pub previews: AtomicUsize,
     pub hints: Mutex<Vec<RecognitionRequest>>,
@@ -310,6 +313,7 @@ pub struct Script {
     /// The quick translator does not know the language.
     pub cannot_sketch: AtomicBool,
     pub prints: AtomicUsize,
+    pub refuse_recognizer: Mutex<Option<AppError>>,
     pub refuse_translator: Mutex<Option<AppError>>,
     pub released: AtomicUsize,
 }
@@ -406,6 +410,9 @@ impl FakeServices {
 
 impl Services for FakeServices {
     fn recognizer(&self, settings: &Settings) -> AppResult<Service<dyn SpeechRecognizer>> {
+        if let Some(error) = lock(&self.0.refuse_recognizer).take() {
+            return Err(error);
+        }
         let name = settings.recognition.service.model.clone().unwrap_or("Ears".into());
         Ok(self.service(Arc::new(Worker(self.0.clone(), name.clone())) as Arc<dyn SpeechRecognizer>, &name))
     }
@@ -446,10 +453,9 @@ impl SpeechRecognizer for Worker {
         Ok(())
     }
     async fn transcribe(&self, request: RecognitionRequest, _: &CancellationToken) -> AppResult<Recognition> {
-        let text = |text: String| Recognition { text, ..Default::default() };
         if request.preview {
             self.0.previews.fetch_add(1, Ordering::Relaxed);
-            return Ok(text("so far".into()));
+            return Ok(Recognition { text: "so far".into(), ..Default::default() });
         }
         while self.0.hold_recognition.load(Ordering::Relaxed) {
             tokio::time::sleep(Duration::from_millis(1)).await;
@@ -457,7 +463,8 @@ impl SpeechRecognizer for Worker {
         pause(&self.0.recognition_ms).await;
         lock(&self.0.hints).push(request);
         let number = self.0.recognised.fetch_add(1, Ordering::Relaxed) + 1;
-        lock(&self.0.texts).pop_front().unwrap_or_else(|| Ok(format!("This is line {number}."))).map(text)
+        let text = lock(&self.0.texts).pop_front().unwrap_or_else(|| Ok(format!("This is line {number}.")))?;
+        Ok(Recognition { text, language: lock(&self.0.guesses).pop_front(), ..Default::default() })
     }
     async fn listen(&self) -> AppResult<Option<Live>> {
         let is_draft = self.0.is_draft.load(Ordering::Relaxed);

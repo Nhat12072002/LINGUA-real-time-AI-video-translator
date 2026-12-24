@@ -6,6 +6,7 @@
 mod board;
 mod clock;
 pub mod context;
+mod detect;
 mod engine;
 pub mod language;
 pub mod metrics;

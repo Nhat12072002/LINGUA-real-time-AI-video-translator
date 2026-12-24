@@ -124,10 +124,11 @@ async fn change_recognition(session: &Session, settings: &Settings) {
     match opened.await {
         Ok((service, live)) => {
             session.board.update(|s| s.recognition = Some(service.info.clone()));
-            session.stages_mut().recognition = Arc::new(Recognition { service, breaker: Breaker::default() });
+            let language = settings.recognition.source_language.clone();
+            session.stages_mut().recognition = Arc::new(Recognition { service, breaker: Breaker::default(), language });
             session.tell_ears(listen::Command::Write(live));
         }
-        // The old provider may go on, unless the user has just forbidden it.
+        // The old provider may go on in the old language, unless the user has just forbidden it.
         Err(error) if settings.privacy.local_only && !session.recognition().service.info.is_local => {
             session.fail(error);
         }

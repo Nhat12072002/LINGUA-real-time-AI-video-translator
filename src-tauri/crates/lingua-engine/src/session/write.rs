@@ -113,7 +113,7 @@ fn run(session: &Session, mut lines: Lines, sounds: &Receiver<Sound>) -> u64 {
                 }
                 busy.get_or_insert_with(|| session.board.busy(Work::Transcribing));
                 if lines.open.is_none() {
-                    let chosen = settings.recognition.source_language.clone();
+                    let chosen = session.recognition().language.clone();
                     // A draft must not wait until the language is certain.
                     let known = || session.book().language.current().map(str::to_owned);
                     let language = chosen.or_else(|| is_draft.then(known).flatten());
