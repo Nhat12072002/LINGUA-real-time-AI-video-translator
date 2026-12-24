@@ -193,6 +193,47 @@ async fn cohere_is_not_misled_by_a_draft() {
 }
 
 #[tokio::test]
+async fn cohere_survives_every_sound() {
+    let Some(bench) = Bench::open(RecognitionModel::Cohere).await else { return };
+    let line = bench.request(&format!("{COHERE_WAVS}/en_us-1671__row_000110.wav"), Some("en"));
+    let speech = &line.samples[..];
+    let write = async |samples: Vec<f32>, draft: Option<&str>| {
+        let request = RecognitionRequest { samples: samples.into(), draft: draft.map(Into::into), ..line.clone() };
+        bench.recognizer.transcribe(request, &CancellationToken::new()).await.unwrap().text
+    };
+    for draft in [None, Some("Congress began funding the")] {
+        for length in [0, 1, 1_599, 1_600, 1_601, 4_000] {
+            write(speech[..length].to_vec(), draft).await;
+        }
+        assert_eq!(write(vec![0.0; 80_000], draft).await, "", "digital silence");
+        write(vec![1.0; 16_000], draft).await;
+        write(speech.iter().map(|s| (s * 1e4).clamp(-1.0, 1.0)).collect(), draft).await;
+        // Longer than a piece, so it is written in several.
+        let long = write(speech.repeat(5), draft).await;
+        println!("{} s: {long}", speech.len() * 5 / SPEECH_RATE as usize);
+        assert!(long.matches("Congress").count() >= 4, "{long}");
+    }
+}
+
+/// A download can be cut off or replaced by something else. The decoder is opened first.
+#[test]
+fn a_damaged_decoder_is_reported() {
+    let Some(models) = std::env::var_os("LINGUA_TEST_MODELS") else { return };
+    let good = PathBuf::from(models).join(RecognitionModel::Cohere.id());
+    let folder = std::env::temp_dir().join(format!("lingua-damaged-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::copy(good.join("tokens.txt"), folder.join("tokens.txt")).unwrap();
+    std::fs::write(folder.join("cohere-encoder.int8.onnx"), b"nothing").unwrap();
+    let decoder = std::fs::read(good.join("cohere-decoder.int8.onnx")).unwrap();
+    for damaged in [&decoder[..decoder.len() - 1], &decoder[..1_000_000], b"<html>Not found</html>"] {
+        std::fs::write(folder.join("cohere-decoder.int8.onnx"), damaged).unwrap();
+        let error = RecognitionModel::Cohere.load(&folder, 1).err().unwrap();
+        assert_eq!(error.code, lingua_types::ErrorCode::ModelLoadFailed);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[tokio::test]
 async fn qwen_writes_what_was_said() {
     let Some(bench) = Bench::open(RecognitionModel::QwenAsr).await else { return };
     let japanese = bench.transcribe("qwen3-asr-0.6b/test_wavs/ja1.wav", Some("ja")).await;
