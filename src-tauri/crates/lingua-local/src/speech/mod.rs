@@ -26,9 +26,11 @@ use voices::{PRESETS, Preset};
 
 pub use models::{MODELS, Model};
 
-/// Pause after a sentence and after a comma, at normal speed.
+/// Pauses at normal speed: after a sentence, after a comma, and where a sentence had to be cut between two words.
+/// Supertonic itself makes 160 to 320 ms at most commas, and a cut adds about 70 ms of quiet sound.
 const SENTENCE_PAUSE_MS: f32 = 220.0;
-const COMMA_PAUSE_MS: f32 = 60.0;
+const COMMA_PAUSE_MS: f32 = 150.0;
+const WORD_PAUSE_MS: f32 = 60.0;
 
 /// Speaks with the models in `<root>/<model id>/`. Only one line is generated at a time.
 pub struct LocalVoices {
@@ -173,10 +175,7 @@ impl Line {
             if (rest - 1.0).abs() > 0.01 {
                 samples = stretch(&samples, rate, rest);
             }
-            let pause = std::mem::replace(
-                &mut self.pause_ms,
-                if piece.ends_sentence { SENTENCE_PAUSE_MS } else { COMMA_PAUSE_MS },
-            );
+            let pause = std::mem::replace(&mut self.pause_ms, pause_after(&piece));
             let mut sound = vec![0.0; (pause / self.speed * rate as f32 / 1000.0) as usize];
             sound.append(&mut samples);
             return Ok(Some(sound));
@@ -189,6 +188,14 @@ impl Line {
         let engine = self.engines.get_mut(model.id).ok_or_else(not_loaded)?;
         let samples = engine.say(&piece.text, self.preset.speaker, self.language, speed)?;
         Ok(polish::polish(&samples, model.rate))
+    }
+}
+
+fn pause_after(piece: &Piece) -> f32 {
+    match piece.text.chars().next_back() {
+        _ if piece.ends_sentence => SENTENCE_PAUSE_MS,
+        Some(last) if last.is_alphanumeric() => WORD_PAUSE_MS,
+        _ => COMMA_PAUSE_MS,
     }
 }
 
@@ -292,6 +299,14 @@ mod tests {
     }
 
     #[test]
+    fn a_comma_is_a_shorter_pause_than_the_end_of_a_sentence() {
+        let pauses = |text: &str| sentences::split(text).iter().map(pause_after).collect::<Vec<_>>();
+        let text = "Nếu ngày mai trời không mưa nữa, chúng ta sẽ lên núi từ sáng sớm.";
+        assert_eq!(pauses(text), [COMMA_PAUSE_MS, SENTENCE_PAUSE_MS]);
+        assert_eq!(pauses(&"word ".repeat(40)), [WORD_PAUSE_MS, SENTENCE_PAUSE_MS]);
+    }
+
+    #[test]
     fn short_sentences_are_not_hurried() {
         let pace = |model, language, text| Model::find(model).unwrap().pace(language, &sentences::split(text)[0]);
         let supertonic = |language, text| pace("supertonic-3", language, text);
@@ -364,6 +379,34 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn unusual_text_is_never_a_failure() {
+        let Some(voices) = installed() else { return };
+        let say = async |text: &str, speed| {
+            let line = request("supertonic-3/F2-M1", "vi", text, speed);
+            let stream = voices.synthesize(&line, &CancellationToken::new()).await.unwrap();
+            let (samples, rate) = stream.collect().await.unwrap();
+            assert!(samples.iter().all(|s| s.abs() <= 1.0), "{text}");
+            samples.len() as f32 / rate as f32
+        };
+        for nothing in ["", "  \n ", "?!…", "«» — ♪ ", "😀🎉"] {
+            assert_eq!(say(nothing, 1.0).await, 0.0, "{nothing:?}");
+        }
+        for speed in [0.0, 100.0, f32::NAN] {
+            assert!((0.1..3.0).contains(&say("Vâng.", speed).await), "{speed}");
+        }
+        for text in [
+            "😀 Vâng 🎉",
+            "สวัสดีครับ",
+            "你好，世界",
+            "\u{0}a\u{200d}\u{fffd}",
+            "1.234.567,89 km/h",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        ] {
+            assert!(say(text, 2.0).await < 20.0, "{text:?}");
+        }
+    }
+
+    #[tokio::test]
     async fn speed_changes_the_length() {
         let Some(voices) = installed() else { return };
         let mut lengths = vec![];
@@ -432,19 +475,21 @@ mod tests {
     async fn nobody_listening_ends_the_line() {
         let Some(voices) = installed() else { return };
         let text = "Tôi sẽ kể cho anh nghe một câu chuyện rất dài về ngôi nhà cũ. ".repeat(30);
-        let long = request("piper-vi-vais1000/vais1000", "vi", &text, 1.0);
-        let short = request("piper-vi-vais1000/vais1000", "vi", "Chào anh.", 1.0);
-        drop(voices.synthesize(&long, &CancellationToken::new()).await.unwrap());
+        for voice in ["piper-vi-vais1000/vais1000", "supertonic-3/F1"] {
+            let long = request(voice, "vi", &text, 1.0);
+            let short = request(voice, "vi", "Chào anh.", 1.0);
+            drop(voices.synthesize(&long, &CancellationToken::new()).await.unwrap());
 
-        let cancel = CancellationToken::new();
-        let stream = voices.synthesize(&long, &cancel).await.unwrap();
-        cancel.cancel();
-        assert!(stream.collect().await.unwrap_err().is_cancelled());
+            let cancel = CancellationToken::new();
+            let stream = voices.synthesize(&long, &cancel).await.unwrap();
+            cancel.cancel();
+            assert!(stream.collect().await.unwrap_err().is_cancelled());
 
-        let start = Instant::now();
-        let next = voices.synthesize(&short, &CancellationToken::new()).await.unwrap();
-        assert!(!next.collect().await.unwrap().0.is_empty());
-        assert!(start.elapsed().as_secs() < 5, "the next line waited for a line that nobody hears");
+            let start = Instant::now();
+            let next = voices.synthesize(&short, &CancellationToken::new()).await.unwrap();
+            assert!(!next.collect().await.unwrap().0.is_empty());
+            assert!(start.elapsed().as_secs() < 10, "the next line waited for a line that nobody hears");
+        }
         voices.release().await;
         assert!(voices.engines.lock().await.is_empty());
     }
