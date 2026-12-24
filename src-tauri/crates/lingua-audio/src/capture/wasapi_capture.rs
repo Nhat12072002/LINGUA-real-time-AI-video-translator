@@ -101,6 +101,17 @@ fn reopen(source: &mut CaptureSource, out: &mut CaptureOutput, control: &Capture
     }
 }
 
+/// The source as it is right now. An application gets another process with every start, and who
+/// turns its sound down has to know the one that plays.
+fn find(source: &CaptureSource, processes: &ProcessTable) -> AppResult<CaptureSource> {
+    let CaptureSource::Application { process_id, executable, name } = source else { return Ok(source.clone()) };
+    let process_id = processes.find_application(*process_id, executable).ok_or_else(|| {
+        AppError::new(ErrorCode::ApplicationNotFound, format!("{name} is not running."))
+            .with_hint("Start it again, or let LINGUA listen to all applications.")
+    })?;
+    Ok(CaptureSource::Application { process_id, executable: executable.clone(), name: name.clone() })
+}
+
 struct Open {
     info: CaptureInfo,
     client: AudioClient,
@@ -113,6 +124,7 @@ struct Open {
 impl Open {
     fn new(source: &CaptureSource) -> AppResult<Self> {
         let own = std::process::id();
+        let source = &find(source, &ProcessTable::snapshot())?;
         let info = |label: String, excludes_own_voice| CaptureInfo {
             source: source.clone(),
             label,
@@ -137,15 +149,10 @@ impl Open {
                     Self::start(client, info, None)
                 })
             }
-            CaptureSource::Application { process_id, executable, name } => {
-                let table = ProcessTable::snapshot();
-                let target = table.find_application(*process_id, executable).ok_or_else(|| {
-                    AppError::new(ErrorCode::ApplicationNotFound, format!("{name} is not running."))
-                        .with_hint("Start it again, or let LINGUA listen to all applications.")
-                })?;
-                let client = AudioClient::new_application_loopback_client(target, true)
+            CaptureSource::Application { process_id, name, .. } => {
+                let client = AudioClient::new_application_loopback_client(*process_id, true)
                     .map_err(|e| wasapi_error(e, "opening the capture of one application"))?;
-                Self::start(client, info(name.clone(), true), Some(target))
+                Self::start(client, info(name.clone(), true), Some(*process_id))
             }
             CaptureSource::Device { device_id } => {
                 let device = devices::find(device_id, Direction::Render)?;
@@ -267,6 +274,22 @@ impl Makeup {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::process::testing::table;
+
+    #[test]
+    fn a_restarted_application_is_known_by_its_new_process() {
+        let vlc = |process_id| CaptureSource::Application {
+            process_id,
+            executable: "vlc.exe".into(),
+            name: "VLC media player".into(),
+        };
+        let processes = table(&[(1, 0, "explorer.exe"), (50, 1, "vlc.exe")]);
+        assert_eq!(find(&vlc(10), &processes).unwrap(), vlc(50));
+        assert_eq!(find(&vlc(50), &processes).unwrap(), vlc(50));
+        let closed = find(&vlc(50), &table(&[(1, 0, "explorer.exe")])).unwrap_err();
+        assert_eq!(closed.code, ErrorCode::ApplicationNotFound);
+        assert_eq!(find(&CaptureSource::System, &processes).unwrap(), CaptureSource::System);
+    }
 
     #[test]
     fn makeup_gain_waits_glides_and_never_overshoots() {
