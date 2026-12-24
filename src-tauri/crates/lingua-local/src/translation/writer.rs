@@ -19,7 +19,7 @@ const REACH: usize = 12;
 
 /// A prompt is read in pieces of this size, because a run cannot be stopped. For 96 tokens, six runs took
 /// 2.9 seconds, as long as a single one.
-const PIECE: usize = 16;
+pub const PIECE: usize = 16;
 
 /// A language model that remembers what it has read.
 pub trait LanguageModel {

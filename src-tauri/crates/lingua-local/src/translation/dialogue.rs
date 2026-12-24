@@ -10,7 +10,7 @@
 
 use super::repair::repaired;
 use super::text_model::{Shape, TextModel};
-use super::writer::{self, Answer, LanguageModel};
+use super::writer::{self, Answer, LanguageModel, PIECE};
 use crate::onnx::{Graph, Result};
 use lingua_providers::{ContextLine, TranslationRequest};
 use lingua_types::{GlossaryEntry, find_language};
@@ -207,13 +207,15 @@ impl<M: LanguageModel> DialogueTranslator<M> {
             self.model.forget(self.opening.len()..self.opening.len() + old)?;
         }
         for (original, translation) in &context[context.len() - missing..] {
-            if stop() {
-                return Ok(false);
-            }
             let mut tokens = self.message(self.plain(original)?, false)?;
             tokens.extend(self.plain(translation)?);
             let known = self.model.recall(self.end_of_turns(), &tokens)?;
-            self.model.read(&tokens[known..], 0)?;
+            for piece in tokens[known..].chunks(PIECE) {
+                if stop() {
+                    return Ok(false);
+                }
+                self.model.read(piece, 0)?;
+            }
             self.add_turn((original.clone(), translation.clone()));
         }
         Ok(true)
@@ -499,9 +501,14 @@ mod tests {
     fn a_stopped_line_goes_on_where_it_was() {
         let mut translator = translator(loud);
         let context = [("a", "A"), ("b", "B")];
-        // Before the model has seen all lines.
-        translator.stop_after(1, &request("good morning", &context));
+        // Before the model has seen the whole instruction.
+        translator.stop_after(2, &request("good morning", &context));
+        assert_eq!(translator.model.runs, [PIECE, PIECE]);
+        // Before it has seen all lines.
+        let first = translator.opening.len() + "a>A".len();
+        translator.stop_after(first.div_ceil(PIECE) - 2, &request("good morning", &context));
         assert_eq!(translator.chat(), "a>A");
+        assert_eq!(translator.model.runs.iter().sum::<usize>(), first);
         translator.stop_after(5, &request("good morning", &context));
         assert_eq!(translator.chat(), "a>A|<b>B|<good morning>GOO");
         assert_eq!(translator.finish(&request("good morning", &context)), "GOOD MORNING");
