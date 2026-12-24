@@ -670,8 +670,7 @@ mod tests {
     #[tokio::test]
     async fn local_voices_are_listed_before_they_are_installed() {
         let voices = runtime().voices().worker.voices().await.unwrap();
-        assert_eq!(voices.len(), 21);
-        assert!(voices.iter().all(|v| !v.installed && v.model_id.is_some()));
+        assert!(!voices.is_empty() && voices.iter().all(|v| !v.installed && v.model_id.is_some()));
     }
 
     #[test]

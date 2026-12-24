@@ -32,6 +32,7 @@ impl<T> From<ort::Error<T>> for Failure {
 #[derive(Debug, Clone)]
 pub struct Graph {
     threads: usize,
+    parallel: bool,
     entries: Vec<(&'static str, String)>,
     urgent: bool,
 }
@@ -39,7 +40,8 @@ pub struct Graph {
 impl Graph {
     pub fn new(threads: usize) -> Self {
         // Waiting threads must not burn CPU time that the video needs.
-        Self { threads: threads.max(1), entries: vec![], urgent: false }.with("session.intra_op.allow_spinning", "0")
+        let graph = Self { threads: threads.max(1), parallel: false, entries: vec![], urgent: false };
+        graph.with("session.intra_op.allow_spinning", "0")
     }
 
     /// Adds an entry from `onnxruntime_session_options_config_keys.h`. The last one with a key counts.
@@ -60,8 +62,26 @@ impl Graph {
         Self { urgent: true, ..self }
     }
 
+    /// For a graph of thousands of small nodes. While it is opened, the runtime compares every value
+    /// with all others to find memory that can be used again. That took 3.7 of 5.6 seconds for a voice
+    /// with 2700 nodes. The parallel mode does not do it, and the voice is as fast as before.
+    pub fn quick_to_open(mut self) -> Self {
+        self.parallel = true;
+        self.with("session.inter_op.allow_spinning", "0")
+    }
+
     pub fn open(&self, file: &Path) -> Result<Session> {
         Ok(self.builder()?.commit_from_file(file)?)
+    }
+
+    /// Opens a graph that also returns `value`, which is computed inside of it.
+    pub fn open_with_output(&self, file: &Path, value: &str) -> Result<Session> {
+        let mut model = std::fs::read(file).map_err(failed)?;
+        // A file may repeat its messages, and the reader joins their lists. So this adds an output to
+        // the ones in the file: `graph` is field 7 of a model, `output` 12 of a graph, `name` 1 of a value.
+        let field = |number: u8, content: Vec<u8>| [vec![number << 3 | 2, content.len() as u8], content].concat();
+        model.extend(field(7, field(12, field(1, value.into()))));
+        Ok(self.builder()?.commit_from_memory(&model)?)
     }
 
     /// For models that are part of the program, or that were changed after reading. ONNX Runtime
@@ -71,7 +91,9 @@ impl Graph {
     }
 
     fn builder(&self) -> Result<SessionBuilder> {
-        let mut builder = Session::builder(environment()?)?.with_intra_threads(self.threads)?.with_inter_threads(1)?;
+        let mut builder = Session::builder(environment()?)?.with_intra_threads(self.threads)?;
+        // With one thread the runtime would leave the parallel mode again.
+        builder = builder.with_parallel_execution(self.parallel)?.with_inter_threads(1 + usize::from(self.parallel))?;
         for (key, value) in &self.entries {
             builder = builder.with_config_entry(key, value)?;
         }

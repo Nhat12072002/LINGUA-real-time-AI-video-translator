@@ -1,10 +1,14 @@
-//! Respells foreign names for the Vietnamese Piper voice. It knows only
-//! Vietnamese syllables and leaves out every other word without a sound.
+//! Vietnamese from a list of all syllables. Foreign names are not in it, so they are
+//! respelled with syllables that a Vietnamese reader would use.
 
-use std::collections::HashSet;
+use super::{Sounds, WordList, write};
+use crate::onnx;
+use crate::speech::icu;
+use std::path::Path;
 
-/// All syllables of the pronunciation list that comes with the voice.
-pub struct Syllables(HashSet<String>);
+pub struct Vietnamese {
+    syllables: WordList,
+}
 
 /// Longest syllable, "nghiêng".
 const LONGEST: usize = 7;
@@ -113,42 +117,33 @@ fn is_vowel(c: char) -> bool {
     matches!(c, 'a' | 'e' | 'i' | 'o' | 'u' | 'y') || !c.is_ascii() && c != 'đ'
 }
 
-impl Syllables {
-    /// Reads lines such as `ba || b ˈ a ː`.
-    pub fn parse(list: &str) -> Self {
-        Self(list.lines().filter_map(|l| l.split_once(" || ")).map(|(word, _)| word.to_owned()).collect())
+impl Sounds for Vietnamese {
+    fn of(&self, text: &str) -> String {
+        // The list has whole letters. Some programs write the accents behind them.
+        write(&icu::compose(text), |word| {
+            self.syllables.sounds(&word.to_lowercase()).unwrap_or_else(|| {
+                let known = self.respell(word);
+                known.iter().filter_map(|s| self.syllables.sounds(s)).collect::<Vec<_>>().join(" ")
+            })
+        })
+    }
+}
+
+impl Vietnamese {
+    pub fn read(folder: &Path) -> onnx::Result<Box<dyn Sounds>> {
+        Ok(Box::new(Self { syllables: WordList::read(&folder.join("lexicon-vi.txt"))? }))
     }
 
-    /// Replaces the words that the voice does not know.
-    pub fn respell(&self, text: &str) -> String {
-        let mut out = String::with_capacity(text.len());
-        for piece in text.split_inclusive(|c: char| !is_part_of_word(c)) {
-            let word = piece.trim_end_matches(|c: char| !is_part_of_word(c));
-            let lower = word.to_lowercase();
-            // Accents that stand apart from their letter are left to the voice, which joins them.
-            let known =
-                word.is_empty() || self.0.contains(&lower) || word.contains(|c| ('\u{300}'..'\u{370}').contains(&c));
-            if known {
-                out.push_str(word);
-            } else {
-                out.push_str(&self.word(word, &lower));
-            }
-            out.push_str(&piece[word.len()..]);
-        }
-        out
-    }
-
-    fn word(&self, word: &str, lower: &str) -> String {
+    /// Syllables for a word that is not Vietnamese.
+    fn respell(&self, word: &str) -> Vec<String> {
+        let lower = word.to_lowercase();
         let letters = lower.chars().count();
         let abbreviation = word.chars().all(char::is_uppercase) && (letters <= 3 || !lower.contains(is_vowel));
         if abbreviation || !lower.contains(is_vowel) {
-            return lower
-                .chars()
-                .filter_map(|c| LETTERS.iter().find(|(l, _)| *l == c).map(|(_, name)| *name))
-                .collect::<Vec<_>>()
-                .join(" ");
+            let names = lower.chars().filter_map(|c| LETTERS.iter().find(|(l, _)| *l == c));
+            return names.flat_map(|(_, name)| name.split(' ')).map(str::to_owned).collect();
         }
-        let mut sounds = lower.to_owned();
+        let mut sounds = lower;
         for (from, to) in SOUNDS {
             sounds = sounds.replace(from, to);
         }
@@ -156,7 +151,7 @@ impl Syllables {
     }
 
     /// The cheapest way to write `letters` with syllables that the voice knows.
-    fn syllables(&self, letters: &[char]) -> String {
+    fn syllables(&self, letters: &[char]) -> Vec<String> {
         // For every position: the cost to get there, and the syllables on the way.
         let mut best: Vec<(usize, Vec<String>)> = vec![(0, vec![])];
         for end in 1..=letters.len() {
@@ -174,13 +169,13 @@ impl Syllables {
             }
             best.push(found);
         }
-        best.pop().map(|(_, s)| s.join(" ")).unwrap_or_default()
+        best.pop().map(|(_, syllables)| syllables).unwrap_or_default()
     }
 
     /// The syllable itself, or with an ending and a tone that Vietnamese allows.
     fn closest(&self, letters: &[char]) -> Option<(String, usize)> {
         let exact: String = letters.iter().collect();
-        if self.0.contains(&exact) {
+        if self.syllables.contains(&exact) {
             return Some((exact, 0));
         }
         let mut other = letters.to_vec();
@@ -189,50 +184,46 @@ impl Syllables {
             *last = ending;
         }
         let toneless: String = other.iter().collect();
-        if self.0.contains(&toneless) {
+        if self.syllables.contains(&toneless) {
             return Some((toneless, 1));
         }
         let vowel = other.iter().rposition(|c| swap(*c, HIGH_TONE).is_some())?;
         other[vowel] = swap(other[vowel], HIGH_TONE)?;
         let high: String = other.iter().collect();
-        self.0.contains(&high).then_some((high, 1))
+        self.syllables.contains(&high).then_some((high, 1))
     }
-}
-
-fn is_part_of_word(c: char) -> bool {
-    c.is_alphanumeric() || ('\u{300}'..'\u{370}').contains(&c)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn syllables() -> Syllables {
+    /// Every syllable of this list sounds like it is written.
+    fn vietnamese() -> Vietnamese {
         let known = "anh a ba bê ca cho cô con đa đê đi en e gion giôn i la lin ma mai mi mít na níu nờ o oác ơ pê sa sít \
                      tê thú tôm vê ví vít xê ép phờ sì ét đến york và";
-        Syllables(known.split_whitespace().map(str::to_owned).collect())
+        Vietnamese { syllables: WordList::new(known.split(' ').map(|s| format!("{s} || {s}\n")).collect()) }
     }
 
     #[test]
-    fn vietnamese_text_is_not_touched() {
-        let s = syllables();
-        assert_eq!(s.respell("Anh đến, và cô đi!"), "Anh đến, và cô đi!");
-        assert_eq!(s.respell(""), "");
-        assert_eq!(s.respell("e\u{302}"), "e\u{302}");
+    fn vietnamese_words_come_from_the_list() {
+        let v = vietnamese();
+        assert_eq!(v.of("Anh đến, và cô đi!"), "anh đến, và cô đi!");
+        assert_eq!(v.of("Ba me\u{302}\u{301}n, co\u{302}"), "ba, cô");
+        assert_eq!(v.of(""), "");
     }
 
     #[test]
     fn foreign_names_become_syllables() {
-        let s = syllables();
-        assert_eq!(s.respell("David"), "đa vít");
-        assert_eq!(s.respell("John"), "gion");
-        assert!(!s.respell("Xqzt").is_empty());
+        let v = vietnamese();
+        assert_eq!(v.of("Anh David, John đến"), "anh đa vít, gion đến");
+        assert!(!v.of("Xqzt").is_empty());
     }
 
     #[test]
     fn abbreviations_are_spelled() {
-        let s = syllables();
-        assert_eq!(s.respell("VTV"), "vê tê vê");
-        assert_eq!(s.respell("FBI đến"), "ép phờ bê i đến");
+        let v = vietnamese();
+        assert_eq!(v.of("VTV"), "vê tê vê");
+        assert_eq!(v.of("FBI đến"), "ép phờ bê i đến");
     }
 }

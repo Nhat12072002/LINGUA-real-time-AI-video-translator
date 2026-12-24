@@ -328,6 +328,8 @@ impl Reader<'_> {
             "ja" => format!("{hour}時{minute}分"),
             "ko" if minute == 0 => format!("{hour}시"),
             "ko" => format!("{hour}시 {minute}분"),
+            "zh-Hans" | "zh-Hant" if minute == 0 => format!("{hour}点"),
+            "zh-Hans" | "zh-Hant" => format!("{hour}点{minute}分"),
             "fr" => format!("{hour} heure{} {minutes}", if hour < 2 { "" } else { "s" }),
             "de" => {
                 self.skip("Uhr");
@@ -471,7 +473,7 @@ impl Reader<'_> {
 
     /// The sign between thousands when a number has only one sign.
     fn grouping_sign(&self) -> char {
-        if matches!(self.language, "en" | "ja" | "ko" | "hi") { ',' } else { '.' }
+        if matches!(self.language, "en" | "ja" | "ko" | "hi" | "zh-Hans" | "zh-Hant") { ',' } else { '.' }
     }
 
     fn groups_with_spaces(&self, space: char) -> bool {
@@ -488,7 +490,9 @@ impl Reader<'_> {
             return self.one_by_one(digits);
         }
         let small = number.value.fract() == 0.0 && (0.0..1000.0).contains(&number.value);
-        if small && self.language != "vi" {
+        // The Chinese voice reads "1998年" digit by digit.
+        let named_year = self.language.starts_with("zh") && self.char(number.end) == Some('年');
+        if (small || named_year && number.plain) && self.language != "vi" {
             return digits.clone();
         }
         // Other languages read years like any number.
@@ -610,6 +614,7 @@ mod tests {
         check("hi", &[("12,50,000", "बारह लाख पचास हज़ार")]);
         check("ja", &[("¥1,250です。", "千二百五十円です。"), ("8:30に", "8時30分に")]);
         check("ko", &[("80%", "80퍼센트")]);
+        check("zh-Hans", &[("1998年8:30，1,250米", "1998年8点30分，一千二百五十米"), ("3.5公里", "三点五公里")]);
     }
 
     #[test]

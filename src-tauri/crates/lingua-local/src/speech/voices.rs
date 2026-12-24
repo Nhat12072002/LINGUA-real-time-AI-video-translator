@@ -58,10 +58,23 @@ const fn mixture(
     Preset { id, model: "supertonic-3", speaker, name, gender, age: None, accent: None, description, tags }
 }
 
+const fn paradee(
+    id: &'static str,
+    speaker: usize,
+    name: &'static str,
+    gender: Gender,
+    accent: &'static str,
+    description: &'static str,
+    tags: &'static [&'static str],
+) -> Preset {
+    let (speaker, accent) = (Speaker::One(speaker), Some(accent));
+    Preset { id, model: "paradee-en", speaker, name, gender, age: None, accent, description, tags }
+}
+
 /// Descriptions of the Supertonic voices: <https://github.com/supertone-inc/supertonic-py/blob/main/docs/voices.md>.
 /// Those of the mixtures follow the pitch, melody and brightness that were measured on eight lines. F4 with M3 is
 /// missing: a recogniser heard mistakes in 10 of 40 Vietnamese lines, but only in 3 to 5 with F1, M2 and F3-M5.
-/// Piper: the data set VAIS-1000, <https://ieee-dataport.org/documents/vais-1000-vietnamese-speech-synthesis-corpus>.
+/// VAIS1000: the data set, <https://ieee-dataport.org/documents/vais-1000-vietnamese-speech-synthesis-corpus>.
 pub const PRESETS: &[Preset] = &[
     supertonic(
         "F1",
@@ -233,6 +246,120 @@ pub const PRESETS: &[Preset] = &[
         accent: Some("Northern"),
         description: "Vietnamese voice with a northern accent. Needs little computing power.",
         tags: &["fast"],
+    },
+    paradee(
+        "heart",
+        0,
+        "Heart",
+        Gender::Female,
+        "American",
+        "Natural American woman. Answers at once and needs little computing power.",
+        &["natural", "fast"],
+    ),
+    paradee(
+        "isabella",
+        1,
+        "Isabella",
+        Gender::Female,
+        "British",
+        "Calm British woman. Answers at once and needs little computing power.",
+        &["calm", "fast"],
+    ),
+    paradee(
+        "puck",
+        2,
+        "Puck",
+        Gender::Male,
+        "American",
+        "Lively American man. Answers at once and needs little computing power.",
+        &["lively", "fast"],
+    ),
+    paradee(
+        "fable",
+        3,
+        "Fable",
+        Gender::Male,
+        "British",
+        "Lively British man. Answers at once and needs little computing power.",
+        &["lively", "fast"],
+    ),
+    Preset {
+        id: "023",
+        model: "paradee-zh",
+        speaker: Speaker::One(1),
+        name: "Mandarin (023)",
+        gender: Gender::Female,
+        age: None,
+        accent: Some("Mandarin"),
+        description: "Chinese woman who speaks clear Mandarin, also English words between Chinese ones. Needs little \
+                      computing power.",
+        tags: &["clear", "fast"],
+    },
+    Preset {
+        id: "thorsten",
+        model: "piper-de-thorsten",
+        speaker: Speaker::One(0),
+        name: "Thorsten",
+        gender: Gender::Male,
+        age: None,
+        accent: None,
+        description: "German man with a clear voice and a natural melody. Needs little computing power.",
+        tags: &["clear", "natural", "fast"],
+    },
+    Preset {
+        id: "kerstin",
+        model: "piper-de-kerstin",
+        speaker: Speaker::One(0),
+        name: "Kerstin",
+        gender: Gender::Female,
+        age: None,
+        accent: None,
+        description: "German woman with a low, calm voice. Needs little computing power.",
+        tags: &["calm", "deep", "fast"],
+    },
+    Preset {
+        id: "siwis",
+        model: "piper-fr-siwis",
+        speaker: Speaker::One(0),
+        name: "Siwis",
+        gender: Gender::Female,
+        age: None,
+        accent: None,
+        description: "French woman who reads clearly, with a natural melody. Needs little computing power.",
+        tags: &["clear", "natural", "fast"],
+    },
+    Preset {
+        id: "pierre",
+        model: "piper-fr-upmc",
+        speaker: Speaker::One(1),
+        name: "Pierre",
+        gender: Gender::Male,
+        age: None,
+        accent: None,
+        description: "French man with a natural melody. Needs little computing power.",
+        tags: &["natural", "fast"],
+    },
+    Preset {
+        id: "davefx",
+        model: "piper-es-davefx",
+        speaker: Speaker::One(0),
+        name: "DaveFX",
+        gender: Gender::Male,
+        age: None,
+        accent: Some("European"),
+        description: "Man from Spain with a natural melody. Needs little computing power.",
+        tags: &["natural", "fast"],
+    },
+    Preset {
+        id: "sharvard",
+        model: "piper-es-sharvard",
+        speaker: Speaker::One(1),
+        name: "Sharvard",
+        gender: Gender::Female,
+        age: None,
+        accent: Some("European"),
+        description: "Woman from Spain with a calm voice. Needs little computing power.",
+        tags: &["calm", "fast"],
     },
 ];
 

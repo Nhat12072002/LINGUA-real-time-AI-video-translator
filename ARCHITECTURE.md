@@ -116,6 +116,8 @@ Everything runs inside the LINGUA process. There is no server, no Python and no 
 | Translation, with context and glossary | Hy-MT3 1.8B | ONNX Runtime |
 | Quick translation, 15 languages from and to English | "Student" models that Mozilla has trained for Firefox | Own Rust code |
 | Voices, 31 languages | Supertonic 3 | ONNX Runtime |
+| Quick voices, Vietnamese, German, French and Spanish | Piper | ONNX Runtime |
+| Quick voices, English and Chinese | Paradee 8M, copies of Kokoro voices | ONNX Runtime |
 | Voice prints | CAM++ | sherpa-onnx |
 
 sherpa-onnx and the `ort` crate share one `onnxruntime.dll`. Files are downloaded from a pinned revision and verified with SHA-256 before they are used.
@@ -125,6 +127,8 @@ Cohere Transcribe writes a text token by token, and in every run its decoder cop
 A line comes again and again while somebody speaks, so Cohere keeps the last text as a draft (`recognition/cohere/writer.rs`). The decoder checks up to 24 of its tokens in one run instead of writing each one in a run of its own. Only what the decoder chooses itself gets into the text. The quantised decoder would round differently with a draft than without, so the change in `graph.rs` also gives each token its own scale. That way a draft never changes the text. A streaming recogniser can hand over its words as a draft as well, in `RecognitionRequest::draft`.
 
 The large translation model keeps the last lines of the dialogue in its cache. Context therefore costs almost no time: only the new line has to be read. The same holds for a line that is still growing: only its new words are read, and its last translation is the draft of the next one. The model checks several words of a draft in one run, which is much quicker than writing them one by one, and it keeps only the words that it would have written itself.
+
+The quick voices know nothing about spelling. `lingua-local/src/speech/sounds` turns the text into the phonetic letters that each voice was trained with: words come from a pronunciation list, and rules cover what the list lacks. Spanish needs only rules. The German and French lists are a part of the program, the others belong to the download of the voice. For English names a small recurrent network guesses the sounds. Chinese is cut into words first, because the tones of a word change each other, and traditional letters become simplified ones. It uses no espeak-ng, whose licence (GPL) does not fit this program.
 
 The quick translation (`lingua-local/src/translation/quick`) reads the files of Marian NMT directly: a SentencePiece vocabulary, a short list with the likely words for each word, and 8-bit weights. A network of 13 to 30 MB is small enough for plain Rust with AVX2 on one thread, so it needs no runtime, starts at once, and answers in milliseconds. It sees one sentence at a time.
 

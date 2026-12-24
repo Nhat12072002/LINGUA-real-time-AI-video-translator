@@ -1,5 +1,21 @@
 //! Finds the sentences of a text, in every script.
 
+/// "3. März" is one date, not the end of a sentence.
+pub const GERMAN_MONTHS: &[&str] = &[
+    "Januar",
+    "Februar",
+    "März",
+    "April",
+    "Mai",
+    "Juni",
+    "Juli",
+    "August",
+    "September",
+    "Oktober",
+    "November",
+    "Dezember",
+];
+
 /// The sentences with their signs. A sentence of nothing but spaces is left out.
 pub fn split(text: &str) -> Vec<&str> {
     let mut found = vec![];
@@ -35,7 +51,7 @@ pub fn split(text: &str) -> Vec<&str> {
     found
 }
 
-/// True for "Mr. Smith", "J. K. Rowling", "Wait... what" and `"What?" he said`.
+/// True for "Mr. Smith", "J. K. Rowling", "3. März", "Wait... what" and `"What?" he said`.
 fn goes_on(before: &str, sign: char, after: &str) -> bool {
     const TITLES: &[&str] =
         &["mr", "mrs", "ms", "mme", "dr", "st", "prof", "vs", "jr", "sr", "sra", "ts", "ths", "gs", "pgs", "tp"];
@@ -44,6 +60,10 @@ fn goes_on(before: &str, sign: char, after: &str) -> bool {
     }
     let word = before.rsplit(|c: char| c.is_whitespace() || matches!(c, '"' | '“' | '‘' | '(' | '.')).next();
     let word = word.unwrap_or_default();
+    let next = after.trim_start();
+    if word.parse::<u8>().is_ok_and(|day| day < 32) && GERMAN_MONTHS.iter().any(|month| next.starts_with(month)) {
+        return true;
+    }
     let mut letters = word.chars();
     // A Latin, Greek or Russian letter. "I", the Russian "Я" and letters with signs like "Ừ" are words.
     let is_initial = matches!(
@@ -80,6 +100,7 @@ mod tests {
             "It is 3.5 times better, i.e. a lot.",
             "TS. Nguyễn Văn An đến TP. Hồ Chí Minh.",
             "Это А. С. Пушкин.",
+            "Am 3. Oktober fliege ich.",
         ] {
             assert_eq!(split(whole), [whole]);
         }
