@@ -17,7 +17,7 @@ afterEach(disconnect);
 
 const VOICES = [
   testVoice("local", "Calm", { languages: ["vi", "en"] }),
-  testVoice("cloud", "Linh", { languages: ["vi"], description: "Warm" }),
+  testVoice("cloud", "Linh", { languages: ["vi"], description: "Warm", gender: "female", age: "young", accent: "Northern" }),
   testVoice("cloud", "Zoe", { languages: ["en"] }),
   testVoice("local", "Piper", { languages: ["vi"], installed: false, modelId: "piper" }),
 ];
@@ -117,6 +117,20 @@ it("finds voices by the provider that their cards name", async () => {
   await open();
   await screen.findByRole("article", { name: "Calm" });
   await userEvent.type(screen.getByRole("searchbox", { name: "Search voices" }), "my account");
+  expect(cards()).toEqual(["Linh"]);
+});
+
+it.each([
+  ["Voice", "Female"],
+  ["Age", "Young"],
+  ["Accent", "Northern"],
+])("filters by %s also when %s is the only one that occurs", async (fact, only) => {
+  await open();
+  await screen.findByRole("article", { name: "Calm" });
+  await userEvent.click(screen.getByRole("button", { name: "Filters" }));
+  await userEvent.click(screen.getByRole("combobox", { name: fact }));
+  await userEvent.click(await screen.findByRole("option", { name: only }));
+  await userEvent.keyboard("{Escape}");
   expect(cards()).toEqual(["Linh"]);
 });
 
