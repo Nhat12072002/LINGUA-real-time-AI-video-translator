@@ -282,7 +282,8 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
       const { apiKey, id, ...input } = object(args, "input");
       const known = connections.find((connection) => connection.id === id);
       const base = known ?? { ...data.connections[2]!, id: newId(), hasKey: false };
-      const state = { hasKey: base.hasKey || Boolean(apiKey), status: "unknown" as const, statusMessage: null, checkedAt: null };
+      const hasKey = apiKey === null ? base.hasKey : apiKey !== "";
+      const state = { hasKey, status: "unknown" as const, statusMessage: null, checkedAt: null };
       const saved: Connection = Object.assign({ ...base }, input, state);
       if (known) connections.splice(connections.indexOf(known), 1, saved);
       else connections.push(saved);

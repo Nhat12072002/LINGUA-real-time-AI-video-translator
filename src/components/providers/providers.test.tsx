@@ -19,7 +19,7 @@ import type {
   ServiceState,
   Settings,
 } from "@/types";
-import { fieldOf, newDraft, validate } from "./connection-form";
+import { draftOf, fieldOf, newDraft, storedKey, validate } from "./connection-form";
 import { ConnectionList } from "./connection-list";
 import { SpokenLanguageNote } from "./detected-languages";
 import { findUnsupported } from "./language-support";
@@ -169,7 +169,8 @@ async function open(ui: React.ReactNode, { connections = [HERE, ACCOUNT], settin
       save_connection: ({ input }) => {
         const { apiKey, id, ...rest } = input as { apiKey: string | null; id: string | null } & Partial<Connection>;
         const old = known.find((entry) => entry.id === id) ?? connection("open_ai", "new", "", { hasKey: false });
-        const saved: Connection = { ...old, ...rest, hasKey: old.hasKey || apiKey !== null, status: "unknown" };
+        const hasKey = apiKey === null ? old.hasKey : apiKey !== "";
+        const saved: Connection = { ...old, ...rest, hasKey, status: "unknown" };
         known = [...known.filter((entry) => entry.id !== saved.id), saved];
         void backend.emit({ type: "connections", connections: known });
         return saved;
@@ -291,6 +292,55 @@ it("loads the models of a server at home and warns while it has none for any job
       models: { recognition: null, translation: "gemma3:12b", speech: null },
     }),
   });
+});
+
+const GROQ = connection("open_ai_compatible", "groq", "Groq", { endpoint: "https://api.groq.com/openai/v1" });
+
+it("takes the stored key away from a server that works without one", async () => {
+  const backend = await open(<ConnectionList />, { connections: [HERE, GROQ, ACCOUNT] });
+  await click("Edit OpenAI");
+  expect(screen.queryByRole("button", { name: "Remove the key" })).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+
+  await click("Edit Groq");
+  const key = () => screen.getByLabelText("API key");
+  expect(key()).toHaveAttribute("placeholder", "A key is stored. Enter a new one to replace it");
+  await click("Remove the key");
+  expect(key()).toHaveAccessibleDescription(/removed as soon as you save/);
+  // Nothing has happened yet, so the user can think again.
+  await click("Keep the key");
+  expect(key()).toHaveAttribute("placeholder", "A key is stored. Enter a new one to replace it");
+  await click("Remove the key");
+  await click("Save");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(backend.argsOf("save_connection")).toEqual([{ input: expect.objectContaining({ id: "groq", apiKey: "" }) }]);
+
+  await click("Edit Groq");
+  expect(key()).toHaveAttribute("placeholder", "Paste your key");
+  expect(screen.queryByRole("button", { name: "Remove the key" })).not.toBeInTheDocument();
+});
+
+it("asks for the key again when the address leads to another server", async () => {
+  const backend = await open(<ConnectionList />);
+  await click("Edit OpenAI");
+  await click("Advanced");
+  await userEvent.type(screen.getByLabelText("Address"), "https://proxy.example.com/v1");
+  const key = screen.getByLabelText("API key");
+  expect(key).toHaveAccessibleDescription(/belongs to another address/);
+  await click("Save");
+  expect(key).toHaveAccessibleDescription(/^Enter the key of your account\./);
+  await userEvent.type(key, KEY);
+  await click("Save");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(backend.argsOf("save_connection")).toEqual([{ input: expect.objectContaining({ id: "openai", apiKey: KEY }) }]);
+});
+
+it("takes another path, or the usual address written out, for the same server", () => {
+  const usual = { ...SERVER, defaultEndpoint: "https://api.groq.com" };
+  const after = (endpoint: string) => storedKey({ ...draftOf(GROQ), endpoint }, GROQ, usual);
+  expect([" https://API.groq.com:443/v2 ", ""].map(after)).toEqual(["kept", "kept"]);
+  const others = ["http://api.groq.com/openai/v1", "https://api.groq.com:8443/openai/v1", "https://groq.com", "htt"];
+  expect(new Set(others.map(after))).toEqual(new Set(["foreign"]));
 });
 
 it("asks for a region only when there is no address of its own, and never lets a key travel openly", () => {

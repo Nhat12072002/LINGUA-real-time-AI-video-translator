@@ -32,6 +32,8 @@ in the preview.
 ## Rules
 
 - A key lives only in the open form. It is sent once and forgotten when the form is saved or closed.
+- A stored key is only for the server for which it was entered. With another address the form asks for a new one. Where a
+  key is not needed, the user can remove it: the form then sends an empty text, while `null` keeps the stored key.
 - Messages about keys, credit and addresses come from the `AppError` of the backend. The form only finds the field they belong to.
 - What a provider can do comes from its descriptor, and what the chosen one can do right now from `useChosenCapabilities`:
   on this computer that depends on the models. Only the words for it are in `capabilities.ts`.

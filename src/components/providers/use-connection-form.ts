@@ -11,6 +11,8 @@ import {
   errorText,
   fieldOf,
   newDraft,
+  type StoredKey,
+  storedKey,
   toInput,
   validate,
 } from "./connection-form";
@@ -21,6 +23,7 @@ export interface ConnectionForm {
   saved: Connection | null;
   /** Address, region or key differ from what is saved. */
   accessChanged: boolean;
+  storedKey: StoredKey;
   errors: DraftErrors;
   /** An error that belongs to no field. */
   problem: AppError | null;
@@ -31,7 +34,10 @@ export interface ConnectionForm {
   save: () => Promise<Connection | null>;
 }
 
-const TESTED: readonly (keyof Draft)[] = ["apiKey", "endpoint", "region", "timeoutMs", "maxRetries"];
+const TESTED: readonly (keyof Draft)[] = ["apiKey", "removesKey", "endpoint", "region", "timeoutMs", "maxRetries"];
+
+/** Another field can solve the problem of a field: an own address needs no region, and the stored key fits one server. */
+const SOLVED_BY: Partial<Record<string, keyof Draft>> = { region: "endpoint", endpoint: "region", apiKey: "endpoint" };
 
 export function useConnectionForm(provider: ProviderDescriptor, connection: Connection | null): ConnectionForm {
   const [saved, setSaved] = useState(connection);
@@ -45,17 +51,17 @@ export function useConnectionForm(provider: ProviderDescriptor, connection: Conn
   /** The answer to a test counts only while the form is still the same. */
   const version = useRef(0);
 
+  const keyState = storedKey(draft, saved, provider);
   const accessChanged =
     draft.apiKey.trim() !== "" ||
+    draft.removesKey ||
     draft.endpoint.trim() !== (saved?.endpoint ?? "") ||
     draft.region.trim() !== (saved?.region ?? "");
 
   const change = (next: Partial<Draft>) => {
     setDraft((old) => ({ ...old, ...next }));
     setProblem(null);
-    // A region is not needed with an own address, so both are looked at again when one of them changes.
-    const moved = "region" in next || "endpoint" in next;
-    const outdated = (field: string) => field in next || (moved && (field === "region" || field === "endpoint"));
+    const outdated = (field: string) => field in next || (SOLVED_BY[field] ?? field) in next;
     setErrors((old) => Object.fromEntries(Object.entries(old).filter(([field]) => !outdated(field))));
     if (!TESTED.some((field) => field in next)) return;
     version.current += 1;
@@ -70,7 +76,7 @@ export function useConnectionForm(provider: ProviderDescriptor, connection: Conn
   };
 
   const check = (): boolean => {
-    const found = validate(draft, provider, saved?.hasKey ?? false);
+    const found = validate(draft, provider, keyState === "kept");
     setErrors(found);
     setProblem(null);
     return Object.keys(found).length === 0;
@@ -115,5 +121,5 @@ export function useConnectionForm(provider: ProviderDescriptor, connection: Conn
     }
   };
 
-  return { draft, saved, accessChanged, errors, problem, test, busy, change, runTest, save };
+  return { draft, saved, accessChanged, storedKey: keyState, errors, problem, test, busy, change, runTest, save };
 }

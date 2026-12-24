@@ -7,7 +7,7 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
 import type { ProviderDescriptor, ServiceDescriptor } from "@/types";
-import { jobsWithoutModel, MAX_RETRIES, PRESETS, TIMEOUT_S } from "./connection-form";
+import { jobsWithoutModel, MAX_RETRIES, PRESETS, type StoredKey, TIMEOUT_S } from "./connection-form";
 import { ModelInput } from "./model-field";
 import { PlaceBadge } from "./provider-mark";
 import { hasModels, isThisComputer, nameJobs, SERVICE_WORDS, SERVICES } from "./services";
@@ -19,9 +19,19 @@ interface PartProps {
   provider: ProviderDescriptor;
 }
 
+const KEPT = "Kept in the Windows Credential Manager. LINGUA never shows it again.";
+
+const KEY_HELP: Record<StoredKey, string> = {
+  none: KEPT,
+  kept: KEPT,
+  removed: "The key is removed as soon as you save. LINGUA then uses this server without one.",
+  foreign: "The stored key belongs to another address. LINGUA does not send it to this one, and removes it as soon as you save.",
+};
+
 function KeyField({ form, provider }: PartProps) {
   const [visible, setVisible] = useState(false);
-  const stored = form.saved?.hasKey ?? false;
+  const { draft, storedKey, change } = form;
+  const help = KEY_HELP[draft.apiKey ? "none" : storedKey];
   return (
     <Field
       label="API key"
@@ -29,27 +39,34 @@ function KeyField({ form, provider }: PartProps) {
       error={form.errors.apiKey}
       help={
         <span className="flex flex-wrap gap-x-3">
-          <span>Kept in the Windows Credential Manager. LINGUA never shows it again.</span>
+          <span className={cn(help !== KEPT && "text-warning")}>{help}</span>
           {provider.keyUrl && <ExternalLink href={provider.keyUrl}>Create a key</ExternalLink>}
         </span>
       }
     >
-      <Input
-        type={visible ? "text" : "password"}
-        value={form.draft.apiKey}
-        onChange={(apiKey) => form.change({ apiKey })}
-        placeholder={stored ? "A key is stored. Enter a new one to replace it" : "Paste your key"}
-        end={
-          form.draft.apiKey && (
-            <IconButton
-              icon={visible ? EyeOff : Eye}
-              size="sm"
-              label={visible ? "Hide the key" : "Show the key"}
-              onClick={() => setVisible(!visible)}
-            />
-          )
-        }
-      />
+      <div className="flex items-center gap-2">
+        <Input
+          type={visible ? "text" : "password"}
+          value={draft.apiKey}
+          onChange={(apiKey) => change({ apiKey })}
+          placeholder={storedKey === "kept" ? "A key is stored. Enter a new one to replace it" : "Paste your key"}
+          end={
+            draft.apiKey && (
+              <IconButton
+                icon={visible ? EyeOff : Eye}
+                size="sm"
+                label={visible ? "Hide the key" : "Show the key"}
+                onClick={() => setVisible(!visible)}
+              />
+            )
+          }
+        />
+        {!provider.needsKey && (storedKey === "kept" || storedKey === "removed") && (
+          <Button className="shrink-0" onClick={() => change({ apiKey: "", removesKey: storedKey === "kept" })}>
+            {storedKey === "kept" ? "Remove the key" : "Keep the key"}
+          </Button>
+        )}
+      </div>
     </Field>
   );
 }

@@ -16,6 +16,8 @@ export interface Draft {
   name: string;
   /** Only what is typed right now. A stored key never comes back. */
   apiKey: string;
+  /** The user wants to go on without the stored key. */
+  removesKey: boolean;
   endpoint: string;
   region: string;
   timeoutMs: number;
@@ -59,6 +61,7 @@ export const newDraft = (provider: ProviderDescriptor, connections: readonly Con
   kind: provider.kind,
   name: freeName(provider.name, connections),
   apiKey: "",
+  removesKey: false,
   endpoint: "",
   region: "",
   // A server at home loads its model with the first request, which can take a while.
@@ -72,6 +75,7 @@ export const draftOf = ({ id, kind, name, endpoint, region, timeoutMs, maxRetrie
   kind,
   name,
   apiKey: "",
+  removesKey: false,
   endpoint: endpoint ?? "",
   region: region ?? "",
   timeoutMs,
@@ -79,13 +83,30 @@ export const draftOf = ({ id, kind, name, endpoint, region, timeoutMs, maxRetrie
   models,
 });
 
-export const toInput = ({ apiKey, name, endpoint, region, ...rest }: Draft): ConnectionInput => ({
+export const toInput = ({ apiKey, removesKey, name, endpoint, region, ...rest }: Draft): ConnectionInput => ({
   ...rest,
   name: name.trim(),
   endpoint: endpoint.trim() || null,
   region: region.trim() || null,
-  apiKey: apiKey.trim() || null,
+  // An empty text removes the stored key, `null` keeps it.
+  apiKey: apiKey.trim() || (removesKey ? "" : null),
 });
+
+/** Scheme, host and port. `null` when the address cannot be read. */
+const serverOf = (endpoint: string | null, { defaultEndpoint }: ProviderDescriptor) =>
+  parseAddress(endpoint?.trim() || (defaultEndpoint ?? ""))?.origin ?? null;
+
+/**
+ * What saving does with the stored key, unless a new one takes its place. A key is only for the server for which it was
+ * entered. With the address of another one, the backend deletes it instead of sending it there.
+ */
+export type StoredKey = "none" | "kept" | "removed" | "foreign";
+
+export function storedKey(draft: Draft, saved: Connection | null, provider: ProviderDescriptor): StoredKey {
+  if (!saved?.hasKey) return "none";
+  if (serverOf(draft.endpoint, provider) !== serverOf(saved.endpoint, provider)) return "foreign";
+  return draft.removesKey ? "removed" : "kept";
+}
 
 /** Problems that can be seen without asking anybody. */
 export function validate(draft: Draft, provider: ProviderDescriptor, hasKey: boolean): DraftErrors {
