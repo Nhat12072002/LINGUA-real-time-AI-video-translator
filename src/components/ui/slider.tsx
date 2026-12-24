@@ -54,6 +54,8 @@ export function Slider({
           setDraft(null);
           if (next !== value) onChange(next);
         }}
+        // A thumb that is back where it started is no commit for Radix.
+        onLostPointerCapture={() => setDraft(null)}
         className="relative flex h-5 min-w-20 flex-1 touch-none select-none items-center"
       >
         <Radix.Track className="relative h-1 grow rounded-full bg-line-strong">

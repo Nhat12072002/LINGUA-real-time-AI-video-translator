@@ -128,6 +128,27 @@ it("saves a slider with the keyboard and names the value with its unit", async (
   expect(onChange).toHaveBeenCalledExactlyOnceWith(22);
 });
 
+it("follows the saved value again after a slider was dragged away and back", () => {
+  const onChange = vi.fn();
+  const slider = (value: number) => <Slider label="Size" value={value} min={0} max={100} onChange={onChange} />;
+  const { rerender } = render(slider(60));
+  const thumb = screen.getByRole("slider", { name: "Size" });
+  const track = thumb.parentElement?.parentElement as HTMLElement;
+  // One pixel for every step, because there is no layout here.
+  track.getBoundingClientRect = () => new DOMRect(0, 0, 100, 20);
+  track.hasPointerCapture = () => true;
+  fireEvent.pointerDown(track, { clientX: 72 });
+  expect(thumb).toHaveAttribute("aria-valuetext", "72");
+  fireEvent.pointerMove(track, { clientX: 60 });
+  fireEvent.pointerUp(track);
+  // A browser reports this after every release.
+  fireEvent.lostPointerCapture(track);
+  expect(onChange).not.toHaveBeenCalled();
+
+  rerender(slider(20));
+  expect(thumb).toHaveAttribute("aria-valuetext", "20");
+});
+
 it("moves through a segmented control with the arrow keys", async () => {
   const onChange = vi.fn();
   show(
