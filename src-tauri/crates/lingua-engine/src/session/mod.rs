@@ -95,6 +95,9 @@ struct Stages {
 pub(crate) struct Recognition {
     pub service: Service<dyn SpeechRecognizer>,
     pub breaker: Breaker,
+    /// The spoken language that the user has chosen for it. The settings may name another one already
+    /// that this recogniser does not know.
+    pub language: Option<String>,
 }
 
 /// An optional stage.
@@ -289,6 +292,7 @@ impl Session {
             word_count: 0,
         };
         let book = Book { speakers: SpeakerTracker::new(id.clone()), glossary, ..Default::default() };
+        let language = settings.recognition.source_language.clone();
         let session = Arc::new(Self {
             id,
             ports,
@@ -306,7 +310,11 @@ impl Session {
             stale: watch::Sender::default(),
             book: Mutex::new(book),
             stages: RwLock::new(Stages {
-                recognition: Arc::new(Recognition { service: recognizer.clone(), breaker: Breaker::default() }),
+                recognition: Arc::new(Recognition {
+                    service: recognizer.clone(),
+                    breaker: Breaker::default(),
+                    language,
+                }),
                 identifier: identifier.clone(),
                 translation: Slot::Off,
                 sketch: None,

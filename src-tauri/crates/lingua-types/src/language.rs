@@ -147,6 +147,13 @@ pub struct LanguageGuess {
     pub confidence: Option<f32>,
 }
 
+impl LanguageGuess {
+    /// Whether somebody may rely on it. A recogniser that tells no confidence did not guess.
+    pub fn is_certain(&self) -> bool {
+        self.confidence.is_none_or(|confidence| confidence >= 0.85)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

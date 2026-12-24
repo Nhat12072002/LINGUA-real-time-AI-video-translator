@@ -494,6 +494,7 @@ const model = (id: string, kind: LocalModel["kind"], name: string, description: 
   name,
   description,
   languages: [],
+  detectsLanguage: kind === "recognition" && id !== "parakeet-tdt-0.6b-v3",
   downloadBytes: megabytes * 1_000_000,
   license: "Apache-2.0",
   licenseUrl: "https://example.com/license",

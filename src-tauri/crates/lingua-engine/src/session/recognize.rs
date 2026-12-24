@@ -5,6 +5,7 @@
 
 use super::{Recognition as Stage, Session, needs_user, new_id, sketch, translate, wants_translation};
 use crate::board::Work;
+use crate::detect::detect;
 use crate::language;
 use crate::queue::{Heard, HeardKind, Written};
 use crate::text::{self, Piece};
@@ -104,14 +105,14 @@ impl Desk {
         }
     }
 
-    fn request(&self, heard: &Heard, settings: &Settings, words: bool, preview: bool) -> RecognitionRequest {
+    fn request(&self, heard: &Heard, stage: &Stage, words: bool, preview: bool) -> RecognitionRequest {
         let duration_ms = heard.end_ms - heard.start_ms;
         let written = self.latest.as_ref().filter(|words| words.index == heard.index);
         let draft = written.and_then(|words| words.written.as_ref()).map(|w| w.recognition.text.clone());
         let book = self.session.book();
         RecognitionRequest {
             samples: heard.samples.clone(),
-            language: settings.recognition.source_language.clone().or_else(|| book.language.hint(duration_ms)),
+            language: stage.language.clone().or_else(|| book.language.hint(duration_ms)),
             prompt: book.conversation.recent_text(HINT_CHARS),
             words,
             preview,
@@ -167,7 +168,7 @@ impl Desk {
             return;
         }
         let words = settled && stage.service.worker.capabilities().word_timestamps;
-        let request = self.request(&heard, &settings, words, !settled);
+        let request = self.request(&heard, &stage, words, !settled);
         let cancel = session.cancel.child_token();
         let started = Instant::now();
         let done = self.meanwhile(async {
@@ -212,10 +213,11 @@ impl Desk {
             Some(c) if c.next == heard.index => (text::join(&c.text, &text), c.start_ms),
             _ => (text, heard.start_ms),
         };
-        let language = settings.recognition.source_language.clone().or_else(|| {
-            let guess = recognition.language.as_ref().map(|l| l.code.clone());
+        let language = session.recognition().language.clone().or_else(|| {
             let known = || session.book().language.current().map(Into::into);
-            guess.or_else(known).or_else(|| language::evident(&text))
+            language::certain(recognition.language.as_ref())
+                .or_else(known)
+                .or_else(|| detect(&text, None).map(Into::into))
         });
         let translate = needs_translation(language.as_deref(), settings);
         let sequence = first_line(heard.index);
@@ -293,7 +295,7 @@ impl Desk {
                 // Word times are free on this computer and slow in the cloud.
                 let words = stage.service.worker.capabilities().word_timestamps
                     && (stage.service.info.is_local || settings.recognition.latency_mode == LatencyMode::Accuracy);
-                let request = self.request(&heard, &settings, words, false);
+                let request = self.request(&heard, &stage, words, false);
                 let work = async {
                     let _busy = session.board.busy(Work::Transcribing);
                     tokio::join!(recognize(&session, &stage, heard.end_ms, request), voice_print(&session, &heard))
@@ -315,7 +317,7 @@ impl Desk {
             return self.publish_carried();
         }
         let origin = Origin {
-            language: self.language(&recognition, &text, duration_ms, &settings),
+            language: self.language(&recognition, &text, duration_ms),
             speaker_id: print.and_then(|p| self.speaker(&p, &heard)),
             recognition_ms,
         };
@@ -349,17 +351,23 @@ impl Desk {
     }
 
     /// Language of the line. Automatic detection is smoothed over several lines.
-    fn language(&self, recognition: &Recognition, text: &str, duration_ms: i64, settings: &Settings) -> Option<String> {
-        if let Some(fixed) = &settings.recognition.source_language {
+    fn language(&self, recognition: &Recognition, text: &str, duration_ms: i64) -> Option<String> {
+        if let Some(fixed) = &self.session.recognition().language {
             return Some(fixed.clone());
         }
-        let guess = recognition.language.clone().or_else(|| language::detect(text));
-        let (language, current) = {
+        let (language, current, is_lost) = {
             let mut book = self.session.book();
-            let language = book.language.observe(guess.as_ref(), duration_ms);
-            (language, book.language.current().map(str::to_owned))
+            let language = book.language.observe(recognition.language.as_ref(), text, duration_ms);
+            (language, book.language.current().map(str::to_owned), book.language.is_lost())
         };
         self.session.board.update(|s| s.detected_language = current);
+        if is_lost {
+            let message = "The speech recognition is not sure which language it hears.";
+            let error = AppError::new(ErrorCode::UnsupportedLanguage, message).with_hint(
+                "Choose the spoken language yourself. If it is not in the list, use another recognition model.",
+            );
+            self.session.board.problem("Which language is spoken?", &error);
+        }
         language
     }
 

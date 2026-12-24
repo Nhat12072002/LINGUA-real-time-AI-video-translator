@@ -86,8 +86,12 @@ impl SpeechRecognizer for AutomaticRecognizer {
         tokio::join!(chosen.prepare(), writes_along).0
     }
 
-    async fn transcribe(&self, request: RecognitionRequest, cancel: &CancellationToken) -> AppResult<Recognition> {
-        self.choose(request.language.as_deref())?.transcribe(request, cancel).await
+    async fn transcribe(&self, mut request: RecognitionRequest, cancel: &CancellationToken) -> AppResult<Recognition> {
+        let model = self.preferred()?;
+        // As long as the language is detected, a request only names the one that was heard before. That
+        // may be wrong, so it neither loads another model nor ends the session.
+        request.language = request.language.filter(|code| model.model().supports(code));
+        model.transcribe(request, cancel).await
     }
 
     async fn listen(&self) -> AppResult<Option<Live>> {
@@ -176,6 +180,19 @@ mod tests {
         automatic.prepare().await.unwrap();
         let loads: Vec<_> = log.lock().unwrap().iter().filter(|l| l.starts_with("load")).cloned().collect();
         assert_eq!(loads, ["load cohere-transcribe-2-nano", "load qwen3-asr-0.6b"]);
+    }
+
+    #[tokio::test]
+    async fn the_language_of_the_line_before_is_only_a_hint() {
+        let (automatic, log) = automatic(&[Cohere, QwenAsr]);
+        let mut texts = vec![];
+        for language in [Some("en"), Some("th"), Some("da"), None] {
+            let line = automatic.transcribe(request(2, language), &CancellationToken::new()).await.unwrap();
+            texts.push(line.text);
+        }
+        assert_eq!(texts, ["en.", "auto.", "auto.", "auto."]);
+        let loads = log.lock().unwrap().iter().filter(|l| l.starts_with("load")).count();
+        assert_eq!(loads, 1, "Qwen3-ASR knows Thai, but nobody has chosen it");
     }
 
     #[test]

@@ -75,7 +75,7 @@ impl Engine for Cohere {
         stop: &CancellationToken,
     ) -> Result<Recognition> {
         let name = language.and_then(|l| RecognitionModel::Cohere.own_name(l));
-        Ok(Recognition { text: Cohere::transcribe(self, samples, name, draft, stop)?, ..Default::default() })
+        Cohere::transcribe(self, samples, name, draft, stop)
     }
 }
 

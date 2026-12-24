@@ -3,7 +3,8 @@
 use super::*;
 use crate::testing::{Dialogue, Fakes, Take, Take::*, eventually, problem};
 use lingua_types::{
-    CaptureSource, ErrorCode, OriginalAudio, OutputFeatures, TranscriptionStatus, TranslationStatus, VoiceStatus,
+    CaptureSource, ErrorCode, LanguageGuess, OriginalAudio, OutputFeatures, TranscriptionStatus, TranslationStatus,
+    VoiceStatus,
 };
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -820,6 +821,39 @@ async fn a_line_in_the_target_language_is_not_translated() {
         (Some("en"), TranslationStatus::Done)
     );
     assert_eq!(fakes.script.translated.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_doubtful_guess_names_no_line_and_is_reported() {
+    let mut s = settings(false);
+    s.recognition.source_language = None;
+    let (engine, fakes) = engine(&[LINE; 5].concat(), s);
+    fakes.say(&["Where have you been?", "Oh, Sokolov.", "Sokolov!", "Hmm, Sokolov.", "I don't know."]);
+    let guess = |(code, confidence): (&str, f32)| LanguageGuess { code: code.into(), confidence: Some(confidence) };
+    let guesses = [("en", 0.99), ("pl", 0.4), ("vi", 0.3), ("ja", 0.5), ("en", 0.98)].map(guess);
+    *fakes.script.guesses.lock().unwrap() = guesses.into();
+    engine.start().await.unwrap();
+    eventually("five lines", || done(&engine, 5)).await;
+    assert!(engine.segments().iter().all(|l| l.source_language.as_deref() == Some("en")));
+    let notices = fakes.recorder.notices();
+    assert_eq!(notices.iter().filter(|n| n.code == Some(ErrorCode::UnsupportedLanguage)).count(), 1, "{notices:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_language_without_a_model_leaves_the_old_one_in_place() {
+    let (engine, fakes) = engine(&[&LINE[..], &[Gate], &LINE[..]].concat(), settings(false));
+    engine.start().await.unwrap();
+    eventually("the first line", || done(&engine, 1)).await;
+    *fakes.script.refuse_recognizer.lock().unwrap() = Some(problem(ErrorCode::ModelNotInstalled));
+    let mut s = settings(false);
+    s.recognition.source_language = Some("th".into());
+    engine.apply(&s);
+    eventually("the reason", || !fakes.recorder.notices().is_empty()).await;
+    fakes.sound.go_on();
+    eventually("the second line", || done(&engine, 2)).await;
+    assert_eq!(engine.segments()[1].source_language.as_deref(), Some("en"));
+    let hints = fakes.script.hints.lock().unwrap();
+    assert!(hints.iter().all(|request| request.language.as_deref() == Some("en")));
 }
 
 #[tokio::test(flavor = "multi_thread")]
