@@ -96,7 +96,7 @@ impl SpeechRecognizer for LocalRecognizer {
                 // The first run is slow because memory is reserved. The sound is a faint hum, because
                 // digital silence ends before it reaches the model.
                 let hum: Vec<f32> = (0..SPEECH_RATE).map(|i| (i as f32 * 0.08).sin() * 0.001).collect();
-                engine.transcribe(&hum, None, &|| false).map_err(|e| broken(model, e))?;
+                engine.transcribe(&hum, None, None, &|| false).map_err(|e| broken(model, e))?;
                 *slot = Some(engine);
             }
             Ok(())
@@ -188,7 +188,7 @@ fn recognize(
         }
         // The first piece decides the language, so that one line is never written in two.
         let known = whole.language.as_ref().and_then(|guess| find_language(&guess.code));
-        let part = engine.transcribe(&samples[piece.clone()], known, stop)?;
+        let part = engine.transcribe(&samples[piece.clone()], known, request.draft.as_deref(), stop)?;
         append(&mut whole.text, &part.text);
         whole.language = whole.language.or(part.language);
         if request.words {
@@ -225,6 +225,7 @@ pub(super) mod tests {
             &mut self,
             samples: &[f32],
             language: Option<&'static Language>,
+            _: Option<&str>,
             _stop: &dyn Fn() -> bool,
         ) -> onnx::Result<Recognition> {
             let code = language.map_or("auto", |l| l.code);
@@ -249,6 +250,7 @@ pub(super) mod tests {
             &mut self,
             _: &[f32],
             _: Option<&'static Language>,
+            _: Option<&str>,
             stop: &dyn Fn() -> bool,
         ) -> onnx::Result<Recognition> {
             self.started.send(()).unwrap();
@@ -277,6 +279,7 @@ pub(super) mod tests {
             prompt: None,
             words: true,
             preview: false,
+            draft: None,
         }
     }
 

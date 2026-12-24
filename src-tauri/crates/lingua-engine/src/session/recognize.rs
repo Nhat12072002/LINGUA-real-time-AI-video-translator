@@ -102,6 +102,7 @@ impl Desk {
             prompt: book.conversation.recent_text(HINT_CHARS),
             words,
             preview,
+            draft: None,
         }
     }
 

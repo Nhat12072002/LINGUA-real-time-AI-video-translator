@@ -24,6 +24,9 @@ pub struct RecognitionRequest {
     pub words: bool,
     /// The line is still being spoken. Speed matters more than polish.
     pub preview: bool,
+    /// Words that a live recogniser has already written for this sound. The model checks them instead
+    /// of writing from the beginning. Wrong words cost time, but they never get into the text.
+    pub draft: Option<String>,
 }
 
 /// An empty text means that nobody spoke.

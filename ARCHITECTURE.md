@@ -121,7 +121,7 @@ sherpa-onnx and the `ort` crate share one `onnxruntime.dll`. Files are downloade
 
 Cohere Transcribe writes a text token by token, and in every run its decoder copies the whole cache. The file declares a cache for 1024 tokens. While the model is loaded, LINGUA makes this length free (`recognition/cohere/graph.rs`), so that the cache is only as long as the line can become. The change is made in memory, and the downloaded file stays as it is.
 
-A line comes again and again while somebody speaks, so Cohere keeps the last text as a draft (`recognition/cohere/writer.rs`). The decoder checks up to 24 of its tokens in one run instead of writing each one in a run of its own. Only what the decoder chooses itself gets into the text. The quantised decoder would round differently with a draft than without, so the change in `graph.rs` also gives each token its own scale. That way a draft never changes the text.
+A line comes again and again while somebody speaks, so Cohere keeps the last text as a draft (`recognition/cohere/writer.rs`). The decoder checks up to 24 of its tokens in one run instead of writing each one in a run of its own. Only what the decoder chooses itself gets into the text. The quantised decoder would round differently with a draft than without, so the change in `graph.rs` also gives each token its own scale. That way a draft never changes the text. A streaming recogniser can hand over its words as a draft as well, in `RecognitionRequest::draft`.
 
 The large translation model keeps the last lines of the dialogue in its cache. Context therefore costs almost no time: only the new line has to be read.
 

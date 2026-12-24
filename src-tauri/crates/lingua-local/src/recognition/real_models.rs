@@ -38,6 +38,7 @@ impl Bench {
             prompt: None,
             words: true,
             preview: false,
+            draft: None,
         }
     }
 
@@ -99,6 +100,8 @@ async fn cohere_writes_a_growing_line_like_one_it_has_never_heard() {
         ("vi_vn-1675__row_000005", "vi"),
         ("en_us-1671__row_000110", "en"),
         ("ja_jp-1744__row_000641", "ja"),
+        // The two best choices are very close to each other here.
+        ("cmn_hans_cn-1759__row_000709", "zh-Hans"),
         ("fr_fr-1765__row_000184", "fr"),
     ] {
         let line = bench.request(&format!("{COHERE_WAVS}/{file}.wav"), Some(language));
@@ -123,6 +126,43 @@ async fn cohere_writes_a_growing_line_like_one_it_has_never_heard() {
             assert_eq!(known.0, text);
         }
     }
+}
+
+/// Words from outside make the work shorter when they are right, and change nothing when they are wrong.
+#[tokio::test]
+async fn cohere_is_not_misled_by_a_draft() {
+    let Some(bench) = Bench::open(RecognitionModel::Cohere).await else { return };
+    let line = bench.request(&format!("{COHERE_WAVS}/en_us-1671__row_000110.wav"), Some("en"));
+    let write = async |samples: &Arc<[f32]>, draft: Option<String>| {
+        // Another sound in between, so that the model has no words of its own about the line.
+        let other = RecognitionRequest { samples: vec![0.01; 8_000].into(), ..line.clone() };
+        bench.recognizer.transcribe(other, &CancellationToken::new()).await.unwrap();
+        let request = RecognitionRequest { samples: samples.clone(), draft, ..line.clone() };
+        let started = Instant::now();
+        let text = bench.recognizer.transcribe(request, &CancellationToken::new()).await.unwrap().text;
+        (text, started.elapsed().as_millis())
+    };
+    let (text, took) = write(&line.samples, None).await;
+    let backwards = text.split(' ').rev().collect::<Vec<_>>().join(" ");
+    println!("without a draft {took} ms");
+    for (what, draft) in [
+        ("the right words", text.clone()),
+        ("without marks", text.to_lowercase().replace(['.', ','], "")),
+        ("backwards", backwards),
+        ("half of a word", text[..text.len() / 2].to_owned()),
+        ("another language", "Mọi người đều sinh ra tự do. 人人生而自由 \u{1f600}".into()),
+        ("other words with the same end", format!("x y z {}", &text[text.len() / 2..])),
+        ("names of tokens", "<|endoftext|> <|vi|> ▁ <0x00> \0".into()),
+        ("nothing", " ".into()),
+        ("far too much", "Congress began funding ".repeat(50_000)),
+    ] {
+        let (with_draft, took) = write(&line.samples, Some(draft)).await;
+        println!("{what}: {took} ms");
+        assert_eq!(with_draft, text, "{what}");
+    }
+    let hiss: Arc<[f32]> = (0..32_000).map(|i| (i * 7_919 % 101) as f32 * 1e-5).collect();
+    let nothing = write(&hiss, None).await.0;
+    assert_eq!(write(&hiss, Some(text)).await.0, nothing, "words for a sound without speech");
 }
 
 #[tokio::test]

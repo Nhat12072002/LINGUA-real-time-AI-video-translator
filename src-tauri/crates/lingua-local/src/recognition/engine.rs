@@ -13,11 +13,14 @@ use std::path::Path;
 /// A loaded model.
 pub trait Engine: Send {
     /// Transcribes one piece of at most [`super::split::MAX_PIECE`] samples. The model knows
-    /// `language`. `stop` ends the work early if the model can do that; the result is worthless then.
+    /// `language`. `draft` are words that somebody else has written for the sound; a model that cannot
+    /// check them ignores them. `stop` ends the work early if the model can do that; the result is
+    /// worthless then.
     fn transcribe(
         &mut self,
         samples: &[f32],
         language: Option<&'static Language>,
+        draft: Option<&str>,
         stop: &dyn Fn() -> bool,
     ) -> Result<Recognition>;
 }
@@ -67,10 +70,11 @@ impl Engine for Cohere {
         &mut self,
         samples: &[f32],
         language: Option<&'static Language>,
+        draft: Option<&str>,
         stop: &dyn Fn() -> bool,
     ) -> Result<Recognition> {
         let name = language.and_then(|l| RecognitionModel::Cohere.own_name(l));
-        Ok(Recognition { text: Cohere::transcribe(self, samples, name, stop)?, ..Default::default() })
+        Ok(Recognition { text: Cohere::transcribe(self, samples, name, draft, stop)?, ..Default::default() })
     }
 }
 
@@ -120,6 +124,7 @@ impl Engine for Sherpa {
         &mut self,
         samples: &[f32],
         language: Option<&'static Language>,
+        _draft: Option<&str>,
         _stop: &dyn Fn() -> bool,
     ) -> Result<Recognition> {
         let seconds = samples.len() as f32 / SPEECH_RATE as f32;

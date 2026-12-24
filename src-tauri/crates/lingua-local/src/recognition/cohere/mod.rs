@@ -14,7 +14,7 @@ use ort::value::Tensor;
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
-use writer::Writer;
+use writer::{Writer, join};
 
 /// Languages of the model, as LINGUA codes and as the model names them.
 pub const LANGUAGES: &[(&str, &str)] = &[
@@ -41,6 +41,8 @@ const HEADS: usize = 4;
 const HEAD_SIZE: usize = 128;
 /// Places in the cache of the decoder, as the file declares them. The prompt and the text go into it.
 const MAX_TOKENS: usize = 1024;
+/// No token has more characters, except for the marks that never stand in a text.
+const LONGEST_TOKEN: usize = 16;
 
 pub struct Cohere {
     encoder: Session,
@@ -96,8 +98,15 @@ impl Cohere {
     }
 
     /// Transcribes 16 kHz audio of up to 35 seconds. `language` is the name the model uses,
-    /// `None` lets it decide. `stop` is asked before every run of the decoder.
-    pub fn transcribe(&mut self, samples: &[f32], language: Option<&str>, stop: &dyn Fn() -> bool) -> Result<String> {
+    /// `None` lets it decide. `draft` are words that somebody else has written for this sound. `stop` is
+    /// asked before every run of the decoder.
+    pub fn transcribe(
+        &mut self,
+        samples: &[f32],
+        language: Option<&str>,
+        draft: Option<&str>,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<String> {
         let Some(features) = self.mel.compute(samples) else { return Ok(String::new()) };
         // "clean" leaves out filler words and false starts, which suits subtitles.
         let language = format!("<|{}|>", language.unwrap_or("unklang"));
@@ -116,15 +125,25 @@ impl Cohere {
         let cross_v = encoded.remove("n_layer_cross_v").ok_or_else(missing)?;
         drop(encoded);
 
-        let (places, draft) =
-            if self.is_adapted { (prompt.len() + budget, self.last.draft(samples)) } else { (MAX_TOKENS, vec![]) };
+        // The model's own words about the same line are the better draft, but others may have more of them.
+        let (places, draft) = if self.is_adapted {
+            let other = draft.map_or(vec![], |text| to_tokens(&self.ids, text, budget));
+            (prompt.len() + budget, join(self.last.draft(samples), &other))
+        } else {
+            (MAX_TOKENS, vec![])
+        };
         let shape = [LAYERS, 1, HEADS, places, HEAD_SIZE];
         let empty = || Tensor::from_array((shape, vec![0f32; shape.iter().product()]));
         let (mut keys, mut values) = (empty()?.into_dyn(), empty()?.into_dyn());
         let mut writer = Writer::new(prompt, end, budget, draft);
-        while let Some((tokens, known)) = writer.to_read()
+        while let Some((mut tokens, known)) = writer.to_read()
             && !stop()
         {
+            // ONNX Runtime multiplies in another order when there is only one token, and then the last
+            // digits of the scores are other ones. With two or more they are always the same.
+            if self.is_adapted && tokens.len() == 1 {
+                tokens.push(end);
+            }
             let read = tokens.len();
             let mut out = self.decoder.run(ort::inputs![
                 "tokens" => Tensor::from_array(([1, read], tokens))?,
@@ -168,6 +187,37 @@ fn open_decoder(path: &Path, graph: &Graph) -> Result<(Session, bool)> {
     Ok((graph.open_bytes(&bytes)?, is_adapted))
 }
 
+/// Cuts a text into at most `most` tokens, the longest known one again and again. The model itself
+/// often cuts in the same way.
+fn to_tokens(ids: &HashMap<String, i64>, text: &str, most: usize) -> Vec<i64> {
+    let mut tokens = vec![];
+    for word in text.split_whitespace() {
+        let word = format!("▁{word}");
+        let mut rest = &word[..];
+        while let Some(first) = rest.chars().next() {
+            if tokens.len() >= most {
+                return tokens;
+            }
+            let ends = rest.char_indices().map(|(start, c)| start + c.len_utf8()).take(LONGEST_TOKEN);
+            let known = ends.filter_map(|end| Some((*ids.get(&rest[..end])?, end))).last();
+            let length = match known {
+                Some((id, end)) => {
+                    tokens.push(id);
+                    end
+                }
+                // A rare character has a token for each of its bytes.
+                None => {
+                    let bytes = rest[..first.len_utf8()].bytes();
+                    tokens.extend(bytes.filter_map(|byte| ids.get(&format!("<0x{byte:02X}>"))));
+                    first.len_utf8()
+                }
+            };
+            rest = &rest[length..];
+        }
+    }
+    tokens
+}
+
 /// Joins tokens. `▁` stands for a space, `<0xE4>` for one byte of a character
 /// that has no token of its own, and `<|…|>` is never part of the text.
 fn to_text<'a>(tokens: impl Iterator<Item = &'a str>) -> String {
@@ -187,6 +237,21 @@ fn to_text<'a>(tokens: impl Iterator<Item = &'a str>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_becomes_tokens() {
+        let known = ["▁", "▁Xin", "▁X", "in", "▁ch", "ào", "ch", ",", "好", "<0xE4>", "<0xBD>", "<0xA0>"];
+        let ids: HashMap<_, _> = known.iter().zip(0..).map(|(token, id)| (token.to_string(), id)).collect();
+        let cut = |text: &str, most: usize| -> Vec<_> {
+            to_tokens(&ids, text, most).iter().map(|id| known[*id as usize]).collect()
+        };
+        assert_eq!(cut(" Xin  chào,\nXin", 99), ["▁Xin", "▁ch", "ào", ",", "▁Xin"]);
+        assert_eq!(cut("你好", 99), ["▁", "<0xE4>", "<0xBD>", "<0xA0>", "好"]);
+        assert_eq!(cut("Xin chào", 2), ["▁Xin", "▁ch"]);
+        // Nothing is known about "z".
+        assert_eq!(cut("Xinzin", 99), ["▁Xin", "in"]);
+        assert!(cut(" ", 99).is_empty());
+    }
 
     #[test]
     fn tokens_become_text() {

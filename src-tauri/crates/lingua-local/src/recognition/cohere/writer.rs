@@ -28,7 +28,7 @@ pub struct Writer {
 impl Writer {
     pub fn new(prompt: Vec<i64>, end: i64, budget: usize, draft: Vec<i64>) -> Self {
         let mut writer = Self { prompt, end, budget, draft, guess: 0..0, text: vec![], is_complete: false };
-        writer.guess_from(0);
+        writer.guess_from(0, GUESS);
         writer
     }
 
@@ -47,9 +47,9 @@ impl Writer {
     }
 
     /// Takes the answers of the decoder: for each token that it read, how well every token would follow.
-    pub fn take<'a>(&mut self, scores: impl ExactSizeIterator<Item = &'a [f32]>) {
+    pub fn take<'a>(&mut self, scores: impl Iterator<Item = &'a [f32]>) {
         // What follows inside the prompt is of no interest.
-        let known = scores.len().saturating_sub(self.guess.len() + 1);
+        let known = if self.text.is_empty() { self.prompt.len() - 1 } else { 0 };
         for (place, scores) in (self.guess.start..).zip(scores.skip(known)) {
             let token = largest(scores) as i64;
             if token == self.end {
@@ -71,18 +71,18 @@ impl Writer {
     /// The decoder has written something else than the draft has at `place`. Goes on behind the same
     /// token in the draft, the nearest one if there are several.
     fn follow(&mut self, place: usize) {
-        let last = self.text.last();
-        let behind = (1..=self.draft.len()).filter(|next| self.draft.get(next - 1) == last);
-        match behind.min_by_key(|next| next.abs_diff(place)) {
-            Some(next) => self.guess_from(next),
-            None => self.guess = place..place,
+        match self.text.last().and_then(|last| behind(&self.draft, *last, place)) {
+            Some(next) => self.guess_from(next, GUESS),
+            // Perhaps only this token is another one, and the draft is right again behind it.
+            None => self.guess_from(place + 1, 1),
         }
     }
 
-    fn guess_from(&mut self, place: usize) {
+    fn guess_from(&mut self, place: usize, most: usize) {
         // Behind the guess the decoder adds one token of its own.
-        let most = GUESS.min(self.budget.saturating_sub(self.text.len() + 1));
-        self.guess = place..self.draft.len().min(place + most);
+        let most = most.min(self.budget.saturating_sub(self.text.len() + 1));
+        let start = place.min(self.draft.len());
+        self.guess = start..self.draft.len().min(start + most);
     }
 
     pub fn text(&self) -> &[i64] {
@@ -97,6 +97,19 @@ impl Writer {
         }
         self.text
     }
+}
+
+/// The place behind `token`, the nearest one to `place` if the token occurs several times.
+fn behind(tokens: &[i64], token: i64, place: usize) -> Option<usize> {
+    (1..=tokens.len()).filter(|next| tokens[next - 1] == token).min_by_key(|next| next.abs_diff(place))
+}
+
+/// One draft from two for the same sound: the `better` one first, and then what only `longer` has.
+pub fn join(mut better: Vec<i64>, longer: &[i64]) -> Vec<i64> {
+    let common = |length: usize| behind(longer, better[length - 1], length);
+    let rest = (1..=better.len()).rev().find_map(common).unwrap_or(0);
+    better.extend(&longer[rest..]);
+    better
 }
 
 #[cfg(test)]
@@ -227,12 +240,25 @@ mod tests {
     }
 
     #[test]
+    fn two_drafts_become_one() {
+        let join = |better: &[i64], longer: &[i64]| join(better.to_vec(), longer);
+        assert_eq!(join(&[], &[10, 11]), [10, 11]);
+        assert_eq!(join(&[10, 11], &[]), [10, 11]);
+        assert_eq!(join(&[10, 11, 12], &[10, 80, 12, 13, 14]), [10, 11, 12, 13, 14]);
+        // The end of the better one is only a full stop where the sound ended.
+        assert_eq!(join(&[10, 11, 12, 90], &[10, 11, 12, 13]), [10, 11, 12, 90, 13]);
+        // The nearest place counts when a word repeats.
+        assert_eq!(join(&[10, 11, 10], &[10, 11, 10, 12]), [10, 11, 10, 12]);
+        assert_eq!(join(&[10], &[20, 21]), [10, 20, 21]);
+    }
+
+    #[test]
     fn a_stopped_text_is_still_a_draft() {
         let (old, new) = (numbers(10..50), [&[80][..], &numbers(11..50)].concat());
         let (mut decoder, mut writer) = (Decoder::new(&new), writer(&old));
         decoder.run(&mut writer);
         decoder.run(&mut writer);
-        assert_eq!(writer.text(), &new[..2]);
+        assert_eq!(writer.text(), &new[..3]);
         assert_eq!(writer.into_draft(), new);
         // Stopped before the first run.
         assert_eq!(self::writer(&old).into_draft(), old);
