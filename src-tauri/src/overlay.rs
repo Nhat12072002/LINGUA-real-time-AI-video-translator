@@ -219,8 +219,7 @@ impl Overlay {
             plan: Plan::new(settings.into()),
             area: None,
             takes_mouse: false,
-            foreground: native::foreground(),
-            main: None,
+            front: None,
         };
         std::thread::Builder::new().name("lingua-overlay".into()).spawn(move || keeper.run(&messages))?;
         Ok(Self(Mutex::new(sender)))
@@ -280,8 +279,8 @@ struct Keeper {
     plan: Plan,
     area: Option<MouseArea>,
     takes_mouse: bool,
-    foreground: Handle,
-    main: Option<Handle>,
+    /// The window in front, and whether it lies above the subtitles.
+    front: Option<(Handle, bool)>,
 }
 
 impl Keeper {
@@ -423,14 +422,12 @@ impl Keeper {
 
     fn watch_foreground(&mut self, window: Handle) {
         let foreground = native::foreground();
-        if std::mem::replace(&mut self.foreground, foreground) != foreground {
-            // A player that fills the screen may put itself above all others.
+        let front = Some((foreground, foreground.is_above(window)));
+        // A player may put itself above all others, also long after it has come to the front.
+        if std::mem::replace(&mut self.front, front) != front {
             self.on_main_thread(move || window.raise());
         }
-        if self.main.is_none() {
-            self.main = self.handle.get_webview_window(MAIN).and_then(|w| w.hwnd().ok()).map(Handle::from);
-        }
-        self.plan.keep(self.takes_mouse, self.main == Some(foreground), Instant::now());
+        self.plan.keep(self.takes_mouse, foreground.is_own(), Instant::now());
     }
 
     fn remember_place(&mut self, window: Handle) {

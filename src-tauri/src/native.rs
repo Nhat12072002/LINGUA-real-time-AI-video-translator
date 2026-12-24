@@ -3,13 +3,15 @@
 //! The subtitle window is controlled here and not through Tauri, because Tauri activates a window
 //! whenever it changes one of its properties. That would take the keyboard away from the video.
 
+use std::iter::successors;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect, HWND_TOPMOST,
-    MB_ICONERROR, MB_OK, MESSAGEBOX_STYLE, MessageBoxW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
-    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_EX_APPWINDOW, WS_EX_LAYERED,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_SIZEBOX,
+    GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, MB_ICONERROR, MB_OK, MESSAGEBOX_STYLE, MessageBoxW, SW_HIDE,
+    SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongPtrW,
+    SetWindowPos, ShowWindow, WS_EX_APPWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    WS_SIZEBOX,
 };
 use windows::core::HSTRING;
 
@@ -36,7 +38,7 @@ impl Rect {
     }
 }
 
-/// A window of this program. The number is a handle that is only used on a living window.
+/// A window of this program, or the one in front. The number is a handle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Handle(isize);
 
@@ -121,6 +123,21 @@ impl Handle {
         }
     }
 
+    /// Whether this window would cover the other one.
+    pub fn is_above(self, other: Self) -> bool {
+        // SAFETY: the call only reads, and fails harmlessly when the window is gone.
+        let next = |window: &HWND| unsafe { GetWindow(*window, GW_HWNDPREV) }.ok();
+        // The order may change meanwhile, so the search needs an end.
+        successors(next(&other.window()), next).take(1_000).any(|window| window == self.window())
+    }
+
+    pub fn is_own(self) -> bool {
+        let mut process = 0;
+        // SAFETY: the pointer is valid during the call.
+        unsafe { GetWindowThreadProcessId(self.window(), Some(&mut process)) };
+        process == std::process::id()
+    }
+
     pub fn rect(self) -> Option<Rect> {
         let mut rect = RECT::default();
         // SAFETY: the pointer is valid during the call.
@@ -154,4 +171,37 @@ pub fn show_message(title: &str, text: &str) {
     let style: MESSAGEBOX_STYLE = MB_OK | MB_ICONERROR;
     // SAFETY: both strings live during the call.
     unsafe { MessageBoxW(None, &HSTRING::from(text), &HSTRING::from(title), style) };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_EX_TOPMOST, WS_POPUP};
+    use windows::core::w;
+
+    /// It never appears on the screen, but it has a place among the other windows.
+    fn hidden_window() -> Handle {
+        let style = WS_EX_TOPMOST | WS_EX_NOACTIVATE;
+        // SAFETY: the class belongs to Windows, and the caller destroys the window on the same thread.
+        unsafe { CreateWindowExW(style, w!("STATIC"), None, WS_POPUP, 0, 0, 10, 10, None, None, None, None) }
+            .unwrap()
+            .into()
+    }
+
+    #[test]
+    fn a_player_above_the_subtitles_is_noticed() {
+        let (player, subtitles) = (hidden_window(), hidden_window());
+        subtitles.raise();
+        assert!(!player.is_above(subtitles));
+        // The player stays in front, but goes above all others when the video starts.
+        player.raise();
+        assert!(player.is_above(subtitles));
+        subtitles.raise();
+        assert!(!player.is_above(subtitles));
+        assert!(subtitles.is_own() && !Handle(0).is_own());
+        for window in [player, subtitles] {
+            // SAFETY: this thread has created the window.
+            unsafe { DestroyWindow(window.window()) }.unwrap();
+        }
+    }
 }
