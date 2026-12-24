@@ -1,11 +1,12 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { type KeyboardEvent, memo, type Ref, useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from "react";
+import { PairLabel } from "@/components/pair-label";
 import { StatusDot } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/progress";
 import { cn } from "@/lib/cn";
 import { formatDuration } from "@/lib/format";
 import type { Session } from "@/types";
-import { lineCount, periodOf, startOf, useLanguagesOf } from "./describe";
+import { lineCount, periodOf, startOf } from "./describe";
 import { useRunningSession } from "./useSessions";
 
 const HEADING = 32;
@@ -187,7 +188,6 @@ interface SessionRowProps {
 }
 
 const SessionRow = memo(function SessionRow({ id, session, now, selected, active, position, total, onOpen }: SessionRowProps) {
-  const languagesOf = useLanguagesOf();
   const running = useRunningSession() === session.id;
   return (
     <div
@@ -206,7 +206,7 @@ const SessionRow = memo(function SessionRow({ id, session, now, selected, active
       <p dir="auto" title={session.title} className="truncate text-left font-medium">
         {session.title}
       </p>
-      <p className="truncate text-ink-2 text-xs">{languagesOf(session)}</p>
+      <PairLabel source={session.sourceLanguage} target={session.targetLanguage} className="max-w-full text-ink-2 text-xs" />
       {running ? (
         <p className="flex items-center gap-2 text-teal text-xs">
           <StatusDot tone="teal" pulse />

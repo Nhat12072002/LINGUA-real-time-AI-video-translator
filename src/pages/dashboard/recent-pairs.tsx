@@ -1,7 +1,7 @@
 import { cn } from "@/lib/cn";
 import { updateSettings, useSettings } from "@/stores/settings";
 import type { Session } from "@/types";
-import { PairLabel } from "./pair-label";
+import { PairLabel } from "@/components/pair-label";
 
 const LIMIT = 3;
 
