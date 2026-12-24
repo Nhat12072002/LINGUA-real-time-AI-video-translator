@@ -54,14 +54,14 @@ pub fn open(handle: &AppHandle) -> tauri::Result<()> {
         .background_color(background)
         .visible(false)
         .on_page_load(|window, page| {
-            if page.event() == PageLoadEvent::Finished {
+            if page.event() == PageLoadEvent::Finished && !WAS_SHOWN.load(Ordering::Relaxed) {
                 show(window.app_handle());
             }
         })
         .build()?;
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(PATIENCE).await;
-        if !window.is_visible().unwrap_or(true) {
+        if !WAS_SHOWN.load(Ordering::Relaxed) {
             tracing::warn!("the page of the main window did not load in time");
             show(window.app_handle());
         }
@@ -69,9 +69,13 @@ pub fn open(handle: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// The window appears once by itself. After that only the user decides whether it is visible.
+static WAS_SHOWN: AtomicBool = AtomicBool::new(false);
+
 /// Brings the window to the front, wherever it is.
 pub fn show(handle: &AppHandle) {
     let Some(window) = handle.get_webview_window(MAIN).filter(|_| !is_quitting()) else { return };
+    WAS_SHOWN.store(true, Ordering::Relaxed);
     let shown = window.show().and_then(|()| window.unminimize()).and_then(|()| window.set_focus());
     if let Err(error) = shown {
         tracing::warn!(%error, "the main window could not be shown");
