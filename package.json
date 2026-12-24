@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "description": "Live translation of everything your computer plays",
   "engines": { "node": ">=22.12" },
   "scripts": {
     "dev": "vite",
@@ -12,8 +13,8 @@
     "lint": "oxlint --deny-warnings src",
     "test": "node scripts/vitest.mjs run",
     "types": "cd src-tauri && cargo test -p lingua-types --quiet && cd .. && node scripts/index-types.mjs",
-    "app": "tauri dev",
-    "release": "node scripts/release.mjs",
+    "app": "node --env-file-if-exists=.env node_modules/@tauri-apps/cli/tauri.js dev",
+    "release": "node --env-file-if-exists=.env scripts/release.mjs",
     "tauri": "tauri"
   },
   "dependencies": {
