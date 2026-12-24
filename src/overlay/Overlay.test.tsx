@@ -45,11 +45,14 @@ describe("the subtitles", () => {
     expect(texts()).toEqual([]);
   });
 
-  it("shows no sample while locked or without subtitles", async () => {
-    const { send } = await open({ settings: withOverlay({ locked: true }) });
-    expect(texts()).toEqual([]);
+  it("shows where a locked window is, too", async () => {
+    await open({ settings: withOverlay({ locked: true, clickThrough: true }) });
+    expect(texts()).toEqual(["Phụ đề sẽ hiện ở đây", "Subtitles will appear here"]);
+  });
+
+  it("shows no sample when all subtitles are switched off", async () => {
     const features = { originalSubtitles: false, translatedSubtitles: false, voice: true };
-    await send({ type: "settings", settings: { ...defaultSettings(), features } });
+    await open({ settings: { ...defaultSettings(), features } });
     expect(texts()).toEqual([]);
   });
 

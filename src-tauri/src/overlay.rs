@@ -158,9 +158,13 @@ impl Plan {
         }
     }
 
-    /// The user is still busy with the window. What a session has left behind goes all the same.
-    fn keep(&mut self, now: Instant) {
-        if let Some(Reason::Arranging(until)) = &mut self.reason {
+    /// Whoever points at the window or looks at LINGUA is still arranging it. Nobody can arrange a locked window,
+    /// so looking does not keep that one. What a session has left behind goes in any case.
+    fn keep(&mut self, is_pointed_at: bool, is_lingua_in_front: bool, now: Instant) {
+        let is_busy = is_pointed_at || (is_lingua_in_front && !self.wanted.overlay.locked);
+        if let Some(Reason::Arranging(until)) = &mut self.reason
+            && is_busy
+        {
             *until = now + ARRANGE;
         }
     }
@@ -410,9 +414,7 @@ impl Keeper {
         if self.main.is_none() {
             self.main = self.handle.get_webview_window(MAIN).and_then(|w| w.hwnd().ok()).map(Handle::from);
         }
-        if self.takes_mouse || self.main == Some(foreground) {
-            self.plan.keep(Instant::now());
-        }
+        self.plan.keep(self.takes_mouse, self.main == Some(foreground), Instant::now());
     }
 
     fn remember_place(&mut self, window: Handle) {
@@ -508,7 +510,7 @@ mod tests {
         plan.follow(EngineState::Listening, end - SECOND);
         assert!(plan.is_visible(end));
         plan.follow(EngineState::Idle, end);
-        plan.keep(end + SECOND);
+        plan.keep(true, true, end + SECOND);
         assert!(plan.is_visible(end + SECOND));
         assert!(!plan.is_visible(end + LINGER));
     }
@@ -531,10 +533,26 @@ mod tests {
         assert!(!plan.is_visible(start));
         plan.arrange(start);
         let turned_away = start + ARRANGE - SECOND;
-        plan.keep(turned_away);
+        plan.keep(false, true, turned_away);
+        plan.keep(false, false, turned_away + SECOND / 2);
         plan.follow(EngineState::Idle, turned_away);
         assert!(plan.is_visible(start + ARRANGE));
         assert!(!plan.is_visible(turned_away + ARRANGE));
+    }
+
+    #[test]
+    fn a_locked_window_shows_only_for_a_while_where_it_is() {
+        let start = Instant::now();
+        let mut plan = plan(None);
+        let mut wanted = plan.wanted.clone();
+        wanted.overlay.locked = true;
+        plan.change_settings(wanted, start);
+        assert!(plan.is_visible(start));
+        plan.keep(false, true, start + SECOND);
+        assert!(!plan.is_visible(start + ARRANGE));
+        // The mouse is on its way to the button that unlocks it.
+        plan.keep(true, true, start + SECOND);
+        assert!(plan.is_visible(start + ARRANGE));
     }
 
     #[test]

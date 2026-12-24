@@ -42,8 +42,9 @@ export function useOverlay() {
   }, [next]);
 
   if (!settings || !moment) return null;
+  // Without a session the window is only on the screen so that the user can see where it is.
   const isFree = moment.lines.length === 0 && !running && endingUntil === null;
-  const sample = isFree && !settings.overlay.locked ? sampleLine(settings) : null;
+  const sample = isFree ? sampleLine(settings) : null;
   return {
     settings,
     lines: sample ? [sample] : moment.lines,
