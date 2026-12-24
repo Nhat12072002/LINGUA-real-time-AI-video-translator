@@ -362,13 +362,16 @@ mod tests {
         let cancel = CancellationToken::new();
         fake.get("/v1/models", 401, r#"{"error":{"message":"Incorrect API key"}}"#).await;
         assert_eq!(OpenAi.test(&fake.config(), &cancel).await.unwrap_err().code, ErrorCode::InvalidApiKey);
+        let keyless = config(Some(&fake.mock.uri()), None);
+        assert_eq!(OpenAiCompatible.test(&keyless, &cancel).await.unwrap_err().code, ErrorCode::MissingApiKey);
 
         // LM Studio answers unknown addresses with 200 and an error text.
         fake.get("/wrong/models", 200, r#"{"error":"Unexpected endpoint"}"#).await;
         let wrong = config(Some(&format!("{}/wrong", fake.mock.uri())), None);
         assert_eq!(OpenAiCompatible.test(&wrong, &cancel).await.unwrap_err().code, ErrorCode::InvalidResponse);
         let sent = fake.mock.received_requests().await.unwrap();
-        assert!(sent[1].headers.get("authorization").is_none(), "no key means no header");
+        let has_key: Vec<_> = sent.iter().map(|r| r.headers.contains_key("authorization")).collect();
+        assert_eq!(has_key, [true, false, false], "no key means no header");
     }
 
     #[test]

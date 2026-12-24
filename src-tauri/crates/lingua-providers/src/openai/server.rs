@@ -30,9 +30,12 @@ impl Server {
     pub fn new(config: &ConnectionConfig, compatible: bool) -> AppResult<Self> {
         let base = base_address(config, compatible)?;
         let is_open = compatible && config.key.as_ref().is_none_or(|k| k.is_empty());
-        let authorization = if is_open { None } else { Some(config.key_header("Bearer ")?) };
+        let (http, authorization) = match is_open {
+            true => (config.http().without_key(), None),
+            false => (config.http(), Some(config.key_header("Bearer ")?)),
+        };
         Ok(Self {
-            http: config.http(),
+            http,
             compatible,
             connection_id: config.connection.id.clone(),
             name: config.connection.name.clone(),

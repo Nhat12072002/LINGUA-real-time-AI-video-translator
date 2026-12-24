@@ -1,7 +1,7 @@
 //! What the engine expects from a provider. Everything behind these traits can
 //! be exchanged without touching the engine or the interface.
 
-use crate::http::Http;
+use crate::http::{Http, missing_key};
 use async_trait::async_trait;
 use lingua_types::{
     AppError, AppResult, Capabilities, Connection, ErrorCode, GlossaryEntry, LanguageGuess, ModelOption,
@@ -254,10 +254,7 @@ impl ConnectionConfig {
 
     /// The key, or the error that asks the user for one.
     pub fn require_key(&self) -> AppResult<&Secret> {
-        self.key.as_ref().filter(|k| !k.is_empty()).ok_or_else(|| {
-            AppError::new(ErrorCode::MissingApiKey, format!("{} needs an API key.", self.connection.name))
-                .with_hint("Enter the key in Settings, under the provider.")
-        })
+        self.key.as_ref().filter(|k| !k.is_empty()).ok_or_else(|| missing_key(&self.connection.name))
     }
 
     /// The key as a header value that debug output never shows. `scheme` stands before

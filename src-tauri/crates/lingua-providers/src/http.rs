@@ -26,7 +26,9 @@ pub struct Http {
     provider: String,
     timeout: Duration,
     max_retries: u8,
-    /// What the user can do when the key is refused.
+    /// False for a server that was set up without a key.
+    has_key: bool,
+    /// What the user can do when the provider refuses access.
     key_advice: String,
 }
 
@@ -51,6 +53,7 @@ impl Http {
             provider: provider.into(),
             timeout: Duration::from_millis(timeout_ms.clamp(1_000, 120_000) as u64),
             max_retries: max_retries.min(5),
+            has_key: true,
             key_advice: "Check the key and what it is allowed to do.".into(),
         }
     }
@@ -58,6 +61,12 @@ impl Http {
     /// For a provider about whose keys LINGUA knows more.
     pub fn with_key_advice(self, advice: impl Into<String>) -> Self {
         Self { key_advice: advice.into(), ..self }
+    }
+
+    /// For a server that was set up without a key. It may want one after all.
+    pub fn without_key(self) -> Self {
+        let advice = "If the server needs a key, enter it in Settings, under the provider.";
+        Self { has_key: false, ..self.with_key_advice(advice) }
     }
 
     pub fn provider(&self) -> &str {
@@ -213,6 +222,8 @@ impl Http {
         let error = match status.as_u16() {
             // Google answers an invalid key with 400.
             400 if reason.mentions(&["api key"]) => refused("rejected the API key."),
+            401 if !self.has_key => missing_key(name),
+            403 if !self.has_key => refused("refused access."),
             401 | 403 if used_up => no_credit(),
             403 if reason.mentions(&["ratelimit", "rate limit"]) => too_fast(),
             // The key is right, but the account or the key is limited.
@@ -244,6 +255,12 @@ impl Http {
         };
         error.with_hint(hint)
     }
+}
+
+/// Asks for a key that was never entered.
+pub(crate) fn missing_key(provider: &str) -> AppError {
+    AppError::new(ErrorCode::MissingApiKey, format!("{provider} needs an API key."))
+        .with_hint("Enter the key in Settings, under the provider.")
 }
 
 /// Why Windows refused the encrypted connection, for example a certificate that it does not trust.
@@ -590,6 +607,21 @@ mod tests {
         ] {
             let error = http.explain(StatusCode::from_u16(status).unwrap(), &Reason::read(body.as_bytes()));
             assert_eq!((error.message.as_str(), error.hint.as_deref()), (message, Some(hint)));
+        }
+    }
+
+    #[test]
+    fn a_server_without_a_key_is_not_said_to_reject_one() {
+        let http = http(0).without_key();
+        for (status, body, code, message) in [
+            (401, "", ErrorCode::MissingApiKey, "TestAI needs an API key."),
+            (401, r#"{"error":"Invalid API key"}"#, ErrorCode::MissingApiKey, "TestAI needs an API key."),
+            (403, "", ErrorCode::InvalidApiKey, "TestAI refused access."),
+            (403, r#"{"error":"Permission denied"}"#, ErrorCode::InvalidApiKey, "TestAI refused access."),
+        ] {
+            let error = http.explain(StatusCode::from_u16(status).unwrap(), &Reason::read(body.as_bytes()));
+            assert_eq!((error.code, error.message.as_str()), (code, message));
+            assert!(error.hint.unwrap().ends_with("in Settings, under the provider."));
         }
     }
 }
