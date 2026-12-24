@@ -216,7 +216,7 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 - `preview_voice` and `speak_segment` play through their own small player. While a session runs, its voice waits until the sample is over.
 - `pause_shortcuts` is for the field that records new keys: known ones would do their work instead of reaching the page.
 - `open_url` accepts only the addresses that LINGUA itself shows: pages of the providers and the models. Explorer opens them. A browser that LINGUA starts would be one of its child processes, and LINGUA does not listen to those.
-- `hide_overlay` switches the subtitles off while a session runs. Without a session it only closes the window, so the next session shows subtitles again.
+- `hide_overlay` switches the subtitles off while a session runs. Without a session it only closes the window, so the next session shows subtitles again. The shortcut for the window follows the same rule. Without a session it shows the window for a few seconds, or closes it again.
 - `set_overlay_mouse_area` names the part of the subtitle window that needs the mouse. Everywhere else the mouse reaches the video below.
 - The overlay window may call only `bootstrap`, `update_settings` (only the section `subtitles`), `set_overlay_locked`, `hide_overlay` and `set_overlay_mouse_area`.
 

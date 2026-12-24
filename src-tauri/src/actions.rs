@@ -1,9 +1,28 @@
 //! What shortcuts and the menu in the notification area do.
 
+use crate::overlay::{self, Overlay};
 use crate::shortcuts;
 use lingua_app::App;
-use lingua_types::{AppResult, OperatingMode, OutputFeatures, Settings, ShortcutAction};
+use lingua_types::{AppResult, EngineState, OperatingMode, OutputFeatures, Settings, ShortcutAction};
 use tauri::{AppHandle, Manager};
+
+pub fn on_shortcut(handle: &AppHandle, action: ShortcutAction) {
+    let app = handle.state::<App>();
+    if action == ShortcutAction::ToggleOverlay && is_hidden_anyway(app.status().state, &app.settings()) {
+        // The window comes for a while, so that the user sees what the shortcut is for.
+        handle.state::<Overlay>().toggle();
+    } else {
+        run(handle, action);
+    }
+}
+
+/// The subtitle window is switched on, but there is nothing to show. Nobody would notice that the shortcut
+/// switches it off, and the next session would have no subtitles.
+fn is_hidden_anyway(state: EngineState, settings: &Settings) -> bool {
+    let features = settings.features;
+    let has_subtitles = features.original_subtitles || features.translated_subtitles;
+    settings.overlay.visible && !(overlay::is_session(state) && has_subtitles)
+}
 
 pub fn run(handle: &AppHandle, action: ShortcutAction) {
     let handle = handle.clone();
@@ -56,6 +75,19 @@ mod tests {
         let mut settings = Settings::default();
         actions.iter().for_each(|action| switch(&mut settings, *action));
         settings
+    }
+
+    #[test]
+    fn the_shortcut_does_not_switch_the_next_subtitles_off_unseen() {
+        let mut settings = Settings::default();
+        assert!(is_hidden_anyway(EngineState::Idle, &settings));
+        assert!(is_hidden_anyway(EngineState::Failed, &settings));
+        assert!(!is_hidden_anyway(EngineState::Listening, &settings));
+        settings.features = OutputFeatures::preset(OperatingMode::VoiceDubbing);
+        assert!(is_hidden_anyway(EngineState::Listening, &settings));
+        // Whoever has switched the window off gets it back with the same keys.
+        settings.overlay.visible = false;
+        assert!(!is_hidden_anyway(EngineState::Idle, &settings));
     }
 
     #[test]

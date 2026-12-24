@@ -84,7 +84,7 @@ pub fn plugin() -> TauriPlugin<Wry> {
             return;
         }
         if let Some(action) = handle.state::<Shortcuts>().action_of(pressed) {
-            actions::run(handle, action);
+            actions::on_shortcut(handle, action);
         }
     });
     builder.build()

@@ -7,10 +7,10 @@ use crate::overlay::{self, MouseArea, Overlay};
 use crate::shortcuts;
 use lingua_app::App;
 use lingua_types::{
-    AppError, AppResult, AudioApp, AudioDevice, Bootstrap, Connection, ConnectionInput, ConnectionTest, EngineState,
-    EngineStatus, ErrorCode, ExportFormat, ExportOptions, GlossaryEntry, GlossaryInput, LocalModel, ModelOption,
-    SegmentPatch, ServiceKind, Session, SessionDetail, SessionPage, SessionQuery, Settings, SettingsPatch, SetupStatus,
-    SpeakerPatch, SpeakerProfile, TranscriptSegment, UsageStatistics, Voice, VoiceRef,
+    AppError, AppResult, AudioApp, AudioDevice, Bootstrap, Connection, ConnectionInput, ConnectionTest, EngineStatus,
+    ErrorCode, ExportFormat, ExportOptions, GlossaryEntry, GlossaryInput, LocalModel, ModelOption, SegmentPatch,
+    ServiceKind, Session, SessionDetail, SessionPage, SessionQuery, Settings, SettingsPatch, SetupStatus, SpeakerPatch,
+    SpeakerProfile, TranscriptSegment, UsageStatistics, Voice, VoiceRef,
 };
 use serde::Deserialize;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
@@ -282,7 +282,7 @@ pub async fn set_overlay_locked(app: State<'_, App>, locked: bool) -> AppResult<
 /// switch the subtitles of the next session off.
 #[tauri::command]
 pub async fn hide_overlay(app: State<'_, App>, overlay: State<'_, Overlay>) -> AppResult<()> {
-    if matches!(app.status().state, EngineState::Idle | EngineState::Failed) {
+    if !overlay::is_session(app.status().state) {
         overlay.dismiss();
         return Ok(());
     }

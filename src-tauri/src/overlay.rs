@@ -51,6 +51,7 @@ enum Message {
     /// The user has moved or resized the window, or Windows has.
     Moved,
     BringBack,
+    Toggle,
     Dismiss,
     Quit,
 }
@@ -144,7 +145,7 @@ impl Plan {
     }
 
     fn follow(&mut self, state: EngineState, now: Instant) {
-        if !matches!(state, EngineState::Idle | EngineState::Failed) {
+        if is_session(state) {
             self.reason = Some(Reason::Session);
         } else if self.reason == Some(Reason::Session) {
             let stays = if state == EngineState::Failed { EXPLAIN } else { LINGER };
@@ -175,6 +176,10 @@ impl Plan {
         }
     }
 
+    fn toggle(&mut self, now: Instant) {
+        if self.shown { self.dismiss() } else { self.arrange(now) }
+    }
+
     /// The window was moved. A locked one is only moved by Windows, and that does not count.
     fn note_move(&mut self, now: Instant) {
         if self.shown && !self.wanted.overlay.locked {
@@ -190,6 +195,11 @@ impl Plan {
     fn settle(&mut self, place: Rect) -> bool {
         self.moved.take().is_some() && self.place.replace(place) != Some(place)
     }
+}
+
+/// Between START and the end of the last line.
+pub fn is_session(state: EngineState) -> bool {
+    !matches!(state, EngineState::Idle | EngineState::Failed)
 }
 
 /// The window goes back to its first place.
@@ -238,6 +248,11 @@ impl Overlay {
     /// Puts the window into its first place, at once when it is visible.
     pub fn bring_back(&self) {
         self.send(Message::BringBack);
+    }
+
+    /// Without a session: shows the window for a while, or hides it again.
+    pub fn toggle(&self) {
+        self.send(Message::Toggle);
     }
 
     /// Hides the window that is only there to be arranged. A session shows it again.
@@ -304,6 +319,7 @@ impl Keeper {
             Message::MouseArea(area) => self.area = area,
             Message::Moved => self.plan.note_move(now),
             Message::BringBack => self.plan.bring_back(now),
+            Message::Toggle => self.plan.toggle(now),
             Message::Dismiss => self.plan.dismiss(),
             Message::Quit => {}
         }
@@ -556,10 +572,24 @@ mod tests {
     }
 
     #[test]
+    fn the_shortcut_shows_the_window_and_sends_it_away_again() {
+        let now = Instant::now();
+        let mut plan = plan(None);
+        plan.toggle(now);
+        assert_eq!(plan.next_step(now), Some(Step::Show));
+        show(&mut plan, bottom_center(&DESK));
+        plan.toggle(now);
+        assert_eq!(plan.next_step(now), Some(Step::Hide));
+        assert!(plan.wanted.overlay.visible);
+    }
+
+    #[test]
     fn nothing_but_the_settings_hides_the_subtitles_of_a_session() {
         let now = Instant::now();
         let mut plan = plan(Some(Reason::Session));
+        show(&mut plan, bottom_center(&DESK));
         plan.arrange(now);
+        plan.toggle(now);
         plan.dismiss();
         assert!(plan.is_visible(now + 2 * ARRANGE));
         plan.wanted.has_subtitles = false;
