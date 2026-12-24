@@ -162,7 +162,8 @@ impl Voice {
     /// Gives every speaker without a voice one of their own. True when something changed.
     pub fn cast(&self, speakers: &mut SpeakerTracker, settings: &Settings) -> bool {
         let preferred = settings.dubbing.voices.get(&self.language);
-        settings.dubbing.auto_assign && speakers.cast(&self.voices, &self.language, preferred)
+        let mode = settings.recognition.latency_mode;
+        settings.dubbing.auto_assign && speakers.cast(&self.voices, &self.language, preferred, mode)
     }
 
     /// The voice of a line: that of the speaker, else the one the user prefers.
@@ -172,7 +173,8 @@ impl Voice {
         let preferred = settings.dubbing.voices.get(&self.language);
         own.filter(usable).or(preferred.filter(usable)).cloned().unwrap_or_else(|| {
             let all: Vec<_> = self.voices.iter().collect();
-            pick_voice(&all, Gender::Unknown, None, &HashMap::new()).unwrap_or_else(|| self.voices[0].reference())
+            let mode = settings.recognition.latency_mode;
+            pick_voice(&all, Gender::Unknown, None, &HashMap::new(), mode).unwrap_or_else(|| self.voices[0].reference())
         })
     }
 

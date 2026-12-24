@@ -141,6 +141,8 @@ While a session runs, LINGUA asks Windows for a priority above normal and for fu
 
 The Supertonic voices (`lingua-local/src/speech/supertonic`) consist of four graphs. In its published form, one of them, the vector estimator, needs nine tenths of the time. LINGUA brings a graph of its own for this part, which computes the same in half the time with the weights of the installed file. It fits only the version of that file that the catalogue names, and `scripts/models` explains how it is made. Besides the ten published voices LINGUA offers mixtures of two of them: a voice is two tables of numbers, and a mixture is their average. The random numbers that a line starts from depend on its text and its voice, so it sounds the same whenever it is heard again.
 
+Small voices of the families Piper and Paradee carry the trait `fast`: they need between a third and a seventh of the time of Supertonic. LINGUA prefers them wherever it chooses the voice itself (`pick_voice`). Only in the mode *Accurate* the richer sound counts more.
+
 A local voice speaks a line piece by piece, and the first piece is played while the others are calculated. Pieces are sentences. Because the listener waits for the first one, it already ends at its first comma, if enough text stands on both sides of it.
 
 ## Storage

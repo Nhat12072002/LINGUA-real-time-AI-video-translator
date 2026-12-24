@@ -1,7 +1,7 @@
 //! Tells speakers apart by their voice print and gives each one a voice.
 
 use lingua_audio::dsp::pitch;
-use lingua_types::{Gender, SpeakerProfile, Voice, VoiceRef};
+use lingua_types::{Gender, LatencyMode, SpeakerProfile, Voice, VoiceRef};
 use std::collections::HashMap;
 
 // The limits were measured with the CAM++ model on recordings of many people.
@@ -170,7 +170,7 @@ impl SpeakerTracker {
     }
 
     /// Gives every speaker without a voice one of their own. Returns true when something changed.
-    pub fn cast(&mut self, voices: &[Voice], language: &str, preferred: Option<&VoiceRef>) -> bool {
+    pub fn cast(&mut self, voices: &[Voice], language: &str, preferred: Option<&VoiceRef>, mode: LatencyMode) -> bool {
         let usable: Vec<&Voice> = voices.iter().filter(|v| v.installed && v.speaks(language)).collect();
         let mut used: HashMap<VoiceRef, usize> = HashMap::new();
         let mut open = vec![];
@@ -184,7 +184,7 @@ impl SpeakerTracker {
             }
         }
         for i in &open {
-            let voice = pick_voice(&usable, self.known[*i].profile.voice_type, preferred, &used);
+            let voice = pick_voice(&usable, self.known[*i].profile.voice_type, preferred, &used, mode);
             if let Some(v) = &voice {
                 *used.entry(v.clone()).or_default() += 1;
             }
@@ -201,12 +201,14 @@ impl SpeakerTracker {
     }
 }
 
-/// The best free voice: right voice type first, then unused, then the user's favourites.
+/// The best free voice: right voice type first, then unused, then the user's favourites. After that the voices
+/// come first that speak nearly at once, as long as the user does not want accuracy above all.
 pub fn pick_voice(
     voices: &[&Voice],
     wanted: Gender,
     preferred: Option<&VoiceRef>,
     used: &HashMap<VoiceRef, usize>,
+    mode: LatencyMode,
 ) -> Option<VoiceRef> {
     voices
         .iter()
@@ -220,7 +222,8 @@ pub fn pick_voice(
                 _ => 2,
             };
             let taken = used.get(&reference).copied().unwrap_or(0);
-            (mismatch, taken, preferred != Some(&reference), !v.favorite, *order)
+            let is_slow = mode.prefers_fast_voices() && !v.is_fast();
+            (mismatch, taken, preferred != Some(&reference), !v.favorite, is_slow, *order)
         })
         .map(|(_, v)| v.reference())
 }
@@ -323,13 +326,31 @@ mod tests {
             voice("m2", Gender::Male, "vi"),
             voice("en", Gender::Male, "en"),
         ];
-        assert!(t.cast(&voices, "vi", None));
+        assert!(t.cast(&voices, "vi", None, LatencyMode::Balanced));
         let ids: Vec<_> = t.profiles().into_iter().map(|p| p.voice.unwrap().voice_id).collect();
         assert_eq!(ids, ["m1", "f1", "m2"]);
-        assert!(!t.cast(&voices, "vi", None), "nothing left to assign");
+        assert!(!t.cast(&voices, "vi", None, LatencyMode::Balanced), "nothing left to assign");
         // After a change of language the voices no longer fit.
-        assert!(t.cast(&voices, "en", None));
+        assert!(t.cast(&voices, "en", None, LatencyMode::Balanced));
         assert_eq!(t.get("s1").unwrap().voice.as_ref().unwrap().voice_id, "en");
+    }
+
+    #[test]
+    fn a_voice_that_speaks_at_once_comes_first_unless_accuracy_counts_most() {
+        let mut quick = voice("quick", Gender::Female, "vi");
+        quick.tags = vec!["calm".into(), Voice::FAST.into()];
+        let mut liked = voice("liked", Gender::Female, "vi");
+        let mut choose = |wanted, mode, favorite| {
+            liked.favorite = favorite;
+            let voices = [&voice("man", Gender::Male, "vi"), &voice("woman", Gender::Female, "vi"), &quick, &liked];
+            pick_voice(&voices, wanted, None, &HashMap::new(), mode).unwrap().voice_id
+        };
+        assert_eq!(choose(Gender::Unknown, LatencyMode::LowLatency, false), "quick");
+        assert_eq!(choose(Gender::Unknown, LatencyMode::Balanced, false), "quick");
+        assert_eq!(choose(Gender::Unknown, LatencyMode::Accuracy, false), "man");
+        // The voice of a woman does not fit a man, and the user knows best.
+        assert_eq!(choose(Gender::Male, LatencyMode::Balanced, false), "man");
+        assert_eq!(choose(Gender::Female, LatencyMode::Balanced, true), "liked");
     }
 
     #[test]
@@ -337,10 +358,10 @@ mod tests {
         let mut t = SpeakerTracker::new("x");
         assign(&mut t, &print(0, 0.0), 110.0, 3000);
         assign(&mut t, &print(1, 0.0), 220.0, 3000);
-        t.cast(&[voice("only", Gender::Female, "vi")], "vi", None);
+        t.cast(&[voice("only", Gender::Female, "vi")], "vi", None, LatencyMode::Balanced);
         assert!(t.profiles().iter().all(|p| p.voice.as_ref().unwrap().voice_id == "only"));
         t.uncast();
-        t.cast(&[], "vi", None);
+        t.cast(&[], "vi", None, LatencyMode::Balanced);
         assert!(t.profiles().iter().all(|p| p.voice.is_none()));
     }
 
@@ -350,7 +371,7 @@ mod tests {
         assign(&mut t, &print(0, 0.0), 110.0, 3000);
         let mut v = voice("m1", Gender::Male, "vi");
         v.installed = false;
-        t.cast(&[v], "vi", None);
+        t.cast(&[v], "vi", None, LatencyMode::Balanced);
         assert!(t.profiles()[0].voice.is_none());
     }
 }

@@ -33,7 +33,7 @@ const SPEEDS: Speed[] = [
   {
     value: "accuracy",
     label: "Accurate",
-    meaning: "Waits for whole sentences. The translation is better, and it comes later.",
+    meaning: "Waits for whole sentences, and takes the richest voice. The translation is better, and it comes later.",
     local: "The large model writes every line.",
   },
 ];

@@ -21,7 +21,7 @@ import { useLanguage, useProviderName } from "@/stores/hooks";
 import { navigate } from "@/stores/router";
 import { useSection, useSettings } from "@/stores/settings";
 import { useSetup } from "@/stores/setup";
-import { automaticVoice, chooseVoice, refOf, sameVoice, useVoices } from "@/stores/voices";
+import { chooseVoice, refOf, sameVoice, useAutomaticVoice, useVoices } from "@/stores/voices";
 import type { Voice, VoiceRef } from "@/types";
 
 export interface CurrentVoiceProps {
@@ -114,10 +114,10 @@ function Compare({ voice, language }: { voice: Voice; language: string }) {
 
 /** The voice that the engine takes while the chosen one cannot speak: of the same provider, else of the general one. */
 function useSubstitute(chosen: VoiceRef | null, language: string): Voice | undefined {
-  const { voices } = useVoices();
   const service = useSettings((settings) => settings.dubbing.service.connectionId);
-  if (!chosen) return undefined;
-  return automaticVoice(voices, chosen.connectionId, language) ?? automaticVoice(voices, service, language);
+  const general = useAutomaticVoice(service, language);
+  const own = useAutomaticVoice(chosen?.connectionId ?? service, language);
+  return chosen ? (own ?? general) : undefined;
 }
 
 /** The picker, and the shortest way out when the voice cannot speak. */

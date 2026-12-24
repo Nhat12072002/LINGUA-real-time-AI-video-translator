@@ -12,7 +12,6 @@ import { useLanguage, useProviderName } from "@/stores/hooks";
 import { navigate } from "@/stores/router";
 import { useSettings } from "@/stores/settings";
 import {
-  automaticVoice,
   downloadModel,
   playSample,
   refOf,
@@ -20,6 +19,7 @@ import {
   sameVoice,
   setFavoriteVoice,
   stopSample,
+  useAutomaticVoice,
   useSampleState,
   useVoices,
   voiceKey,
@@ -299,10 +299,9 @@ const SelectedMark = ({ visible }: { visible: boolean }) => (
 );
 
 function AutomaticRow({ language, selected, meaning }: { language: string; selected: boolean; meaning?: string }) {
-  const { voices } = useVoices();
   const service = useSettings((settings) => settings.dubbing.service.connectionId);
   const provider = useProviderName(service);
-  const voice = automaticVoice(voices, service, language);
+  const voice = useAutomaticVoice(service, language);
   return (
     <div className="flex h-11.5 items-center gap-2.5">
       <span className="flex size-7 shrink-0 items-center justify-center text-ink-2">

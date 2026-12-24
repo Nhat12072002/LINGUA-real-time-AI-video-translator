@@ -36,7 +36,7 @@ pub struct Voice {
     pub gender: Gender,
     pub age: Option<String>,
     pub description: Option<String>,
-    /// Lower-case traits such as `deep`, `soft`, `narrator`, `conversational`.
+    /// Lower-case traits such as `deep`, `soft`, `narrator`, `conversational`. [`Self::FAST`] is one of them.
     pub tags: Vec<String>,
     /// Speaking styles that can be requested, exactly as the provider names them.
     pub styles: Vec<String>,
@@ -49,6 +49,13 @@ pub struct Voice {
 }
 
 impl Voice {
+    /// The trait of voices that speak nearly at once.
+    pub const FAST: &str = "fast";
+
+    pub fn is_fast(&self) -> bool {
+        self.tags.iter().any(|tag| tag == Self::FAST)
+    }
+
     pub fn reference(&self) -> VoiceRef {
         VoiceRef { connection_id: self.connection_id.clone(), voice_id: self.voice_id.clone() }
     }
