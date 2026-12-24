@@ -376,6 +376,31 @@ const MODELS: &[CatalogEntry] = &[
         ],
     },
     CatalogEntry {
+        id: "paradee-zh",
+        kind: LocalModelKind::Voice,
+        name: "Paradee Chinese",
+        description: "One female voice that speaks Mandarin, from simplified and traditional letters. Small, and it \
+                      answers in about a tenth of a second.",
+        languages: &["zh-Hans", "zh-Hant"],
+        license: "Apache-2.0",
+        license_url: APACHE_2,
+        source_url: "https://huggingface.co/greenerdalii/paradee-zh-8m-bilingual",
+        speed: 5,
+        quality: 4,
+        recommended: false,
+        revision: "83924123dce1ec45a890738c9e907a6bc136014a",
+        files: hugging_face!(
+            "greenerdalii/paradee-zh-8m-bilingual",
+            "83924123dce1ec45a890738c9e907a6bc136014a",
+            "",
+            [
+                ("paradee_int8.onnx", 8_462_409, "1edd554dd60a1fd0f352efb56e0582bac007bf9e93d74405792336ad2013c9a3"),
+                ("config.json", 2_502, "dc33abe55ee6e7a9ed558c9b99fb96619025d9e2827f691d0f748d883b88840f"),
+                ("paradee_g2p.bin", 7_828_252, "e2115cd9f92149713872f6b0f25760e4dc0c8e1e912817fef2661bfdc1601246"),
+            ]
+        ),
+    },
+    CatalogEntry {
         id: "piper-de-thorsten",
         kind: LocalModelKind::Voice,
         name: "Piper German, Thorsten",

@@ -1,6 +1,8 @@
 //! Turns text into sounds for the small voices. They know nothing about spelling: every
 //! model wants the phonetic letters it was trained with.
 
+mod chinese;
+mod chinese_words;
 mod english;
 mod french;
 mod german;
@@ -13,6 +15,7 @@ mod vietnamese_names;
 mod word_list;
 
 use crate::speech::icu;
+pub use chinese::Chinese;
 pub use english::english_accents;
 pub use french::French;
 pub use german::German;

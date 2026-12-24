@@ -184,6 +184,18 @@ pub const PRESETS: &[Preset] = &[
         &["lively", "fast"],
     ),
     Preset {
+        id: "023",
+        model: "paradee-zh",
+        speaker: Speaker(1),
+        name: "Mandarin (023)",
+        gender: Gender::Female,
+        age: None,
+        accent: Some("Mandarin"),
+        description: "Chinese woman who speaks clear Mandarin, also English words between Chinese ones. Needs little \
+                      computing power.",
+        tags: &["clear", "fast"],
+    },
+    Preset {
         id: "thorsten",
         model: "piper-de-thorsten",
         speaker: Speaker(0),

@@ -24,6 +24,18 @@ its SHA-256.
   word lists of [misaki](https://github.com/hexgrad/misaki), Apache-2.0.
 - Unknown words: the network of [g2p_en](https://github.com/Kyubyong/g2p), Apache-2.0, by Kyubyong Park and Jongseok Kim.
 
+## Paradee, Chinese (Mandarin 023)
+
+- Voice and pronunciation: [paradee-zh-8m-bilingual](https://huggingface.co/greenerdalii/paradee-zh-8m-bilingual),
+  [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0), Copyright 2026 the Paradee-zh authors (green-dalii). Made
+  from [Kokoro-82M-v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh), Apache-2.0, whose Chinese recordings
+  were granted by LongMaoData.
+- `paradee_g2p.bin` holds the word lists of [jieba](https://github.com/fxsjy/jieba), MIT, Copyright (c) 2013 Sun Junyi,
+  and [pypinyin](https://github.com/mozillazg/python-pinyin), MIT, Copyright (c) 2016 mozillazg, 闲耘.
+- `src-tauri/crates/lingua-local/src/speech/sounds/chinese.rs` and `chinese_words.rs` follow the makers' own program for
+  this file and the tone rules of [misaki](https://github.com/hexgrad/misaki) and
+  [PaddleSpeech](https://github.com/PaddlePaddle/PaddleSpeech), all Apache-2.0. They are rewritten and shortened.
+
 ## Piper, German (Thorsten, Kerstin)
 
 - Thorsten: [piper-voices](https://huggingface.co/rhasspy/piper-voices/blob/97f2183611472245675bc257b5849a85ad0e853e/de/de_DE/thorsten/medium/MODEL_CARD),

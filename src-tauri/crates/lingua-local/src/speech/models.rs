@@ -1,7 +1,7 @@
 //! The families of voices: how fast each one speaks clearly, and what runs it.
 
 use super::sentences::{self, Piece};
-use super::sounds::{French, German, Spanish, Vietnamese, english_accents};
+use super::sounds::{Chinese, French, German, Spanish, Vietnamese, english_accents};
 use super::voices::{Preset, Speaker};
 use super::{paradee, piper, sherpa};
 use crate::catalog::{self, CatalogEntry};
@@ -68,6 +68,19 @@ pub static MODELS: &[Model] = &[
         open: |folder, threads| {
             // Heart, Isabella, Puck and Fable.
             let accents = |folder: &Path| english_accents(folder).map(|[us, gb]| vec![us.clone(), gb.clone(), us, gb]);
+            paradee::open(folder, accents, threads)
+        },
+    },
+    Model {
+        id: "paradee-zh",
+        name: "Paradee",
+        rate: 24_000,
+        // The recogniser understood everything from 0.6 to 1.2. At 1.3 short sounds lose a frame, and the
+        // voice is as fast as it should be at 1.5.
+        pace: |_, _| Pace { normal: 1.0, slowest: 0.7, fastest: 1.2 },
+        open: |folder, threads| {
+            // The graph has an English voice, too. LINGUA uses only the second speaker.
+            let accents = |folder: &Path| Chinese::read(folder).map(|chinese| vec![chinese.clone(), chinese]);
             paradee::open(folder, accents, threads)
         },
     },
@@ -199,6 +212,21 @@ mod tests {
         for model in MODELS {
             assert!(!model.entry().languages.is_empty() && !model.entry().files.is_empty(), "{}", model.id);
             assert!(super::super::voices::PRESETS.iter().any(|p| p.model().id == model.id), "{}", model.id);
+        }
+    }
+
+    #[test]
+    fn damaged_files_are_an_error_and_not_a_crash() {
+        for model in MODELS.iter().filter(|model| model.id != "supertonic-3") {
+            let folder = std::env::temp_dir().join(format!("lingua-{}-{}", model.id, std::process::id()));
+            std::fs::create_dir_all(&folder).unwrap();
+            for damage in [&b""[..], b"{}", b"\0\xff not a model \n"] {
+                for file in model.entry().files {
+                    std::fs::write(folder.join(file.path), damage).unwrap();
+                }
+                assert!(model.open(&folder, 1).is_err(), "{}", model.id);
+            }
+            std::fs::remove_dir_all(&folder).unwrap();
         }
     }
 

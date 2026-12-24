@@ -64,6 +64,26 @@ unsafe extern "C" {
     ) -> i32;
     fn udat_close(format: *mut c_void);
 
+    fn utrans_openU(
+        id: *const u16,
+        length: i32,
+        direction: i32,
+        rules: *const u16,
+        rules_length: i32,
+        error: *mut c_void,
+        status: *mut i32,
+    ) -> *mut c_void;
+    fn utrans_transUChars(
+        converter: *const c_void,
+        text: *mut u16,
+        length: *mut i32,
+        capacity: i32,
+        start: i32,
+        limit: *mut i32,
+        status: *mut i32,
+    );
+    fn utrans_close(converter: *mut c_void);
+
     fn unorm2_getNFCInstance(status: *mut i32) -> *const c_void;
     fn unorm2_getNFDInstance(status: *mut i32) -> *const c_void;
     fn unorm2_normalize(
@@ -200,6 +220,30 @@ fn normalize(text: &str, form: impl FnOnce(&mut i32) -> *const c_void) -> String
     }
 }
 
+/// Chinese in simplified letters: "頭髮" as "头发".
+pub fn simplify(text: &str) -> String {
+    let id = wide("Traditional-Simplified");
+    let mut letters = wide(text);
+    let written = letters.len() as i32;
+    let (mut length, mut limit, mut status) = (written, written, 0);
+    // A letter never becomes longer than two.
+    letters.resize(2 * letters.len(), 0);
+    // SAFETY: the text is as long as ICU is told, and the converter is closed once.
+    unsafe {
+        let converter = utrans_openU(id.as_ptr(), id.len() as i32, 0, null(), 0, null_mut(), &mut status);
+        if status > 0 || converter.is_null() {
+            return text.to_owned();
+        }
+        let (from, capacity) = (letters.as_mut_ptr(), letters.len() as i32);
+        utrans_transUChars(converter, from, &mut length, capacity, 0, &mut limit, &mut status);
+        utrans_close(converter);
+    }
+    match usize::try_from(length).ok().and_then(|length| letters.get(..length)) {
+        Some(found) if status <= 0 => String::from_utf16_lossy(found),
+        _ => text.to_owned(),
+    }
+}
+
 /// Days in the Gregorian calendar, counted in years that start in March.
 fn days_since_1970(year: i32, month: u32, day: u32) -> i64 {
     let year = i64::from(year) - i64::from(month <= 2);
@@ -240,6 +284,13 @@ mod tests {
         assert_eq!(long_date(2024, 2, 29, "de").unwrap(), "29. Februar 2024");
         assert_eq!(long_date(1969, 12, 31, "fr").unwrap(), "31 décembre 1969");
         assert_eq!(long_date(2023, 2, 29, "en"), None);
+    }
+
+    #[test]
+    fn traditional_letters_become_simplified_ones() {
+        assert_eq!(simplify("她的頭髮很長，乾淨，著名。"), "她的头发很长，干净，著名。");
+        assert_eq!(simplify("什么 abc é 👋"), "什么 abc é 👋");
+        assert_eq!(simplify(""), "");
     }
 
     #[test]

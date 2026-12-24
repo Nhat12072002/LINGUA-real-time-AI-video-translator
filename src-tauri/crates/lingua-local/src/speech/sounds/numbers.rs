@@ -9,6 +9,8 @@ const SPANISH_ORDER: [&str; 10] =
 /// Every number of `text` in words. Large numbers, dates and units were written out before.
 pub fn in_words(text: &str, language: &str) -> String {
     let mut out = String::with_capacity(text.len());
+    // Chinese has no spaces between words.
+    let gap = if language == "zh" { "" } else { " " };
     let mut rest = text;
     while let Some(first) = rest.chars().next() {
         if !first.is_ascii_digit() {
@@ -16,7 +18,7 @@ pub fn in_words(text: &str, language: &str) -> String {
             let end = rest.find(|c: char| c.is_ascii_digit()).unwrap_or(rest.len());
             out.push_str(&rest[..end]);
             if end < rest.len() && out.ends_with(char::is_alphabetic) {
-                out.push(' ');
+                out.push_str(gap);
             }
             rest = &rest[end..];
             continue;
@@ -32,18 +34,18 @@ pub fn in_words(text: &str, language: &str) -> String {
             }
             None if digits.len() > 15 || digits.len() > 1 && digits.starts_with('0') => {
                 let names: Vec<String> = digits.bytes().map(|digit| spell(f64::from(digit - b'0'))).collect();
-                out.push_str(&names.join(" "));
+                out.push_str(&names.join(gap));
             }
             None => out.push_str(&spell(digits.parse().unwrap_or(0.0))),
         }
         if rest.starts_with(char::is_alphabetic) {
-            out.push(' ');
+            out.push_str(gap);
         }
     }
     out
 }
 
-/// "3. März", "2e" and "1ª": the words, and the text behind them.
+/// Numbers that depend on the word behind them, such as "3. März", "2e" and "1ª": the words, and the text behind them.
 fn ordinal<'a>(number: u32, after: &'a str, language: &str) -> Option<(String, &'a str)> {
     let words = || icu::spell(f64::from(number), language, false);
     match language {
@@ -83,6 +85,19 @@ fn ordinal<'a>(number: u32, after: &'a str, language: &str) -> Option<(String, &
             let start = SPANISH_ORDER.get((number as usize).checked_sub(1)?)?;
             Some((format!("{start}{ending}"), &sign['º'.len_utf8()..]))
         }
+        "zh" => {
+            let next = after.chars().next()?;
+            let digits = number.to_string();
+            let word = if next == '年' && digits.len() == 4 {
+                let digits = digits.bytes().map(|digit| icu::spell(f64::from(digit - b'0'), language, false));
+                digits.collect::<Option<String>>()?
+            } else if number == 2 && "个位次天年张只条件点种块杯本家辆岁遍倍万千".contains(next) {
+                "两".into()
+            } else {
+                return None;
+            };
+            Some((word, after))
+        }
         _ => None,
     }
 }
@@ -102,6 +117,7 @@ mod tests {
             ("es", "1º, 2ª, 3.ª, 16", "primero, segunda, tercera, dieciséis"),
             ("es", "007", "cero cero siete"),
             ("fr", "", ""),
+            ("zh", "2个人，1998年，第25个", "两个人，一九九八年，第二十五个"),
         ] {
             assert_eq!(in_words(written, language), spoken, "{written}");
         }

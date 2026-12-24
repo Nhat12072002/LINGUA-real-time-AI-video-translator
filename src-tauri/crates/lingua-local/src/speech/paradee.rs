@@ -24,6 +24,8 @@ struct Paradee {
     /// The number of every sound.
     vocabulary: HashMap<char, i64>,
     accents: Accents,
+    /// The Chinese graph makes the sound of breath from noise that it gets, and repeats it as needed.
+    noise: Option<Vec<f32>>,
 }
 
 #[derive(Deserialize)]
@@ -37,7 +39,8 @@ pub fn open(folder: &Path, accents: fn(&Path) -> onnx::Result<Accents>, threads:
         let settings = std::fs::read(folder.join("config.json")).map_err(failed)?;
         let Settings { vocab } = serde_json::from_slice(&settings).map_err(failed)?;
         let graph = Graph::new(threads).eager().open(&folder.join("paradee_int8.onnx"))?;
-        Ok(Paradee { graph, vocabulary: vocab, accents: accents(folder)? })
+        let noise = graph.inputs().iter().any(|input| input.name() == "noise").then(noise);
+        Ok(Paradee { graph, vocabulary: vocab, accents: accents(folder)?, noise })
     };
     Ok(Box::new(load().map_err(load_failed)?))
 }
@@ -60,13 +63,27 @@ impl Paradee {
         let mut ids = vec![0];
         ids.extend(sounds.chars().filter_map(|c| self.vocabulary.get(&c)));
         ids.push(0);
-        let out = self.graph.run(ort::inputs![
+        let mut inputs = ort::inputs![
             "input_ids" => Tensor::from_array(([1, ids.len()], ids))?,
             "speed" => Tensor::from_array(([1], vec![speed]))?,
             "voice" => Tensor::from_array(([1], vec![i64::from(speaker)]))?,
-        ])?;
+        ];
+        if let Some(noise) = &self.noise {
+            inputs.push(("noise".into(), Tensor::from_array(([1, noise.len()], noise.clone()))?.into()));
+        }
+        let out = self.graph.run(inputs)?;
         Ok(out["waveform"].try_extract_tensor::<f32>()?.1.to_vec())
     }
+}
+
+/// One second of noise with a variance of 1. It is always the same, so a line always sounds the same.
+fn noise() -> Vec<f32> {
+    let mut state = 1u32;
+    let mut next = || {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (state as f32 / u32::MAX as f32 - 0.5) * 12f32.sqrt()
+    };
+    (0..24_000).map(|_| next()).collect()
 }
 
 /// Cuts the sounds between two words where they are too many for the network.
@@ -93,6 +110,14 @@ fn parts(sounds: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn noise_has_the_right_loudness() {
+        let noise = noise();
+        let mean = noise.iter().sum::<f32>() / noise.len() as f32;
+        let variance = noise.iter().map(|n| n * n).sum::<f32>() / noise.len() as f32;
+        assert!(mean.abs() < 0.03 && (variance - 1.0).abs() < 0.05, "{mean} {variance}");
+    }
 
     #[test]
     fn long_lines_are_cut_between_words() {

@@ -423,6 +423,7 @@ mod tests {
                 "de" => ("Sie öffnete das Fenster, sah auf die Straße und lächelte zum ersten Mal.", "Ja."),
                 "fr" => ("Elle a ouvert la fenêtre, a regardé la rue et a souri pour la première fois.", "Oui."),
                 "es" => ("Ella abrió la ventana, miró hacia la calle y sonrió por primera vez.", "Sí."),
+                "zh-Hans" => ("她打开窗户，看着下面的街道，几个星期以来第一次露出了微笑。", "好的。"),
                 _ => ("She opened the window, looked down at the street, and smiled for the first time.", "Yes."),
             };
             let length = async |text: &str, speed| {
