@@ -72,10 +72,13 @@ it("gives a speaker a voice of the provider that speaks in this session", async 
   const backend = await open({ speakers: [testSpeaker(1)] });
   await userEvent.click(screen.getByRole("combobox", { name: "Voice of Speaker 1" }));
   // A voice of another provider would be ignored by the running session.
-  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(3));
   await userEvent.click(screen.getByRole("option", { name: /Nam Minh/ }));
+  await userEvent.click(screen.getByRole("combobox", { name: "Voice of Speaker 1" }));
+  await userEvent.click(await screen.findByRole("option", { name: /Automatic/ }));
   expect(backend.argsOf("update_speaker")).toEqual([
     { id: "speaker-1", patch: { voice: { connectionId: "azure", voiceId: "Nam Minh" } } },
+    { id: "speaker-1", patch: { automaticVoice: true } },
   ]);
 });
 

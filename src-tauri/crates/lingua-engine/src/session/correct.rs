@@ -52,8 +52,20 @@ impl Session {
     pub fn edit_speaker(&self, id: &str, patch: &SpeakerPatch) -> Option<SpeakerProfile> {
         let mut book = self.book();
         let speaker = book.speakers.get_mut(id)?;
+        let voice = speaker.voice.clone();
         patch.apply(speaker);
-        let speaker = speaker.clone();
+        if speaker.voice.is_none()
+            && let Some(service) = self.voice().on()
+        {
+            service.cast(&mut book.speakers, &self.settings());
+        }
+        let speaker = book.speakers.get(id)?.clone();
+        if speaker.voice != voice {
+            // What was recorded for these lines has the old voice.
+            for line in book.lines.values().filter(|l| l.speaker_id.as_deref() == Some(id)) {
+                self.recordings.forget(&line.id);
+            }
+        }
         self.publish_speakers(&book);
         Some(speaker)
     }

@@ -96,7 +96,7 @@ export function VoicePicker({ onChange, placeholder = "Choose a voice", label, d
         <span className={cn("min-w-0 truncate", !value && !automatic && "text-ink-3")}>
           {value ? name : automatic ? "Automatic" : placeholder}
         </span>
-        {!value && automatic && current && <span className="min-w-0 truncate text-ink-3 text-xs">{current.name}</span>}
+        {!value && automatic === true && current && <span className="min-w-0 truncate text-ink-3 text-xs">{current.name}</span>}
         <ChevronDown className="ml-auto size-3.5 shrink-0 text-ink-3" aria-hidden />
       </Radix.Trigger>
       <Radix.Portal>

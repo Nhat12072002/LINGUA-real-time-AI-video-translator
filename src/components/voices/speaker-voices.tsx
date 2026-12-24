@@ -141,11 +141,12 @@ function SpeakerRow({ speaker, autoAssign }: { speaker: SpeakerProfile; autoAssi
         <div className="flex min-w-0 flex-1 basis-48 items-center gap-1.5 self-start">
           <VoicePicker
             label={`Voice of ${speakerName(speaker)}`}
-            placeholder={autoAssign ? "Not chosen yet" : "Same voice for all"}
+            placeholder="Same voice for all"
+            automatic={autoAssign && "LINGUA chooses one that fits this speaker"}
             language={language}
             connectionId={connectionId}
             value={ownVoice}
-            onChange={(next) => next && void saveSpeaker(speaker.id, { voice: refOf(next) })}
+            onChange={(next) => void saveSpeaker(speaker.id, next ? { voice: refOf(next) } : { automaticVoice: true })}
           />
           {voice && <VoicePreviewButton voice={voice} language={language} size="md" />}
         </div>
