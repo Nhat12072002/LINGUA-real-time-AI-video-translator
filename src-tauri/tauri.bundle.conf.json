@@ -6,7 +6,8 @@
     "shortDescription": "Live translation of everything your computer plays",
     "resources": {
       "target/release/onnxruntime.dll": "onnxruntime.dll",
-      "target/release/sherpa-onnx-c-api.dll": "sherpa-onnx-c-api.dll"
+      "target/release/sherpa-onnx-c-api.dll": "sherpa-onnx-c-api.dll",
+      "target/release/licenses/": "licenses/"
     },
     "windows": {
       "nsis": {
