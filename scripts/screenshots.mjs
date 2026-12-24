@@ -4,8 +4,10 @@
 //
 // --scenario  a name from tests/preview/scenarios.ts, or "gallery". Several with commas. Default: running
 // --page      dashboard, live, voices, history, studio, glossary, settings, setup. Several with commas, or "all".
+//             "overlay" is the subtitle window over a drawn film
 //             Without it: the page that the application opens itself
 // --size      width x height, several with commas. Default: 1280x800
+// --scale     pixels of the picture for each pixel of the page, for example 1.5. Default: 1
 // --theme     dark, light or system. Without it: the theme of the scenario
 // --session   opens this session in the history or the studio, for example session-1
 // --section   opens this section of the settings, for example audio
@@ -26,18 +28,21 @@ import puppeteer from "puppeteer-core";
 import { createServer } from "vite";
 
 const PAGES = ["dashboard", "live", "voices", "history", "studio", "glossary", "settings", "setup"];
+const OVERLAY = "overlay";
+/** Vite compiles a page when it is asked for, which takes long on a busy computer. */
+const PATIENCE_MS = 120_000;
 const STEPS = ["click", "press", "hover", "type"];
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 function readArguments(argv) {
-  const options = { scenario: "running", size: "1280x800", wait: "500" };
+  const options = { scenario: "running", size: "1280x800", scale: "1", wait: "500" };
   const steps = [];
   for (let index = 0; index < argv.length; index += 2) {
     const name = argv[index]?.replace(/^--/, "");
     const value = argv[index + 1];
     if (!argv[index]?.startsWith("--") || value === undefined) throw new Error(`Cannot read "${argv[index]}".`);
     if (STEPS.includes(name)) steps.push({ name, value });
-    else if (["scenario", "page", "size", "theme", "session", "section", "wait", "out"].includes(name)) options[name] = value;
+    else if (["scenario", "page", "size", "scale", "theme", "session", "section", "wait", "out"].includes(name)) options[name] = value;
     else throw new Error(`The option --${name} does not exist. The first lines of this script list all options.`);
   }
   if (!options.out) throw new Error("Say where the pictures go: --out <folder>");
@@ -93,9 +98,9 @@ async function takePicture(browser, address, { scenario, pageName, size, options
   const page = await browser.newPage();
   page.on("console", (message) => message.type() === "error" && problems.push(message.text()));
   page.on("pageerror", (error) => problems.push(String(error)));
-  await page.setViewport({ width, height });
-  await page.goto(`${address}tests/preview/index.html?${query}`, { waitUntil: "load" });
-  await page.waitForSelector("#root > *", { timeout: 30_000 });
+  await page.setViewport({ width, height, deviceScaleFactor: Number(options.scale) });
+  await page.goto(`${address}tests/preview/index.html?${query}`, { waitUntil: "load", timeout: PATIENCE_MS });
+  await page.waitForSelector("#root > *", { timeout: PATIENCE_MS });
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
   // The page itself is loaded on demand.
   await page.waitForNetworkIdle({ idleTime: 250, timeout: 10_000 }).catch(() => {});
@@ -124,7 +129,7 @@ async function takePicture(browser, address, { scenario, pageName, size, options
 async function main() {
   const options = readArguments(process.argv.slice(2));
   const pages = options.page === "all" ? PAGES : (options.page?.split(",") ?? [undefined]);
-  const unknown = pages.find((page) => page && !PAGES.includes(page));
+  const unknown = pages.find((page) => page && page !== OVERLAY && !PAGES.includes(page));
   if (unknown) throw new Error(`There is no page "${unknown}". Pages: ${PAGES.join(", ")}`);
   await mkdir(resolve(options.out), { recursive: true });
 

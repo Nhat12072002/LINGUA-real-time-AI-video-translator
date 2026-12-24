@@ -64,6 +64,14 @@ export const SCENARIOS = {
     state: () => running,
     events: [activity, { type: "metrics", metrics: data.metrics }],
   },
+  smooth: {
+    description: "A session in which everything works. For pictures.",
+    state: () => ({ ...running, segments: data.smoothLines }),
+    events: [
+      { type: "activity", activity: { hearingSpeech: true, transcribing: 0, translating: 0, generatingVoice: 0, playingVoice: false } },
+      { type: "metrics", metrics: data.metrics },
+    ],
+  },
   light: {
     description: "The running session in the light theme.",
     state: (first) => ({ ...light(first), ...running }),
