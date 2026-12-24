@@ -4,7 +4,7 @@ import { afterEach, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { getBackend } from "@/stores/backend";
 import { routerStore } from "@/stores/router";
-import { settingsSaved } from "@/stores/settings";
+import { settingsSaved, updateSection } from "@/stores/settings";
 import { disconnect } from "@/stores/start";
 import { exampleStatus, readySetup, startApp } from "@/test/app";
 import { appError, defaultSettings } from "@/test/backend";
@@ -302,6 +302,20 @@ it("says that sound and text stay here, even with an account that has no job", a
   });
   await userEvent.click(button(/^Good to know/));
   expect(screen.getByText("Sound and text never leave this computer.")).toBeInTheDocument();
+});
+
+it("says how long the text is kept", async () => {
+  await open({
+    settings: ({ privacy }) => {
+      privacy.historyDays = 30;
+    },
+  });
+  await userEvent.click(button(/^Good to know/));
+  expect(screen.getByText(/stays in your history on this computer for 30 days\./)).toBeInTheDocument();
+  await act(() => updateSection("privacy", { historyDays: 1 }));
+  expect(screen.getByText(/for one day\./)).toBeInTheDocument();
+  await act(() => updateSection("privacy", { historyDays: null }));
+  expect(screen.getByText(/until you delete it\./)).toBeInTheDocument();
 });
 
 it("opens where something is missing when the user comes back", async () => {

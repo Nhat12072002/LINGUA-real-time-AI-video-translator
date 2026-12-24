@@ -70,9 +70,16 @@ function usePrivacyNotes(): string[] {
   return [...new Set(notes)];
 }
 
+function useHistoryNote(): string {
+  const { saveHistory, historyDays } = useSettings((settings) => settings.privacy);
+  if (!saveHistory) return "Neither the sound nor the text is saved.";
+  const time = historyDays === null ? "until you delete it" : historyDays === 1 ? "for one day" : `for ${historyDays} days`;
+  return `The sound is never saved. The text stays in your history on this computer ${time}.`;
+}
+
 function Privacy() {
   const notes = usePrivacyNotes();
-  const saveHistory = useSettings((settings) => settings.privacy.saveHistory);
+  const historyNote = useHistoryNote();
   return (
     <Panel title="What happens with the sound">
       <ul className="flex flex-col gap-3">
@@ -83,11 +90,7 @@ function Privacy() {
             {note}
           </Fact>
         ))}
-        <Fact icon={FileText}>
-          {saveHistory
-            ? "The sound is never saved. The text stays in your history on this computer until you delete it."
-            : "Neither the sound nor the text is saved."}
-        </Fact>
+        <Fact icon={FileText}>{historyNote}</Fact>
       </ul>
     </Panel>
   );
