@@ -3,12 +3,14 @@
 mod icu;
 mod models;
 mod normalize;
+mod piper;
 mod polish;
 mod sentences;
 mod sherpa;
-mod vietnamese;
+mod sounds;
 mod voices;
 
+use crate::onnx::Failure;
 use async_trait::async_trait;
 use lingua_audio::dsp::stretch::stretch;
 use lingua_providers::{SpeechRequest, SpeechStream, SpeechSynthesizer};
@@ -246,6 +248,16 @@ fn not_loaded() -> AppError {
 
 fn cannot_speak() -> AppError {
     AppError::new(ErrorCode::ProviderFailed, "The local voice could not speak this line.")
+}
+
+fn load_failed(Failure(reason): Failure) -> AppError {
+    tracing::error!(reason, "a voice could not be loaded");
+    not_loaded()
+}
+
+fn speech_failed(Failure(reason): Failure) -> AppError {
+    tracing::error!(reason, "a voice could not speak");
+    cannot_speak()
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {

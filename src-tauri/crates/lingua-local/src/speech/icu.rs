@@ -1,5 +1,5 @@
-//! Numbers, units and dates in words, for every language. The rules come from
-//! ICU, which has been a part of Windows since version 1903.
+//! Numbers, units and dates in words, for every language, and letters with their accents.
+//! The rules come from ICU, which has been a part of Windows since version 1903.
 
 use std::ffi::{CString, c_char, c_void};
 use std::ptr::{null, null_mut};
@@ -63,6 +63,17 @@ unsafe extern "C" {
         status: *mut i32,
     ) -> i32;
     fn udat_close(format: *mut c_void);
+
+    fn unorm2_getNFCInstance(status: *mut i32) -> *const c_void;
+    fn unorm2_getNFDInstance(status: *mut i32) -> *const c_void;
+    fn unorm2_normalize(
+        form: *const c_void,
+        text: *const u16,
+        length: i32,
+        result: *mut u16,
+        capacity: i32,
+        status: *mut i32,
+    ) -> i32;
 }
 
 fn wide(text: &str) -> Vec<u16> {
@@ -157,6 +168,38 @@ pub fn long_date(year: i32, month: u32, day: u32, language: &str) -> Option<Stri
     }
 }
 
+/// Joins letters with the accents behind them, so that "ế" is one character.
+pub fn compose(text: &str) -> String {
+    // SAFETY: ICU returns an object that it keeps for ever.
+    normalize(text, |status| unsafe { unorm2_getNFCInstance(status) })
+}
+
+/// Takes the accents off their letters and writes them behind.
+pub fn decompose(text: &str) -> String {
+    // SAFETY: ICU returns an object that it keeps for ever.
+    normalize(text, |status| unsafe { unorm2_getNFDInstance(status) })
+}
+
+fn normalize(text: &str, form: impl FnOnce(&mut i32) -> *const c_void) -> String {
+    let written = wide(text);
+    // A letter of Vietnamese has two accents, and one of ancient Greek three.
+    let mut result = vec![0u16; 4 * written.len()];
+    let mut status = 0;
+    let form = form(&mut status);
+    if status > 0 || form.is_null() || text.is_ascii() {
+        return text.to_owned();
+    }
+    // SAFETY: both buffers are valid for the call and as long as it is told.
+    let length = unsafe {
+        let (from, to) = (written.as_ptr(), result.as_mut_ptr());
+        unorm2_normalize(form, from, written.len() as i32, to, result.len() as i32, &mut status)
+    };
+    match usize::try_from(length).ok().and_then(|length| result.get(..length)) {
+        Some(found) if status <= 0 => String::from_utf16_lossy(found),
+        _ => text.to_owned(),
+    }
+}
+
 /// Days in the Gregorian calendar, counted in years that start in March.
 fn days_since_1970(year: i32, month: u32, day: u32) -> i64 {
     let year = i64::from(year) - i64::from(month <= 2);
@@ -197,5 +240,13 @@ mod tests {
         assert_eq!(long_date(2024, 2, 29, "de").unwrap(), "29. Februar 2024");
         assert_eq!(long_date(1969, 12, 31, "fr").unwrap(), "31 décembre 1969");
         assert_eq!(long_date(2023, 2, 29, "en"), None);
+    }
+
+    #[test]
+    fn accents_are_joined_and_taken_apart() {
+        assert_eq!(compose("tie\u{302}\u{301}ng Vie\u{323}\u{302}t"), "tiếng Việt");
+        assert_eq!(decompose("Nguyễn"), "Nguye\u{302}\u{303}n");
+        assert_eq!(compose(&decompose("Đường ế 中文 가")), "Đường ế 中文 가");
+        assert_eq!((compose(""), decompose("abc")), (String::new(), "abc".into()));
     }
 }

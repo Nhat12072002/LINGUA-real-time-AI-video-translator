@@ -1,8 +1,9 @@
 //! The families of voices: how fast each one speaks clearly, and what runs it.
 
 use super::sentences::{self, Piece};
-use super::sherpa;
+use super::sounds::Vietnamese;
 use super::voices::{Preset, Speaker};
+use super::{piper, sherpa};
 use crate::catalog::{self, CatalogEntry};
 use lingua_types::AppResult;
 use std::path::Path;
@@ -52,7 +53,7 @@ pub static MODELS: &[Model] = &[
         name: "Piper",
         rate: 22_050,
         pace: |_, _| Pace { normal: 1.0, slowest: 0.7, fastest: 1.3 },
-        open: sherpa::open_piper,
+        open: |folder, threads| piper::open(folder, "vi_VN-vais1000-medium", Vietnamese::read, "Tôi nói rồi,", threads),
     },
 ];
 
