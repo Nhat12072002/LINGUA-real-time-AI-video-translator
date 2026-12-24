@@ -2,6 +2,7 @@
 
 use super::sentences::{self, Piece};
 use super::sherpa;
+use super::supertonic;
 use super::voices::{Preset, Speaker};
 use crate::catalog::{self, CatalogEntry};
 use lingua_types::AppResult;
@@ -40,13 +41,7 @@ pub struct Pace {
 
 /// Best first.
 pub static MODELS: &[Model] = &[
-    Model {
-        id: "supertonic-3",
-        name: "Supertonic 3",
-        rate: 44_100,
-        pace: supertonic_pace,
-        open: sherpa::open_supertonic,
-    },
+    Model { id: "supertonic-3", name: "Supertonic 3", rate: 44_100, pace: supertonic_pace, open: supertonic::open },
     Model {
         id: "piper-vi-vais1000",
         name: "Piper",

@@ -4,12 +4,17 @@ use super::models::Model;
 use lingua_types::{Gender, LOCAL_CONNECTION_ID, Voice};
 
 /// The voice inside a model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Speaker(usize);
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Speaker {
+    One(usize),
+    /// Half of this one and half of that one. Only Supertonic can mix its voices.
+    Between(usize, usize),
+}
 
 impl Speaker {
     pub fn number(self) -> i32 {
-        self.0 as i32
+        let (Self::One(number) | Self::Between(number, _)) = self;
+        number as i32
     }
 }
 
@@ -36,11 +41,26 @@ const fn supertonic(
     tags: &'static [&'static str],
 ) -> Preset {
     let gender = if speaker < 5 { Gender::Female } else { Gender::Male };
-    let speaker = Speaker(speaker);
+    let speaker = Speaker::One(speaker);
     Preset { id, model: "supertonic-3", speaker, name, gender, age, accent: None, description, tags }
 }
 
+/// A voice halfway between two of Supertonic.
+const fn mixture(
+    id: &'static str,
+    (one, other): (usize, usize),
+    gender: Gender,
+    name: &'static str,
+    description: &'static str,
+    tags: &'static [&'static str],
+) -> Preset {
+    let speaker = Speaker::Between(one, other);
+    Preset { id, model: "supertonic-3", speaker, name, gender, age: None, accent: None, description, tags }
+}
+
 /// Descriptions of the Supertonic voices: <https://github.com/supertone-inc/supertonic-py/blob/main/docs/voices.md>.
+/// Those of the mixtures follow the pitch, melody and brightness that were measured on eight lines. F4 with M3 is
+/// missing: a recogniser heard mistakes in 10 of 40 Vietnamese lines, but only in 3 to 5 with F1, M2 and F3-M5.
 /// Piper: the data set VAIS-1000, <https://ieee-dataport.org/documents/vais-1000-vietnamese-speech-synthesis-corpus>.
 pub const PRESETS: &[Preset] = &[
     supertonic(
@@ -123,10 +143,90 @@ pub const PRESETS: &[Preset] = &[
         "Warm, soft-spoken and soothing. Suits audiobooks and emotional narration.",
         &["warm", "soft", "calm", "storyteller", "narrator"],
     ),
+    mixture(
+        "F2-F5",
+        (1, 4),
+        Gender::Female,
+        "Fresh (F2-F5)",
+        "Between Cheerful (F2) and Gentle (F5). Bright, with a natural melody.",
+        &["bright"],
+    ),
+    mixture(
+        "F3-F4",
+        (2, 3),
+        Gender::Female,
+        "Clear (F3-F4)",
+        "Between Announcer (F3) and Confident (F4). Bright and even.",
+        &["bright", "even"],
+    ),
+    mixture(
+        "F1-F5",
+        (0, 4),
+        Gender::Female,
+        "Serene (F1-F5)",
+        "Between Calm (F1) and Gentle (F5). Bright, with a calm melody.",
+        &["calm", "bright"],
+    ),
+    mixture(
+        "F2-M1",
+        (1, 5),
+        Gender::Male,
+        "Spirited (F2-M1)",
+        "Between Cheerful (F2) and Lively (M1). A high, bright man with the liveliest melody of all.",
+        &["high", "lively", "bright"],
+    ),
+    mixture(
+        "F2-M2",
+        (1, 6),
+        Gender::Male,
+        "Bold (F2-M2)",
+        "Between Cheerful (F2) and Deep (M2). A deep man with a lively melody.",
+        &["deep", "lively"],
+    ),
+    mixture(
+        "F5-M1",
+        (4, 5),
+        Gender::Male,
+        "Light (F5-M1)",
+        "Between Gentle (F5) and Lively (M1). A high, bright man.",
+        &["high", "bright"],
+    ),
+    mixture(
+        "F3-M5",
+        (2, 9),
+        Gender::Male,
+        "Vivid (F3-M5)",
+        "Between Announcer (F3) and Storyteller (M5). A deep man with a lively melody.",
+        &["deep", "lively"],
+    ),
+    mixture(
+        "F3-M4",
+        (2, 8),
+        Gender::Male,
+        "Mellow (F3-M4)",
+        "Between Announcer (F3) and Friendly (M4). A man of medium pitch with a dark sound.",
+        &["medium", "dark"],
+    ),
+    mixture(
+        "M1-M4",
+        (5, 8),
+        Gender::Male,
+        "Casual (M1-M4)",
+        "Between Lively (M1) and Friendly (M4). A man of medium pitch, livelier than Friendly.",
+        &["medium", "lively"],
+    ),
+    mixture(
+        "F1-M1",
+        (0, 5),
+        Gender::Neutral,
+        "Even (F1-M1)",
+        "Between Calm (F1) and Lively (M1). Neither clearly a woman nor clearly a man.",
+        &["neutral", "even"],
+    ),
     Preset {
         id: "vais1000",
         model: "piper-vi-vais1000",
-        speaker: Speaker(0),
+        speaker: Speaker::One(0),
         name: "VAIS1000",
         gender: Gender::Female,
         age: None,
@@ -184,5 +284,18 @@ mod tests {
         let male = Preset::find("supertonic-3/M5").unwrap();
         assert_eq!((male.speaker.number(), male.gender), (9, Gender::Male));
         assert!(Preset::find("supertonic-3/X1").is_none());
+    }
+
+    #[test]
+    fn the_ids_of_supertonic_say_what_is_in_a_voice() {
+        for preset in PRESETS.iter().filter(|p| p.model == "supertonic-3") {
+            let number = |id: &str| "F1 F2 F3 F4 F5 M1 M2 M3 M4 M5".split(' ').position(|known| known == id).unwrap();
+            let speaker = match preset.id.split_once('-') {
+                Some((one, other)) => Speaker::Between(number(one), number(other)),
+                None => Speaker::One(number(preset.id)),
+            };
+            assert_eq!(preset.speaker, speaker, "{}", preset.id);
+            assert!(preset.name.ends_with(&format!(" ({})", preset.id)), "{}", preset.name);
+        }
     }
 }

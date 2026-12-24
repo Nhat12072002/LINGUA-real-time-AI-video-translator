@@ -115,7 +115,7 @@ Everything runs inside the LINGUA process. There is no server, no Python and no 
 | Recognition, 99 languages | Whisper small | sherpa-onnx |
 | Translation, with context and glossary | Hy-MT3 1.8B | ONNX Runtime |
 | Quick translation, 15 languages from and to English | "Student" models that Mozilla has trained for Firefox | Own Rust code |
-| Voices, 31 languages | Supertonic 3 | sherpa-onnx |
+| Voices, 31 languages | Supertonic 3 | ONNX Runtime |
 | Voice prints | CAM++ | sherpa-onnx |
 
 sherpa-onnx and the `ort` crate share one `onnxruntime.dll`. Files are downloaded from a pinned revision and verified with SHA-256 before they are used.
@@ -129,6 +129,10 @@ The quick translation (`lingua-local/src/translation/quick`) reads the files of 
 `LiveModel` writes the draft of a line. It is optional: `ServiceState::optional_models` names a model that would help but is not needed, and a session starts without it.
 
 While a session runs, LINGUA asks Windows for a priority above normal and for full speed (`lingua-engine/src/priority.rs`). Otherwise Windows treats a program behind a full-screen video as unimportant and slows it down.
+
+The Supertonic voices (`lingua-local/src/speech/supertonic`) consist of four graphs. In its published form, one of them, the vector estimator, needs nine tenths of the time. LINGUA brings a graph of its own for this part, which computes the same in half the time with the weights of the installed file. It fits only the version of that file that the catalogue names, and `scripts/models` explains how it is made. Besides the ten published voices LINGUA offers mixtures of two of them: a voice is two tables of numbers, and a mixture is their average. The random numbers that a line starts from depend on its text and its voice, so it sounds the same whenever it is heard again.
+
+A local voice speaks a line piece by piece, and the first piece is played while the others are calculated. Pieces are sentences. Because the listener waits for the first one, it already ends at its first comma, if enough text stands on both sides of it.
 
 ## Storage
 

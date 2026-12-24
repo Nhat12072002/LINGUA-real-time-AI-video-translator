@@ -280,7 +280,7 @@ const MODELS: &[CatalogEntry] = &[
         id: "supertonic-3",
         kind: LocalModelKind::Voice,
         name: "Supertonic 3",
-        description: "Ten natural voices, five female and five male, that speak 31 languages, Vietnamese included. \
+        description: "Ten natural voices and ten mixtures of them. All speak 31 languages, Vietnamese included. \
                       Faster than real time on a laptop. Does not speak Chinese, Thai or Malay.",
         languages: &[
             "en", "ko", "ja", "ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "hi", "hr", "hu", "id", "it",
