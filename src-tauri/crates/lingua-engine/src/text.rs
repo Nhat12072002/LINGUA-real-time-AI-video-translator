@@ -11,13 +11,19 @@ fn ends_sentence(c: char) -> bool {
     matches!(c, '.' | '!' | '?' | '…' | '。' | '！' | '？' | '｡' | '।' | '؟' | '۔')
 }
 
+/// Signs for the end of a sentence that says something. Translators and recognisers also put them
+/// where a text only stops.
+const PERIODS: [char; 5] = ['.', '。', '｡', '।', '۔'];
+
+/// True when the last sentence has its sign.
+pub fn is_complete(text: &str) -> bool {
+    text.trim_end().ends_with(ends_sentence)
+}
+
 /// A translator takes the first words of a sentence for a whole one and ends them with a period.
 pub fn draft_of<'a>(words: &str, translated: &'a str) -> &'a str {
     let translated = translated.trim();
-    if words.trim_end().ends_with(ends_sentence) {
-        return translated;
-    }
-    translated.trim_end_matches(['.', '。', '｡', '।', '۔']).trim_end()
+    if is_complete(words) { translated } else { translated.trim_end_matches(PERIODS).trim_end() }
 }
 
 /// Removes everything that was not said: sound descriptions, music notes, and
@@ -146,18 +152,11 @@ fn sentence_ends(text: &str) -> Vec<usize> {
         let next = chars.get(i + 1).map(|n| n.1);
         let after = chars.get(i + 2).map(|n| n.1);
         let full_width = !c.is_ascii() && *c != '…';
-        // "3.5", "e.g. this" and "Mr. Smith" are not sentence ends.
         let word_start = text[..*at].rfind(' ').map_or(0, |s| s + 1);
-        let word = &text[word_start..*at];
-        let abbreviation = *c == '.'
-            && (matches!(
-                word.to_lowercase().as_str(),
-                "mr" | "mrs" | "ms" | "dr" | "st" | "vs" | "etc" | "no" | "jr" | "sr"
-            ) || (word.chars().count() == 1 && word.chars().all(char::is_uppercase))
-                || word.contains('.'));
+        let goes_on = *c == '.' && is_shortened(&text[word_start..*at]);
         let closed = match next {
             None => true,
-            Some(' ') => !abbreviation && after.is_none_or(|a| !a.is_lowercase()),
+            Some(' ') => !goes_on && after.is_none_or(|a| !a.is_lowercase()),
             Some('"' | '”' | '\'' | '’' | '」' | '』') => false,
             Some(n) => full_width && !ends_sentence(n),
         };
@@ -166,6 +165,23 @@ fn sentence_ends(text: &str) -> Vec<usize> {
         }
     }
     ends
+}
+
+/// Whether a full stop after this word belongs to the word, as in "Mr. Smith", "J. K. Rowling", "z. B.",
+/// "TP. Hồ Chí Minh", "e.g. this" and "3. Oktober". The number of a year is a word like any other.
+fn is_shortened(word: &str) -> bool {
+    const SHORT: &[&str] = &[
+        "mr", "mrs", "ms", "mme", "dr", "st", "lt", "prof", "jr", "sr", "sra", "srta", "vs", "etc", "no", "ts", "ths",
+        "gs", "pgs", "tp", "ee", "uu",
+    ];
+    let mut signs = word.chars();
+    // "I", the Russian "Я" and letters with signs like the Vietnamese "ạ" are words.
+    let is_letter = matches!(
+        (signs.next(), signs.next()),
+        (Some('A'..='H' | 'J'..='Z' | 'a'..='z' | '\u{0391}'..='\u{03A9}' | '\u{0410}'..='\u{042E}'), None)
+    );
+    let is_place = (1..=2).contains(&word.len()) && word.bytes().all(|b| b.is_ascii_digit());
+    is_letter || is_place || word.contains('.') || SHORT.contains(&word.to_lowercase().as_str())
 }
 
 /// True when another word has begun after `at`.
@@ -261,9 +277,9 @@ pub fn join(carried: &str, text: &str) -> String {
     if carried.is_empty() {
         return text.to_owned();
     }
-    let dense = carried.chars().next_back().is_some_and(is_dense_script);
-    let carried = carried.trim_end_matches(['.', '…', ' ', '-']);
-    format!("{carried}{}{text}", if dense { "" } else { " " })
+    let carried = carried.trim_end_matches(|c| matches!(c, '…' | ' ' | '-') || PERIODS.contains(&c));
+    let is_dense = carried.ends_with(is_dense_script) || text.starts_with(is_dense_script);
+    format!("{carried}{}{text}", if is_dense { "" } else { " " })
 }
 
 /// Adds a word that somebody wrote along after a careful text. A small letter shows that the
@@ -329,6 +345,15 @@ mod tests {
         assert_eq!(count("何してるの？早く来て。"), 2);
         assert_eq!(count("Wait... what?"), 1);
         assert_eq!(count("no end"), 0);
+        for whole in [
+            "Am 3. Oktober treffen wir z. B. Peter.",
+            "Prof. Smith met Srta. López in the EE. UU.",
+            "TS. Nguyễn Văn An đến TP. Hồ Chí Minh.",
+            "Это А. С. Пушкин.",
+        ] {
+            assert_eq!(count(whole), 1, "{whole}");
+        }
+        assert_eq!(count("In 1999. So am I. Vâng ạ. Кто? Я. Открой."), 6);
     }
 
     #[test]
@@ -385,7 +410,9 @@ mod tests {
         assert_eq!(split_unfinished(long), (long, ""));
         assert_eq!(split_unfinished("Complete. Sentence."), ("Complete. Sentence.", ""));
         assert_eq!(join("But you", "never listen."), "But you never listen.");
-        assert_eq!(join("私は", "行きます。"), "私は行きます。");
+        assert_eq!(join("私は。", "行きます。"), "私は行きます。");
+        assert_eq!(join("昨日、", "東京に行きました。"), "昨日、東京に行きました。");
+        assert_eq!(join("नहीं।", "मैं"), "नहीं मैं");
         assert_eq!(join("", "Hi"), "Hi");
     }
 

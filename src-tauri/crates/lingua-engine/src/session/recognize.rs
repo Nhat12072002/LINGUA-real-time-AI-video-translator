@@ -326,7 +326,9 @@ impl Desk {
             Some(c) => (text::join(&c.text, &text), c.start_ms, vec![]),
             None => (text, heard.start_ms, placed(recognition.words, &heard)),
         };
-        let is_cut = end == SegmentEnd::MaxLength;
+        // Recognisers put a full stop at the end of nearly every text. Before a gap it is a real one.
+        let is_whole = text::is_complete(&text) && heard.speech_end_ms < heard.end_ms;
+        let is_cut = end == SegmentEnd::MaxLength && !is_whole;
         let (complete, unfinished) = if is_cut { text::split_unfinished(&text) } else { (text.as_str(), "") };
         let end_ms = text::moment_after(complete, &text, start_ms, heard.end_ms);
         let pieces = text::split_long(complete, start_ms, end_ms);
