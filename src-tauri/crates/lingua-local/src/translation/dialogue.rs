@@ -106,10 +106,17 @@ impl<M: LanguageModel> DialogueTranslator<M> {
             self.start_over(&request.target_language)?;
         }
         let context = known_lines(&request.context);
+        let draft = self.open.take_if(|open| {
+            // The answer to the first words repeated the line before, and the other lines were forgotten. With
+            // more words they are useful again.
+            let has_lost_lines = self.turns.is_empty() && !context.is_empty() && open.original != request.text;
+            open.context == context && has_lost_lines
+        });
         let is_same_place = self.open.as_ref().is_some_and(|open| open.context == context);
         if !is_same_place && !self.follow(&context, stop)? {
             return Ok(None);
         }
+        self.open = self.open.take().or(draft);
         let translation = self.answer(request, &context, stop, show)?;
         if let (Some(answer), Some(last)) = (&translation, context.last())
             && !self.turns.is_empty()
@@ -582,6 +589,31 @@ mod tests {
         let line = request("the game starts", &[("see you tomorrow", "SEE YOU TOMORROW")]);
         assert_eq!(translator.finish(&line), "THE GAME STARTS");
         assert_eq!(translator.chat(), "the game starts>THE GAME STARTS");
+    }
+
+    #[test]
+    fn a_growing_line_gets_the_lines_before_it_back() {
+        // Repeats the first answer when the last message is short.
+        fn hasty(chat: &[i64]) -> i64 {
+            let parts: Vec<_> = chat.split(|token| [USER_ID, ASSISTANT_ID].contains(token)).collect();
+            match parts[..] {
+                [_, _, first, .., line, answer] if line.len() < 17 => {
+                    first.get(answer.len()).copied().filter(|c| *c < 127).unwrap_or(STOPS[0])
+                }
+                _ => loud(chat),
+            }
+        }
+        let mut translator = translator(hasty);
+        translator.finish(&request("see you tomorrow", &[]));
+        let context = [("see you tomorrow", "SEE YOU TOMORROW")];
+        assert_eq!(translator.finish(&request("the game starts", &context)), "THE GAME STARTS");
+        // Nothing is read when the line is finished with the same words.
+        assert_eq!(translator.finish(&request("the game starts", &context)), "THE GAME STARTS");
+        assert!(translator.model.runs.is_empty());
+        // The work can be stopped before the lines are back.
+        translator.stop_after(0, &request("the game starts now", &context));
+        assert_eq!(translator.finish(&request("the game starts now", &context)), "THE GAME STARTS NOW");
+        assert_eq!(translator.chat(), "see you tomorrow>SEE YOU TOMORROW|<the game starts now>THE GAME STARTS NOW");
     }
 
     #[test]
