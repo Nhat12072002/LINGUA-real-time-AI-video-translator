@@ -1,23 +1,11 @@
 //! Finds the sentences of a text, in every script.
 
-/// "3. März" is one date, not the end of a sentence.
-pub const GERMAN_MONTHS: &[&str] = &[
-    "Januar",
-    "Februar",
-    "März",
-    "April",
-    "Mai",
-    "Juni",
-    "Juli",
-    "August",
-    "September",
-    "Oktober",
-    "November",
-    "Dezember",
-];
+/// Languages with a full stop after ordinal numbers: "am 3. März", "1. Dünya Savaşı".
+const POINT_AFTER_ORDINALS: &[&str] =
+    &["cs", "da", "de", "et", "fi", "hr", "hu", "lv", "no", "pl", "sk", "sl", "sr", "tr"];
 
 /// The sentences with their signs. A sentence of nothing but spaces is left out.
-pub fn split(text: &str) -> Vec<&str> {
+pub fn split<'a>(text: &'a str, language: &str) -> Vec<&'a str> {
     let mut found = vec![];
     let mut start = 0;
     let mut chars = text.char_indices().peekable();
@@ -40,8 +28,8 @@ pub fn split(text: &str) -> Vec<&str> {
             chars.next();
         }
         let after = &text[end..];
-        if sure || after.is_empty() || (after.starts_with(char::is_whitespace) && !goes_on(&text[start..at], c, after))
-        {
+        let goes_on = || goes_on(&text[start..at], c, after, language);
+        if sure || after.is_empty() || (after.starts_with(char::is_whitespace) && !goes_on()) {
             found.push(text[start..end].trim());
             start = end;
         }
@@ -51,31 +39,37 @@ pub fn split(text: &str) -> Vec<&str> {
     found
 }
 
-/// True for "Mr. Smith", "J. K. Rowling", "3. März", "Wait... what" and `"What?" he said`.
-fn goes_on(before: &str, sign: char, after: &str) -> bool {
-    const TITLES: &[&str] =
-        &["mr", "mrs", "ms", "mme", "dr", "st", "prof", "vs", "jr", "sr", "sra", "ts", "ths", "gs", "pgs", "tp"];
+/// True for "Mr. Smith", "J. K. Rowling", "am 3. März", "Wait... what" and `"What?" he said`.
+fn goes_on(before: &str, sign: char, after: &str, language: &str) -> bool {
+    const SHORT: &[&str] = &[
+        "mr", "mrs", "ms", "mme", "dr", "st", "lt", "prof", "vs", "jr", "sr", "sra", "srta", "ts", "ths", "gs", "pgs",
+        "tp", "ee", "uu",
+    ];
     if after.trim_start().starts_with(char::is_lowercase) {
         return true;
     }
     let word = before.rsplit(|c: char| c.is_whitespace() || matches!(c, '"' | '“' | '‘' | '(' | '.')).next();
     let word = word.unwrap_or_default();
-    let next = after.trim_start();
-    if word.parse::<u8>().is_ok_and(|day| day < 32) && GERMAN_MONTHS.iter().any(|month| next.starts_with(month)) {
-        return true;
-    }
+    // The number of a year has more digits.
+    let is_ordinal = (1..=2).contains(&word.len()) && word.bytes().all(|b| b.is_ascii_digit());
     let mut letters = word.chars();
     // A Latin, Greek or Russian letter. "I", the Russian "Я" and letters with signs like "Ừ" are words.
     let is_initial = matches!(
         (letters.next(), letters.next()),
         (Some('A'..='H' | 'J'..='Z' | '\u{0391}'..='\u{03A9}' | '\u{0410}'..='\u{042E}'), None)
     );
-    sign == '.' && (is_initial || TITLES.contains(&word.to_lowercase().as_str()))
+    sign == '.'
+        && (is_initial
+            || is_ordinal && POINT_AFTER_ORDINALS.contains(&language)
+            || SHORT.contains(&word.to_lowercase().as_str()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    /// Only numbers depend on the language.
+    fn split(text: &str) -> Vec<&str> {
+        super::split(text, "vi")
+    }
 
     #[test]
     fn sentences_are_found_in_every_script() {
@@ -99,11 +93,22 @@ mod tests {
             "\"What?!\" he said.",
             "It is 3.5 times better, i.e. a lot.",
             "TS. Nguyễn Văn An đến TP. Hồ Chí Minh.",
+            "Srta. López lives in the EE. UU.",
             "Это А. С. Пушкин.",
-            "Am 3. Oktober fliege ich.",
         ] {
             assert_eq!(split(whole), [whole]);
         }
+    }
+
+    #[test]
+    fn a_point_after_a_number_ends_a_sentence_only_in_some_languages() {
+        for (whole, language) in
+            [("Der 2. Weltkrieg begann am 1. September 1939.", "de"), ("1. Dünya Savaşı 1914'te başladı.", "tr")]
+        {
+            assert_eq!(super::split(whole, language), [whole]);
+        }
+        assert_eq!(super::split("Das war 1999. Dann kam Anna.", "de").len(), 2);
+        assert_eq!(super::split("I'm 25. You?", "en"), ["I'm 25.", "You?"]);
     }
 
     #[test]

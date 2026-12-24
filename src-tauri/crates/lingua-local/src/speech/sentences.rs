@@ -16,9 +16,9 @@ pub struct Piece {
 }
 
 /// Every piece contains something that can be spoken.
-pub fn split(text: &str) -> Vec<Piece> {
+pub fn split(text: &str, language: &str) -> Vec<Piece> {
     let mut pieces: Vec<Piece> = vec![];
-    for sentence in sentences::split(text) {
+    for sentence in sentences::split(text, language) {
         let mut parts = shorten(sentence);
         // The listener waits for the first piece of a line, so it ends at the first comma.
         if pieces.is_empty()
@@ -90,6 +90,10 @@ fn is_comma(sign: char, after: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn split(text: &str) -> Vec<Piece> {
+        super::split(text, "vi")
+    }
 
     fn texts(text: &str) -> Vec<String> {
         split(text).into_iter().map(|p| p.text).collect()

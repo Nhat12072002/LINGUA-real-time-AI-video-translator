@@ -152,7 +152,7 @@ impl Line {
         speed: f32,
     ) -> Self {
         let speed = if speed.is_finite() { speed.clamp(0.5, 2.0) } else { 1.0 };
-        let pieces = sentences::split(&normalize::for_speech(text, language)).into();
+        let pieces = sentences::split(&normalize::for_speech(text, language), language).into();
         Self { engines, preset, language, pieces, pause_ms: 0.0, speed }
     }
 
@@ -312,7 +312,7 @@ mod tests {
 
     #[test]
     fn a_comma_is_a_shorter_pause_than_the_end_of_a_sentence() {
-        let pauses = |text: &str| sentences::split(text).iter().map(pause_after).collect::<Vec<_>>();
+        let pauses = |text: &str| sentences::split(text, "vi").iter().map(pause_after).collect::<Vec<_>>();
         let text = "Nếu ngày mai trời không mưa nữa, chúng ta sẽ lên núi từ sáng sớm.";
         assert_eq!(pauses(text), [COMMA_PAUSE_MS, SENTENCE_PAUSE_MS]);
         assert_eq!(pauses(&"word ".repeat(40)), [WORD_PAUSE_MS, SENTENCE_PAUSE_MS]);
@@ -320,7 +320,8 @@ mod tests {
 
     #[test]
     fn short_sentences_are_not_hurried() {
-        let pace = |model, language, text| Model::find(model).unwrap().pace(language, &sentences::split(text)[0]);
+        let pace =
+            |model, language, text| Model::find(model).unwrap().pace(language, &sentences::split(text, language)[0]);
         let supertonic = |language, text| pace("supertonic-3", language, text);
         // The model speaks slower, and the tempo of the audio does the rest.
         assert_eq!(share_speed(supertonic("vi", "Có."), 1.5), (1.0, 1.5));
