@@ -72,9 +72,36 @@ async fn cohere_writes_what_was_said() {
     ] {
         let line = bench.transcribe(&format!("{COHERE_WAVS}/{file}.wav"), language).await;
         assert_contains(&line, &words);
-        assert_eq!(line.language.map(|l| l.code).as_deref(), language);
+        assert_eq!(line.language.map(|l| l.code).as_deref(), language.or(Some("vi")));
         assert!(line.words.is_empty());
     }
+}
+
+/// It may be in doubt about a short sound, but it must not be sure of something wrong.
+#[tokio::test]
+async fn cohere_hears_which_language_is_spoken() {
+    let Some(bench) = Bench::open(RecognitionModel::Cohere).await else { return };
+    let mut heard = vec![];
+    for file in std::fs::read_dir(bench.folder.join(COHERE_WAVS)).unwrap() {
+        let name = file.unwrap().file_name().into_string().unwrap();
+        let spoken = if name.starts_with("cmn") { "zh-Hans" } else { &name[..2] }.to_owned();
+        let whole = bench.request(&format!("{COHERE_WAVS}/{name}"), None);
+        // Two seconds from the middle, as long as an ordinary line of a film.
+        let middle = whole.samples.len() / 2;
+        let short: Arc<[f32]> = whole.samples[middle - SPEECH_RATE as usize..middle + SPEECH_RATE as usize].into();
+        for samples in [whole.samples.clone(), short] {
+            let seconds = samples.len() as f32 / SPEECH_RATE as f32;
+            let request = RecognitionRequest { samples, ..whole.clone() };
+            let line = bench.recognizer.transcribe(request, &CancellationToken::new()).await.unwrap();
+            let Some(guess) = line.language else { continue };
+            println!("{seconds:.1} s of {spoken}: {guess:?}, {}", line.text);
+            assert!(!guess.is_certain() || guess.code == spoken, "{guess:?} for {name}");
+            heard.push(guess.is_certain());
+        }
+    }
+    let certain = heard.iter().filter(|certain| **certain).count();
+    println!("sure of {certain} of {}", heard.len());
+    assert!(certain * 10 > heard.len() * 8);
 }
 
 /// The encoder alone needs most of the time, so it must not run to its end for nobody.

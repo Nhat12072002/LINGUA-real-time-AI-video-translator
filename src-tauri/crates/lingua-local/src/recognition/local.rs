@@ -185,11 +185,11 @@ fn recognize(
         if stop.is_cancelled() {
             break;
         }
-        // The first piece decides the language, so that one line is never written in two.
+        // A piece that tells its language decides for the rest, so that one line is not written in two.
         let known = whole.language.as_ref().and_then(|guess| find_language(&guess.code));
         let part = engine.transcribe(&samples[piece.clone()], known, request.draft.as_deref(), stop)?;
         append(&mut whole.text, &part.text);
-        whole.language = whole.language.or(part.language);
+        whole.language = whole.language.filter(LanguageGuess::is_certain).or(part.language);
         if request.words {
             let offset = (piece.start * 1000 / SPEECH_RATE as usize) as i64;
             whole.words.extend(part.words.into_iter().map(|mut word| {
