@@ -5,6 +5,8 @@ import { endSession, newSchedule, putSegment, removeSegment, type Schedule } fro
 export interface OverlayState {
   /** `null` until the backend answers. Nothing is drawn before that. */
   settings: Settings | null;
+  /** What happened before the answer. */
+  early: readonly AppEvent[];
   /** Between START and the end of the last line. */
   running: boolean;
   /** The end of the last session that this window has seen, and what broke it off. `null` while one runs. */
@@ -23,6 +25,7 @@ export type OverlayAction =
 
 export const initialState: OverlayState = {
   settings: null,
+  early: [],
   running: false,
   ended: null,
   speakers: [],
@@ -37,26 +40,21 @@ export function reduce(state: OverlayState, action: OverlayAction): OverlayState
     case "tick":
       return { ...state, now: action.now };
     case "event":
+      if (!state.settings) return { ...state, early: [...state.early, action.event] };
       return handle(state, action.event, action.now);
   }
 }
 
-function load(state: OverlayState, bootstrap: Bootstrap, now: number): OverlayState {
-  const { status, segments } = bootstrap;
-  const sessionId = status.sessionId ?? segments.at(-1)?.sessionId ?? null;
-  // Events that came in before this answer are newer. The revisions of the lines sort themselves out.
-  let schedule = state.schedule.sessionId === null ? newSchedule(sessionId) : state.schedule;
+function load({ early }: OverlayState, bootstrap: Bootstrap, now: number): OverlayState {
+  const { settings, speakers, status, segments } = bootstrap;
+  let schedule = newSchedule(status.sessionId ?? segments.at(-1)?.sessionId ?? null);
   // The window may open in the middle of a session. Lines that are long over must not appear again.
   for (const segment of segments) schedule = putSegment(schedule, segment, Math.min(segment.updatedAt, now));
-  const running = state.running || isRunning(status);
-  return {
-    settings: state.settings ?? bootstrap.settings,
-    running,
-    ended: state.ended,
-    speakers: state.speakers.length > 0 ? state.speakers : bootstrap.speakers,
-    schedule: running ? schedule : endSession(schedule, now),
-    now,
-  };
+  const running = isRunning(status);
+  if (!running) schedule = endSession(schedule, now);
+  const answer = { ...initialState, settings, running, speakers, schedule, now };
+  // The events may be newer than the answer. An older version of a line changes nothing.
+  return early.reduce<OverlayState>((state, event) => handle(state, event, now), answer);
 }
 
 function handle(state: OverlayState, event: AppEvent, now: number): OverlayState {

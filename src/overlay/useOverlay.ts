@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useRef, useState } from "react";
-import { onAppEvent } from "@/lib/events";
+import { listen } from "@/lib/events";
 import { ipc } from "@/lib/ipc";
-import type { Settings } from "@/types";
+import type { AppEvent, Settings } from "@/types";
 import { sampleLine } from "./samples";
 import { linesAt } from "./schedule";
 import { initialState, reduce } from "./state";
@@ -19,13 +19,13 @@ export function useOverlay() {
   const [state, dispatch] = useReducer(reduce, initialState);
 
   useEffect(() => {
-    // Listening starts first, so that nothing is lost between the answer and the first event.
-    const stop = onAppEvent((event) => dispatch({ type: "event", event, now: Date.now() }));
-    ipc
-      .bootstrap()
+    // The question waits until the listener is ready, so that nothing is lost between the answer and the first event.
+    const listener = listen<AppEvent>("lingua:event", (event) => dispatch({ type: "event", event, now: Date.now() }));
+    listener
+      .then(() => ipc.bootstrap())
       .then((bootstrap) => dispatch({ type: "loaded", bootstrap, now: Date.now() }))
       .catch((error: unknown) => console.error("The overlay got no answer from LINGUA.", error));
-    return stop;
+    return () => void listener.then((stop) => stop());
   }, []);
 
   const { settings, running, ended, speakers, schedule, now } = state;

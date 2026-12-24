@@ -99,6 +99,21 @@ describe("the subtitles", () => {
     expect(texts()).toEqual(["Bản dịch 2", "Original 2"]);
   });
 
+  it("keeps what happens while it waits for its first state", async () => {
+    let answer: (state: Bootstrap) => void = () => {};
+    const backend = mockBackend(
+      { bootstrap: () => new Promise<Bootstrap>((resolve) => (answer = resolve)) },
+      "overlay",
+    );
+    render(<Overlay />);
+    await waitFor(() => expect(backend.argsOf("bootstrap")).toHaveLength(1));
+    await act(() => backend.emit({ type: "segment", segment: translated(1) }));
+    await act(() => backend.emit({ type: "segment_removed", segmentId: "line-2" }));
+    await act(() => backend.emit({ type: "segment", segment: speaking(3, "And then") }));
+    await act(async () => answer(emptyBootstrap({ ...running(), segments: [segment(1), speaking(2, "Hm")] })));
+    expect(texts()).toEqual(["Bản dịch 1", "Original 1", "And then"]);
+  });
+
   it("stays invisible and logs the reason when the backend does not answer", async () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const error = appError("internal", "No answer.");
