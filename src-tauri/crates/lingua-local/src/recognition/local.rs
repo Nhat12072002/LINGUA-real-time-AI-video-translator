@@ -23,8 +23,8 @@ const MIN_PEAK: f32 = 1e-4;
 /// One model. Loads on first use or in `prepare`, frees its memory in `release`.
 ///
 /// The model works on one line at a time, in the order of the calls. A finished line ends all
-/// previews that wait or run: they return `Cancelled`. Cohere then stops before its next token. The
-/// other models cannot be stopped, so the next line waits until the running call is over.
+/// previews that wait or run: they return `Cancelled`. Cohere then stops within milliseconds.
+/// The other models cannot be stopped, so the next line waits until the running call is over.
 pub struct LocalRecognizer {
     model: RecognitionModel,
     load: Arc<Load>,
@@ -96,7 +96,7 @@ impl SpeechRecognizer for LocalRecognizer {
                 // The first run is slow because memory is reserved. The sound is a faint hum, because
                 // digital silence ends before it reaches the model.
                 let hum: Vec<f32> = (0..SPEECH_RATE).map(|i| (i as f32 * 0.08).sin() * 0.001).collect();
-                engine.transcribe(&hum, None, None, &|| false).map_err(|e| broken(model, e))?;
+                engine.transcribe(&hum, None, None, &CancellationToken::new()).map_err(|e| broken(model, e))?;
                 *slot = Some(engine);
             }
             Ok(())
@@ -120,8 +120,7 @@ impl SpeechRecognizer for LocalRecognizer {
                 None => slot.insert(open(model, &*load)?),
             };
             let started = Instant::now();
-            let recognition = recognize(engine.as_mut(), &request, language, &|| stopped.is_cancelled())
-                .map_err(|e| broken(model, e))?;
+            let recognition = recognize(engine.as_mut(), &request, language, &stopped).map_err(|e| broken(model, e))?;
             if stopped.is_cancelled() {
                 return Err(AppError::cancelled());
             }
@@ -174,7 +173,7 @@ fn recognize(
     engine: &mut dyn Engine,
     request: &RecognitionRequest,
     language: Option<&'static Language>,
-    stop: &dyn Fn() -> bool,
+    stop: &CancellationToken,
 ) -> onnx::Result<Recognition> {
     let requested = |l: &Language| LanguageGuess { code: l.code.to_owned(), confidence: None };
     let mut whole = Recognition { language: language.map(requested), ..Default::default() };
@@ -183,7 +182,7 @@ fn recognize(
         return Ok(whole);
     }
     for piece in pieces(samples, MAX_PIECE) {
-        if stop() {
+        if stop.is_cancelled() {
             break;
         }
         // The first piece decides the language, so that one line is never written in two.
@@ -226,7 +225,7 @@ pub(super) mod tests {
             samples: &[f32],
             language: Option<&'static Language>,
             _: Option<&str>,
-            _stop: &dyn Fn() -> bool,
+            _stop: &CancellationToken,
         ) -> onnx::Result<Recognition> {
             let code = language.map_or("auto", |l| l.code);
             self.log.lock().unwrap().push(format!("{} {code} {}", self.name, samples.len() / SPEECH_RATE as usize));
@@ -251,10 +250,10 @@ pub(super) mod tests {
             _: &[f32],
             _: Option<&'static Language>,
             _: Option<&str>,
-            stop: &dyn Fn() -> bool,
+            stop: &CancellationToken,
         ) -> onnx::Result<Recognition> {
             self.started.send(()).unwrap();
-            while !(self.stoppable && stop()) {
+            while !(self.stoppable && stop.is_cancelled()) {
                 match self.go.recv_timeout(Duration::from_millis(2)) {
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     _ => break,

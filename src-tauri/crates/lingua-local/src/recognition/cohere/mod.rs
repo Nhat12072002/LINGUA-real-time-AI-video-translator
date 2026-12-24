@@ -9,11 +9,13 @@ mod writer;
 use crate::mel::LogMel;
 use crate::onnx::{Graph, Result, failed};
 use lingua_audio::dsp::SPEECH_RATE;
-use ort::session::Session;
+use ort::session::{NoSelectedOutputs, RunOptions, Session};
 use ort::value::Tensor;
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
+use std::sync::Arc;
+use tokio_util::sync::{CancellationToken, DropGuard};
 use writer::{Writer, join};
 
 /// Languages of the model, as LINGUA codes and as the model names them.
@@ -98,14 +100,14 @@ impl Cohere {
     }
 
     /// Transcribes 16 kHz audio of up to 35 seconds. `language` is the name the model uses,
-    /// `None` lets it decide. `draft` are words that somebody else has written for this sound. `stop` is
-    /// asked before every run of the decoder.
+    /// `None` lets it decide. `draft` are words that somebody else has written for this sound. `stop` ends
+    /// the work, and the text is worthless then.
     pub fn transcribe(
         &mut self,
         samples: &[f32],
         language: Option<&str>,
         draft: Option<&str>,
-        stop: &dyn Fn() -> bool,
+        stop: &CancellationToken,
     ) -> Result<String> {
         let Some(features) = self.mel.compute(samples) else { return Ok(String::new()) };
         // "clean" leaves out filler words and false starts, which suits subtitles.
@@ -119,7 +121,12 @@ impl Cohere {
         let budget = (features.frames * 12 / 100).max(32).min(MAX_TOKENS - prompt.len());
 
         let mel = Tensor::from_array(([1, features.bands, features.frames], features.values))?;
-        let mut encoded = self.encoder.run(ort::inputs!["mel" => mel])?;
+        let (options, _watch) = stoppable(stop)?;
+        let encoded = self.encoder.run_with_options(ort::inputs!["mel" => mel], &*options);
+        if stop.is_cancelled() {
+            return Ok(String::new());
+        }
+        let mut encoded = encoded?;
         let missing = || failed("the encoder returned nothing");
         let cross_k = encoded.remove("n_layer_cross_k").ok_or_else(missing)?;
         let cross_v = encoded.remove("n_layer_cross_v").ok_or_else(missing)?;
@@ -137,7 +144,7 @@ impl Cohere {
         let (mut keys, mut values) = (empty()?.into_dyn(), empty()?.into_dyn());
         let mut writer = Writer::new(prompt, end, budget, draft);
         while let Some((mut tokens, known)) = writer.to_read()
-            && !stop()
+            && !stop.is_cancelled()
         {
             // ONNX Runtime multiplies in another order when there is only one token, and then the last
             // digits of the scores are other ones. With two or more they are always the same.
@@ -145,14 +152,19 @@ impl Cohere {
                 tokens.push(end);
             }
             let read = tokens.len();
-            let mut out = self.decoder.run(ort::inputs![
+            let inputs = ort::inputs![
                 "tokens" => Tensor::from_array(([1, read], tokens))?,
                 "in_n_layer_self_k_cache" => keys,
                 "in_n_layer_self_v_cache" => values,
                 "n_layer_cross_k" => cross_k.view(),
                 "n_layer_cross_v" => cross_v.view(),
                 "offset" => Tensor::from_array(((), vec![known as i64]))?,
-            ])?;
+            ];
+            let mut out = match self.decoder.run_with_options(inputs, &*options) {
+                // What is written so far is still a good draft for the next time.
+                Err(_) if stop.is_cancelled() => break,
+                out => out?,
+            };
             {
                 let (_, scores) = out["logits"].try_extract_tensor::<f32>()?;
                 if scores.len() != read * self.tokens.len() {
@@ -171,6 +183,28 @@ impl Cohere {
         self.last = Last { beginning, tokens: writer.into_draft() };
         Ok(text)
     }
+}
+
+/// Options for runs of a graph that end at once when `stop` is given, even in the middle of a run. A
+/// small task waits for the signal until the guard is dropped.
+fn stoppable(stop: &CancellationToken) -> Result<(Arc<RunOptions<NoSelectedOutputs>>, DropGuard)> {
+    let options = Arc::new(RunOptions::new()?);
+    let over = CancellationToken::new();
+    let watch = {
+        let (stop, over, options) = (stop.clone(), over.clone(), options.clone());
+        async move {
+            tokio::select! {
+                () = over.cancelled() => {}
+                () = stop.cancelled() => {
+                    if let Err(error) = options.terminate() {
+                        tracing::warn!(%error, "a run of the recogniser could not be stopped");
+                    }
+                }
+            }
+        }
+    };
+    tokio::spawn(watch);
+    Ok((options, over.drop_guard()))
 }
 
 /// Opens the decoder and tells whether it could be adapted.

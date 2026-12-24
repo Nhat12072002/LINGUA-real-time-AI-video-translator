@@ -77,6 +77,33 @@ async fn cohere_writes_what_was_said() {
     }
 }
 
+/// The encoder alone needs most of the time, so it must not run to its end for nobody.
+#[tokio::test]
+async fn cohere_stops_at_any_moment() {
+    let Some(bench) = Bench::open(RecognitionModel::Cohere).await else { return };
+    let line = bench.request(&format!("{COHERE_WAVS}/en_us-1852__row_000300.wav"), Some("en"));
+    let started = Instant::now();
+    let text = bench.recognizer.transcribe(line.clone(), &CancellationToken::new()).await.unwrap().text;
+    let whole = started.elapsed();
+    let mut waits = vec![];
+    for percent in [0, 1, 2, 5, 10, 20, 30, 40, 50, 60, 70, 80, 90] {
+        let (recognizer, preview) = (bench.recognizer.clone(), RecognitionRequest { preview: true, ..line.clone() });
+        let running = tokio::spawn(async move { recognizer.transcribe(preview, &CancellationToken::new()).await });
+        tokio::time::sleep(whole * percent / 100).await;
+        running.abort();
+        let stopped = Instant::now();
+        // Free only when the stopped work has given the model back. Digital silence costs no time.
+        let silence = RecognitionRequest { samples: vec![0.0; 16_000].into(), ..line.clone() };
+        bench.recognizer.transcribe(silence, &CancellationToken::new()).await.unwrap();
+        waits.push(stopped.elapsed().as_millis());
+    }
+    println!("the whole line: {} ms, until the model is free: {waits:?} ms", whole.as_millis());
+    waits.sort_unstable();
+    assert!(waits[waits.len() / 2] < whole.as_millis() / 5, "{waits:?}");
+    let again = bench.recognizer.transcribe(line, &CancellationToken::new()).await.unwrap().text;
+    assert_eq!(again, text, "the model still works");
+}
+
 #[tokio::test]
 async fn cohere_gives_the_model_back_when_a_finished_line_comes() {
     let Some(bench) = Bench::open(RecognitionModel::Cohere).await else { return };

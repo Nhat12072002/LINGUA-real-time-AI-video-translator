@@ -9,6 +9,7 @@ use lingua_providers::Recognition;
 use lingua_types::{AppError, AppResult, ErrorCode, LANGUAGES, Language, LanguageGuess, normalize_language};
 use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig};
 use std::path::Path;
+use tokio_util::sync::CancellationToken;
 
 /// A loaded model.
 pub trait Engine: Send {
@@ -21,7 +22,7 @@ pub trait Engine: Send {
         samples: &[f32],
         language: Option<&'static Language>,
         draft: Option<&str>,
-        stop: &dyn Fn() -> bool,
+        stop: &CancellationToken,
     ) -> Result<Recognition>;
 }
 
@@ -71,7 +72,7 @@ impl Engine for Cohere {
         samples: &[f32],
         language: Option<&'static Language>,
         draft: Option<&str>,
-        stop: &dyn Fn() -> bool,
+        stop: &CancellationToken,
     ) -> Result<Recognition> {
         let name = language.and_then(|l| RecognitionModel::Cohere.own_name(l));
         Ok(Recognition { text: Cohere::transcribe(self, samples, name, draft, stop)?, ..Default::default() })
@@ -125,7 +126,7 @@ impl Engine for Sherpa {
         samples: &[f32],
         language: Option<&'static Language>,
         _draft: Option<&str>,
-        _stop: &dyn Fn() -> bool,
+        _stop: &CancellationToken,
     ) -> Result<Recognition> {
         let seconds = samples.len() as f32 / SPEECH_RATE as f32;
         let stream = self.recognizer.create_stream();
