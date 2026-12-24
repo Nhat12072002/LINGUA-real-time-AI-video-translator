@@ -1,4 +1,4 @@
-//! What the cloud voices have in common: safe addresses, keys and streamed audio.
+//! What the cloud voices have in common: safe addresses and streamed audio.
 
 use crate::contract::{ConnectionConfig, SpeechStream};
 use crate::http::Http;
@@ -6,23 +6,9 @@ use crate::network::is_loopback;
 use lingua_audio::dsp::stretch::Stretcher;
 use lingua_audio::dsp::wav::pcm16_to_f32;
 use lingua_types::{AppError, AppResult, ErrorCode};
-use reqwest::header::HeaderValue;
 use reqwest::{Response, Url};
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
-
-/// The key as a header value that debug output never shows.
-pub(crate) fn key_header(config: &ConnectionConfig) -> AppResult<HeaderValue> {
-    let mut value = HeaderValue::from_str(config.require_key()?.expose()).map_err(|_| {
-        AppError::new(
-            ErrorCode::InvalidApiKey,
-            format!("The API key of {} contains characters that no key has.", config.connection.name),
-        )
-        .with_hint("Copy the key again and paste only the key.")
-    })?;
-    value.set_sensitive(true);
-    Ok(value)
-}
 
 /// The address of the server. Plain http would show the key to the network, so
 /// it is accepted only for this computer.
@@ -156,7 +142,7 @@ mod tests {
     use super::testing::{config, pcm};
     use super::*;
     use crate::http::shared_client;
-    use lingua_types::{ProviderKind, Secret};
+    use lingua_types::ProviderKind;
     use reqwest::Method;
     use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -299,15 +285,5 @@ mod tests {
             let result = safe_endpoint(&config(ProviderKind::ElevenLabs, address), "https://example.com");
             assert_eq!(result.is_ok(), accepted, "{address}");
         }
-    }
-
-    #[test]
-    fn a_damaged_key_is_reported_without_showing_it() {
-        let mut config = config(ProviderKind::ElevenLabs, "https://example.com");
-        assert!(!format!("{:?}", key_header(&config).unwrap()).contains("test-key"));
-        config.key = Some(Secret::new("first line\nsecond line"));
-        let error = key_header(&config).unwrap_err();
-        assert_eq!(error.code, ErrorCode::InvalidApiKey);
-        assert!(!format!("{error:?}").contains("second line"));
     }
 }

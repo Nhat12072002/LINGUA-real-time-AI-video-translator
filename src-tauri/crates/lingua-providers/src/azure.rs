@@ -1,6 +1,6 @@
 //! Azure Speech: the neural voices of Microsoft.
 
-use crate::cloud_voice::{is_speakable, key_header, safe_endpoint, stream_pcm};
+use crate::cloud_voice::{is_speakable, safe_endpoint, stream_pcm};
 use crate::contract::{ConnectionConfig, Provider, SpeechRequest, SpeechStream, SpeechSynthesizer};
 use crate::http::Http;
 use async_trait::async_trait;
@@ -253,7 +253,7 @@ impl Speaker {
         Ok(Self {
             http: config.http().with_key_advice(advice),
             base: base_address(config)?,
-            key: key_header(config)?,
+            key: config.key_header("")?,
             connection_id: config.connection.id.clone(),
             list: Mutex::new(None),
         })

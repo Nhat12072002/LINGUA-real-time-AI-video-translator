@@ -1,6 +1,6 @@
 //! ElevenLabs: voices with streamed audio, and the Scribe recogniser.
 
-use crate::cloud_voice::{is_speakable, key_header, safe_endpoint, stream_pcm};
+use crate::cloud_voice::{is_speakable, safe_endpoint, stream_pcm};
 use crate::contract::{
     ConnectionConfig, Provider, Recognition, RecognitionRequest, SpeechRecognizer, SpeechRequest, SpeechStream,
     SpeechSynthesizer,
@@ -208,7 +208,7 @@ impl Api {
         // The version belongs to the paths, but people copy it from the documentation.
         let endpoint = safe_endpoint(config, ENDPOINT)?;
         let endpoint = endpoint.as_str().trim_end_matches('/').trim_end_matches("/v1").to_owned();
-        Ok(Self { http: config.http(), endpoint, key: key_header(config)? })
+        Ok(Self { http: config.http(), endpoint, key: config.key_header("")? })
     }
 
     async fn send(

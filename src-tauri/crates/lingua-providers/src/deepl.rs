@@ -113,14 +113,10 @@ struct Api {
 
 impl Api {
     fn new(config: &ConnectionConfig) -> AppResult<Self> {
-        let key = config.require_key()?.expose();
-        let mut authorization = HeaderValue::try_from(format!("DeepL-Auth-Key {key}")).map_err(|_| {
-            AppError::new(ErrorCode::InvalidApiKey, "The DeepL key contains characters that no key has.")
-                .with_hint("Copy the key again from your DeepL account.")
-        })?;
-        authorization.set_sensitive(true);
+        let authorization = config.key_header("DeepL-Auth-Key ")?;
         // Keys of the free plan end in ":fx" and work only at the free address.
-        let default = if key.ends_with(":fx") { FREE_ENDPOINT } else { PAID_ENDPOINT };
+        let is_free = config.require_key()?.expose().ends_with(":fx");
+        let default = if is_free { FREE_ENDPOINT } else { PAID_ENDPOINT };
         Ok(Self { http: config.http(), endpoint: config.endpoint(default), authorization })
     }
 

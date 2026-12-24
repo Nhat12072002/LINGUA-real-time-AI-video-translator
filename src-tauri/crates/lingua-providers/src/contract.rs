@@ -7,6 +7,7 @@ use lingua_types::{
     AppError, AppResult, Capabilities, Connection, ErrorCode, GlossaryEntry, LanguageGuess, ModelOption,
     ProviderDescriptor, Secret, ServiceKind, TranslationStyle, Voice, VoiceTuning, Word,
 };
+use reqwest::header::HeaderValue;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -259,6 +260,18 @@ impl ConnectionConfig {
         })
     }
 
+    /// The key as a header value that debug output never shows. `scheme` stands before
+    /// the key, for example "Bearer ".
+    pub fn key_header(&self, scheme: &str) -> AppResult<HeaderValue> {
+        let text = format!("{scheme}{}", self.require_key()?.expose());
+        let mut value = HeaderValue::try_from(text).map_err(|_| {
+            let message = format!("The API key of {} contains characters that no key has.", self.connection.name);
+            AppError::new(ErrorCode::InvalidApiKey, message).with_hint("Copy the key again and paste only the key.")
+        })?;
+        value.set_sensitive(true);
+        Ok(value)
+    }
+
     /// Address of the server without a slash at the end.
     pub fn endpoint(&self, default: &str) -> String {
         let custom = self.connection.endpoint.as_deref().map(str::trim).filter(|e| !e.is_empty());
@@ -352,5 +365,19 @@ mod tests {
         assert_eq!(custom.model(ServiceKind::Speech, Some("other"), "standard"), "other");
         assert_eq!(custom.model(ServiceKind::Translation, None, "standard"), "standard");
         assert_eq!(custom.require_key().unwrap().expose(), "k");
+    }
+
+    #[test]
+    fn a_damaged_key_is_reported_without_showing_it() {
+        let header = |key| config(None, Some(key), None).key_header("Bearer ");
+        let good = header("test-key").unwrap();
+        assert_eq!(good, "Bearer test-key");
+        assert!(!format!("{good:?}").contains("test-key"));
+        for damaged in ["first\nsecond", "first\u{200b}second", "first…"] {
+            let error = header(damaged).unwrap_err();
+            assert_eq!(error.code, ErrorCode::InvalidApiKey);
+            assert!(!format!("{error:?}").contains("first"));
+        }
+        assert_eq!(header("").unwrap_err().code, ErrorCode::MissingApiKey);
     }
 }

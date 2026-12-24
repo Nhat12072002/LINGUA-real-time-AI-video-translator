@@ -111,11 +111,7 @@ struct Api {
 impl Api {
     /// `product` is the name of the service in the Google Cloud console.
     fn new(config: &ConnectionConfig, endpoint: &str, product: &str) -> AppResult<Self> {
-        let mut key = HeaderValue::from_str(config.require_key()?.expose()).map_err(|_| {
-            AppError::new(ErrorCode::InvalidApiKey, "The Google Cloud key contains characters that no key has.")
-                .with_hint("Copy the key again from the Google Cloud console.")
-        })?;
-        key.set_sensitive(true);
+        let key = config.key_header("")?;
         // Google refuses a wrong key, a switched off service and a used up daily quota in the same way.
         let advice = format!(
             "Check the key, and that its project has the {product}, billing and quota left in the Google Cloud console."
