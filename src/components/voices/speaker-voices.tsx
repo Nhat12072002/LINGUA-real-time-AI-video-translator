@@ -121,6 +121,10 @@ function SpeakerRow({ speaker, autoAssign }: { speaker: SpeakerProfile; autoAssi
   // One provider speaks for a whole session, so a voice of another one would be ignored.
   const connectionId = useBackend(({ status }) => status.speech?.connectionId) ?? chosenConnection;
   const ownVoice = autoAssign || speaker.voiceLocked ? speaker.voice : null;
+  // While nobody gets a voice automatically, there is a way back only for a speaker with a chosen one.
+  const automatic = autoAssign
+    ? "LINGUA chooses one that fits this speaker"
+    : ownVoice !== null && "The voice of the language, not one of its own";
   const listed = useVoice(ownVoice);
   // A compatible server speaks with voices that it does not list.
   const isServer = useConnection(ownVoice?.connectionId)?.kind === "open_ai_compatible";
@@ -142,7 +146,7 @@ function SpeakerRow({ speaker, autoAssign }: { speaker: SpeakerProfile; autoAssi
           <VoicePicker
             label={`Voice of ${speakerName(speaker)}`}
             placeholder="Same voice for all"
-            automatic={autoAssign && "LINGUA chooses one that fits this speaker"}
+            automatic={automatic}
             language={language}
             connectionId={connectionId}
             value={ownVoice}

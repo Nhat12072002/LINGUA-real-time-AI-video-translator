@@ -93,6 +93,22 @@ it("shows an automatic voice only while voices are assigned, a chosen one always
   expect(voiceOf(2)).toHaveTextContent("Hoài My");
 });
 
+it("takes a chosen voice back while nobody gets one automatically", async () => {
+  const voice = { connectionId: "azure", voiceId: "Hoài My" };
+  const backend = await open({
+    speakers: [testSpeaker(1, { voice, voiceLocked: true }), testSpeaker(2)],
+    settings: (settings) => {
+      settings.dubbing.autoAssign = false;
+    },
+  });
+  await userEvent.click(screen.getByRole("combobox", { name: "Voice of Speaker 1" }));
+  await userEvent.click(await screen.findByRole("option", { name: /^Automatic.*The voice of the language/ }));
+  expect(backend.argsOf("update_speaker")).toEqual([{ id: "speaker-1", patch: { automaticVoice: true } }]);
+  // This speaker has nothing to take back.
+  await userEvent.click(screen.getByRole("combobox", { name: "Voice of Speaker 2" }));
+  await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(2));
+});
+
 it("leads out of every state in which nobody would appear", async () => {
   await open({
     speakerModel: false,
