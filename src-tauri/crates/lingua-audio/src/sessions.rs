@@ -38,6 +38,12 @@ impl SessionHandle {
         unsafe { self.control.GetState() }.is_ok_and(|s| s != AudioSessionStateExpired)
     }
 
+    /// The loudest sound of this moment, from 0 to 1.
+    pub fn peak(&self) -> f32 {
+        let meter = self.control.cast::<IAudioMeterInformation>();
+        meter.and_then(|m| unsafe { m.GetPeakValue() }).unwrap_or(0.0)
+    }
+
     /// `None` when the session is not open any more.
     pub fn get_volume(&self) -> Option<f32> {
         unsafe { self.volume.GetMasterVolume() }.ok().filter(|_| self.is_open())
@@ -106,10 +112,9 @@ pub fn list_apps() -> AppResult<Vec<AudioApp>> {
             continue;
         }
         let root = table.root(session.process_id);
-        let (peak, volume, muted, active) = unsafe {
+        let (peak, volume) = (session.peak(), session.get_volume().unwrap_or(1.0));
+        let (muted, active) = unsafe {
             (
-                session.control.cast::<IAudioMeterInformation>().and_then(|m| m.GetPeakValue()).unwrap_or(0.0),
-                session.get_volume().unwrap_or(1.0),
                 session.volume.GetMute().is_ok_and(|m| m.as_bool()),
                 session.control.GetState().is_ok_and(|s| s == AudioSessionStateActive),
             )

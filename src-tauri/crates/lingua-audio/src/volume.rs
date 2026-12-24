@@ -100,9 +100,9 @@ fn control_loop<M: Mixer>(mut keeper: Keeper<M>, wanted: Receiver<f32>, capture:
             keeper.look();
         }
         let level = fade.level(Instant::now());
-        keeper.apply(level, !fade.done());
+        let gain = keeper.apply(level, !fade.done());
         if let Some(c) = &capture {
-            c.set_makeup_gain(1.0 / level);
+            c.set_makeup_gain(gain);
         }
     }
     keeper.restore();
@@ -157,6 +157,8 @@ struct Slider {
     program: String,
     /// LINGUA listens to it.
     is_target: bool,
+    /// Sound comes out of it at this moment.
+    is_heard: bool,
     volume: f32,
 }
 
@@ -211,6 +213,7 @@ impl Mixer for WindowsMixer {
                 process_id: session.handle.process_id,
                 program: session.program.clone(),
                 is_target: session.is_target,
+                is_heard: session.handle.peak() > 0.0,
                 volume: session.handle.get_volume()?,
             })
         };
@@ -367,15 +370,17 @@ impl<M: Mixer> Keeper<M> {
 
     /// Gives every session LINGUA listens to `level` times the volume its user chose, and all others
     /// that volume. While the level is `moving`, the next call follows at once.
-    fn apply(&mut self, level: f32, moving: bool) {
+    ///
+    /// Returns the gain that makes up for it.
+    fn apply(&mut self, level: f32, moving: bool) -> f32 {
         if level == 1.0 {
             self.released.clear();
         }
-        let sliders = self.mixer.sliders();
+        let mut sliders = self.mixer.sliders();
         // Asked before anything changes: what happens to one window says nothing about the next one.
         let originals: Vec<_> = sliders.iter().map(|s| self.original(s)).collect();
         let mut steps = vec![];
-        for (slider, original) in sliders.iter().zip(originals) {
+        for (slider, original) in sliders.iter_mut().zip(originals) {
             let level = if slider.is_target { level } else { 1.0 };
             let was_away = !self.known.contains(&slider.instance);
             self.ledger.changes.retain_mut(|change| {
@@ -393,9 +398,6 @@ impl<M: Mixer> Keeper<M> {
                 continue;
             };
             let wanted = original * level;
-            if now != wanted {
-                steps.push((slider, wanted));
-            }
             self.ledger.changes.push(Change {
                 session: Some((slider.instance.clone(), slider.process_id)),
                 program: slider.program.clone(),
@@ -403,6 +405,9 @@ impl<M: Mixer> Keeper<M> {
                 ours: (now == wanted).then_some(wanted),
                 later: HashSet::new(),
             });
+            if now != wanted {
+                steps.push((slider, wanted));
+            }
         }
         self.ledger.save();
         for (slider, wanted) in steps {
@@ -410,12 +415,15 @@ impl<M: Mixer> Keeper<M> {
                 && let Some(change) = self.ledger.changes.iter_mut().find(|c| c.is_of(slider))
             {
                 change.ours = Some(wanted);
+                slider.volume = wanted;
             }
         }
         if !moving {
             self.ledger.save();
         }
+        let gain = makeup_gain(&sliders, level);
         self.known = sliders.into_iter().map(|s| s.instance).collect();
+        gain
     }
 
     /// The volume the user chose for a session, and the volume it has now.
@@ -438,6 +446,18 @@ impl<M: Mixer> Keeper<M> {
         self.look();
         self.apply(1.0, false);
     }
+}
+
+/// The inverse of `level`, but only if everything that is heard has been turned down that far.
+/// A program that the user has turned up again would only be distorted.
+///
+/// While nothing is heard, the silent programs decide, so that the first words after a pause are not lost.
+fn makeup_gain(sliders: &[Slider], level: f32) -> f32 {
+    let targets = || sliders.iter().filter(|s| s.is_target);
+    let is_silent = !targets().any(|s| s.is_heard);
+    let mut deciding = targets().filter(|s| s.is_heard || is_silent).peekable();
+    let is_low = deciding.peek().is_some() && deciding.all(|s| s.volume <= level + SAME);
+    if is_low { 1.0 / level } else { 1.0 }
 }
 
 #[cfg(test)]
@@ -474,6 +494,7 @@ mod tests {
                 process_id: world.opened,
                 program: program.into(),
                 is_target: program != "game",
+                is_heard: true,
                 volume: world.remembered.get(program).copied().unwrap_or(1.0),
             };
             world.windows.insert(slider.instance.clone(), (slider.clone(), true));
@@ -486,6 +507,11 @@ mod tests {
             window
         }
 
+        /// The session stays open without a sound.
+        fn pause(&self, window: &str) {
+            self.world().windows.get_mut(window).unwrap().0.is_heard = false;
+        }
+
         /// The player lets its session go. The window stays.
         fn stop(&self, window: &str) {
             let world = &mut *self.world();
@@ -495,10 +521,11 @@ mod tests {
             }
         }
 
-        /// The window plays again after it was stopped.
+        /// The window plays again after it was paused or stopped.
         fn play(&self, window: &str) {
             let world = &mut *self.world();
             let (slider, is_open) = world.windows.get_mut(window).unwrap();
+            slider.is_heard = true;
             if !std::mem::replace(is_open, true) && world.ends_with_playing {
                 slider.volume = world.remembered[&slider.program];
             }
@@ -730,6 +757,30 @@ mod tests {
         k.apply(0.2, false);
         k.restore();
         assert_eq!(mixer.get(&film), 0.6);
+    }
+
+    #[test]
+    fn the_gain_makes_up_only_for_sound_that_is_turned_down() {
+        let (mixer, path) = setup("gain");
+        let mut k = keeper(&mixer, &path);
+        mixer.open("game");
+        assert_eq!(k.apply(0.2, false), 1.0, "LINGUA does not listen to what plays");
+        let (film, call) = (mixer.open_at("vlc", 0.6), mixer.open("teams"));
+        assert_eq!(k.apply(0.25, true), 4.0);
+        assert_eq!(k.apply(0.2, false), 5.0);
+        mixer.pause(&film);
+        mixer.pause(&call);
+        assert_eq!(k.apply(0.2, false), 5.0, "the first words after a pause must be heard");
+
+        mixer.play(&film);
+        mixer.play(&call);
+        mixer.set(&call, 0.8);
+        assert_eq!(k.apply(0.2, false), 1.0, "the user has turned the call up");
+        mixer.pause(&call);
+        assert_eq!(k.apply(0.2, false), 5.0, "now only the film is heard");
+        mixer.set(&film, 0.7);
+        assert_eq!(k.apply(0.2, false), 1.0);
+        assert_eq!(k.apply(1.0, false), 1.0);
     }
 
     #[test]
