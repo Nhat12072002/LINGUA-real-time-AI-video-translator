@@ -66,9 +66,19 @@ impl Students {
         }
     }
 
+    /// The source of a line whose language nobody knows yet, for example the first word of a film.
+    /// Without English it is clear only when there is one pack.
+    fn likely_source(&self, target: &str) -> Option<&'static str> {
+        let all = std::iter::once(ENGLISH).chain(self.packs.iter().copied());
+        let mut possible = all.filter(|source| connects(&self.packs, source, target));
+        let first = possible.next()?;
+        (first == ENGLISH || possible.next().is_none()).then_some(first)
+    }
+
     /// One model, or two when neither language is English.
     fn route(&self, source: Option<&str>, target: &str) -> AppResult<Vec<&Worker<Student>>> {
-        let source = source.filter(|source| connects(&self.packs, source, target)).ok_or_else(|| {
+        let likely = source.or_else(|| self.likely_source(target));
+        let source = likely.filter(|source| connects(&self.packs, source, target)).ok_or_else(|| {
             let name = |code: &str| find_language(code).map_or_else(|| code.to_owned(), |l| l.name.to_owned());
             let source = source.map_or_else(|| "an unknown language".to_owned(), name);
             let message = format!("The quick translation cannot translate {source} into {}.", name(target));
@@ -206,7 +216,16 @@ mod tests {
             steps(Some("ko"), "vi").unwrap_err().message,
             "The quick translation cannot translate Korean into Vietnamese."
         );
-        assert_eq!(steps(None, "vi").unwrap_err().code, ErrorCode::UnsupportedLanguage);
+        // Nobody knows the language. Then it is English, or the only one that is possible.
+        assert_eq!(steps(None, "vi"), Ok(1));
+        let source = |packs: &[&'static str], target| {
+            Students::new(packs.iter().map(|pack| (*pack, "no-such-folder".into()))).likely_source(target)
+        };
+        assert_eq!(source(&["vi", "ja"], "vi"), Some("en"));
+        assert_eq!(source(&["vi"], "en"), Some("vi"));
+        assert_eq!(source(&["vi", "ja"], "en"), None);
+        assert_eq!(source(&["ja"], "vi"), None);
+        assert_eq!(steps(None, "en").unwrap_err().code, ErrorCode::UnsupportedLanguage);
         assert_eq!(Direction::From("zh-Hant").name(), "zh_hanten");
         assert_eq!(Direction::Into("vi").name(), "envi");
     }
