@@ -118,11 +118,12 @@ impl<M: LanguageModel> DialogueTranslator<M> {
         }
         self.open = self.open.take().or(draft);
         let translation = self.answer(request, &context, stop, show)?;
-        if let (Some(answer), Some(last)) = (&translation, context.last())
-            && !self.turns.is_empty()
-            && repeats(last, &one_line(&request.text), answer)
-        {
-            // Without the other lines there is nothing to repeat.
+        let is_wrong = |answer: &String| {
+            let repeats_last = |last| repeats(last, &one_line(&request.text), answer);
+            answer.is_empty() || context.last().is_some_and(repeats_last)
+        };
+        if !self.turns.is_empty() && translation.as_ref().is_some_and(is_wrong) {
+            // Without the other lines there is nothing to repeat, and nothing that silences the model.
             self.turns.clear();
             self.open = None;
             return self.answer(request, &context, stop, show);
@@ -600,6 +601,20 @@ mod tests {
         let line = request("the game starts", &[("see you tomorrow", "SEE YOU TOMORROW")]);
         assert_eq!(translator.finish(&line), "THE GAME STARTS");
         assert_eq!(translator.chat(), "the game starts>THE GAME STARTS");
+    }
+
+    #[test]
+    fn a_silent_model_is_asked_again_without_the_other_lines() {
+        fn shy(chat: &[i64]) -> i64 {
+            let lines = chat.iter().filter(|token| **token == ASSISTANT_ID).count();
+            if lines > 1 { STOPS[0] } else { loud(chat) }
+        }
+        let mut translator = translator(shy);
+        let line = request("the game starts", &[("see you tomorrow", "SEE YOU TOMORROW")]);
+        assert_eq!(translator.finish(&line), "THE GAME STARTS");
+        // There are lines without words, for example "...".
+        let mut translator = super::tests::translator(|_| STOPS[0]);
+        assert_eq!(translator.finish(&line), "");
     }
 
     #[test]
