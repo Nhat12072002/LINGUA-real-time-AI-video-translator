@@ -8,7 +8,7 @@ import { disconnect } from "@/stores/start";
 import { startApp } from "@/test/app";
 import { defaultSettings } from "@/test/backend";
 import type { Settings, VoiceRef } from "@/types";
-import { giveElementsASize, testConnection, testModel, testVoice } from "./testVoice";
+import { giveElementsASize, testConnection, testModel, testProvider, testVoice } from "./testVoice";
 import { LanguageVoicePicker, VoicePicker } from "./voice-picker";
 
 beforeAll(giveElementsASize);
@@ -20,6 +20,7 @@ const VOICES = [
   testVoice("azure", "Hoài My", { languages: ["vi"], favorite: true }),
   testVoice("azure", "Zoe", { languages: ["en"] }),
   testVoice("silent", "Somchai", { languages: ["th"], installed: false, modelId: "piper" }),
+  testVoice("account", "Rachel", { languages: ["en"] }),
 ];
 
 async function open(
@@ -33,11 +34,13 @@ async function open(
   const backend = await startApp({
     state: {
       settings,
+      providers: [testProvider("windows"), testProvider("eleven_labs", {}, ["flash", "v4"])],
       connections: [
         testConnection("local", "local", { name: "This computer" }),
         testConnection("azure", "azure_speech", { name: "Azure" }),
         testConnection("keyless", "eleven_labs", { name: "ElevenLabs", status: "needs_setup", hasKey: false }),
         testConnection("silent", "windows", { name: "Windows voices" }),
+        testConnection("account", "eleven_labs", { name: "My account" }),
         testConnection("kokoro", "open_ai_compatible", {
           name: "Kokoro server",
           models: { recognition: null, translation: null, speech: "kokoro" },
@@ -135,6 +138,7 @@ it("offers only the voices of one connection when it is asked to", async () => {
 it.each([
   [{ connectionId: "local", voiceId: "Piper" }, "This voice has to be downloaded first."],
   [{ connectionId: "azure", voiceId: "Zoe" }, "This voice does not speak Vietnamese."],
+  [{ connectionId: "account", voiceId: "Rachel" }, "This voice does not speak Vietnamese with the chosen model."],
   [{ connectionId: "azure", voiceId: "Gone" }, "Azure does not offer this voice any more."],
   [{ connectionId: "keyless", voiceId: "x" }, "ElevenLabs is not set up yet, so it cannot speak."],
   [{ connectionId: "deleted", voiceId: "x" }, "The provider of this voice was removed. Choose another voice."],
@@ -144,7 +148,8 @@ it.each([
 });
 
 it.each([
-  ["silent", "Windows voices has no voice for Vietnamese. Choose a voice of another provider."],
+  ["silent", "Windows voices has no voice for Vietnamese. Choose another provider for the voice, or another language."],
+  ["account", "My account has no voice for Vietnamese. Choose another model for the voice, another provider, or another language."],
   ["kokoro", "Kokoro server does not list its voices. Type the id of one."],
 ])("says why there is no automatic voice of %s", async (connectionId, problem) => {
   await open({}, undefined, (settings) => {
