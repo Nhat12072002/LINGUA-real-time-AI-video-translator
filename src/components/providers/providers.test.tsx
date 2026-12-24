@@ -564,6 +564,38 @@ it("leads from a missing key straight to the field for it, or to this computer",
   expect(getBackend().settings.translation.service).toEqual({ connectionId: "local", model: null });
 });
 
+it("helps with the provider of the chosen voice, which speaks instead of the one in the list", async () => {
+  const [here, german] = [{ connectionId: "local", model: null }, { connectionId: "windows", voiceId: "Katja" }];
+  const problem = appError("missing_api_key", "OpenAI has no API key.");
+  const speech = { ...notReady("speech", problem), provider: { connectionId: "openai", name: "OpenAI", model: null, isLocal: false } };
+  await open(
+    <>
+      <ServiceChoice service="speech" />
+      <SetupNeed state={speech} />
+    </>,
+    {
+      connections: [HERE, { ...ACCOUNT, hasKey: false, status: "needs_setup" }],
+      settings: ({ dubbing }) => {
+        dubbing.voices = { vi: { connectionId: "openai", voiceId: "nova" }, de: german };
+      },
+      commands: { setup_status: () => ({ ...readySetup(), speech }) },
+    },
+  );
+  const row = (name: RegExp) => screen.getByRole("radio", { name });
+  expect(row(/^This computer/)).toBeChecked();
+  expect(row(/^This computer/)).not.toHaveTextContent("Not ready");
+  expect(row(/^OpenAI/)).toHaveTextContent("Needs setup");
+
+  await click("Enter a key");
+  expect(screen.getByRole("dialog", { name: "Edit OpenAI" })).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await click("Use this computer");
+  await act(settingsSaved);
+  // The voice would bring its provider back. The voices of other languages stay.
+  expect(getBackend().settings.dubbing).toMatchObject({ service: here, voices: { de: german } });
+  expect(getBackend().settings.dubbing.voices).not.toHaveProperty("vi");
+});
+
 it("downloads the missing models of a job with one click", async () => {
   const state = notReady("recognition", appError("model_not_installed", "A model is missing."), ["wide"]);
   const backend = await open(<SetupNeed state={state} />, { commands: { download_models: () => null } });

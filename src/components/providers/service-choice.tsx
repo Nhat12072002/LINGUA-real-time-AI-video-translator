@@ -13,7 +13,7 @@ import { formatBytes } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
 import { useSettings } from "@/stores/settings";
 import { useSetup } from "@/stores/setup";
-import type { Connection, LocalModel, ProviderDescriptor, ServiceDescriptor, ServiceKind } from "@/types";
+import type { Connection, LocalModel, ProviderDescriptor, ServiceDescriptor, ServiceKind, ServiceState } from "@/types";
 import { capabilitiesFor } from "./capabilities";
 import { useChosenCapabilities } from "./chosen-capabilities";
 import { ConnectionDialog } from "./connection-dialog";
@@ -134,14 +134,21 @@ function CapabilityLine({ service }: { service: ServiceKind }) {
   );
 }
 
+/**
+ * What the last check says about this connection. It can be about another one: about the provider that was selected
+ * before, or about the one of the chosen voice.
+ */
+function useAnswer(service: ServiceKind, connection: Connection): ServiceState | null {
+  const state = useSetup().status?.[service];
+  return state && (!state.provider || state.provider.connectionId === connection.id) ? state : null;
+}
+
 /** What the selected provider means for the user. */
 function Details(props: PartProps) {
   const { service, connection, provider, descriptor } = props;
   const model = useSettings((settings) => chosenService(settings, service).model);
-  const { status, error, refresh } = useSetup();
-  const answer = status?.[service];
-  // The last answer can be about the provider that was selected before.
-  const state = answer && (!answer.provider || answer.provider.connectionId === connection.id) ? answer : null;
+  const { error, refresh } = useSetup();
+  const state = useAnswer(service, connection);
   const problems = useLanguageProblems(provider, service, model);
   const detection = useDetectionWarning();
   const warnings = [
@@ -173,12 +180,15 @@ function Details(props: PartProps) {
 }
 
 function StateMark({ service, connection, selected }: PartProps & { selected: boolean }) {
-  const { status, checking } = useSetup();
-  const state = status?.[service];
-  if (selected) {
-    if (checking) return <Spinner label="Checking" className="text-ink-3 [&_svg]:size-3.5" />;
-    if (state?.ready) return <span className="text-success text-xs">Ready</span>;
-    return state ? <span className="text-warning text-xs">Not ready</span> : null;
+  const { checking } = useSetup();
+  const state = useAnswer(service, connection);
+  if (selected && checking) return <Spinner label="Checking" className="text-ink-3 [&_svg]:size-3.5" />;
+  if (selected && state) {
+    return state.ready ? (
+      <span className="text-success text-xs">Ready</span>
+    ) : (
+      <span className="text-warning text-xs">Not ready</span>
+    );
   }
   const { tone, label } = describeState(connection);
   return tone === "warning" || tone === "danger" ? (
