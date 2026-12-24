@@ -2562,6 +2562,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "windows",
+ "wiremock",
 ]
 
 [[package]]
