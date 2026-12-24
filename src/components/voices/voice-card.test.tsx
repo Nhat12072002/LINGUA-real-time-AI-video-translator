@@ -24,7 +24,7 @@ const VOICES = [
 
 async function open(commands: NonNullable<Parameters<typeof startApp>[0]>["commands"] = {}) {
   const backend = await startApp({
-    state: { connections: [testConnection("local", "local"), testConnection("cloud", "eleven_labs")] },
+    state: { connections: [testConnection("local", "local"), testConnection("cloud", "eleven_labs", { name: "My account" })] },
     commands: {
       list_voices: () => VOICES,
       list_local_models: () => [testModel("piper", { name: "Piper" })],
@@ -111,6 +111,13 @@ it("compares voices with one sentence and keeps the winner", async () => {
   await waitFor(() => expect(spoken()).toEqual([["Calm", "Xin chào"], ["Linh", "Xin chào"]]));
   await userEvent.click(dialog.getByRole("button", { name: "Use Linh" }));
   expect(getBackend().settings.dubbing.voices["vi"]?.voiceId).toBe("Linh");
+});
+
+it("finds voices by the provider that their cards name", async () => {
+  await open();
+  await screen.findByRole("article", { name: "Calm" });
+  await userEvent.type(screen.getByRole("searchbox", { name: "Search voices" }), "my account");
+  expect(cards()).toEqual(["Linh"]);
 });
 
 it("finds a way out when no voice fits", async () => {

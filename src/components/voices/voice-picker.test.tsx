@@ -78,6 +78,13 @@ it("offers automatic, favourites and the voices of the language, and saves the c
   expect(screen.getByRole("combobox", { name: "Voice" })).toHaveTextContent("Hoài My");
 });
 
+it("finds voices by the provider that their rows name", async () => {
+  await open({ automatic: true, connectionId: "local" });
+  await openList();
+  await userEvent.keyboard("this computer");
+  await waitFor(() => expect(options()).toEqual(["Calm", "Piper"]));
+});
+
 it("goes back to automatic with the keyboard", async () => {
   await open({}, { connectionId: "local", voiceId: "Calm" });
   await openList();

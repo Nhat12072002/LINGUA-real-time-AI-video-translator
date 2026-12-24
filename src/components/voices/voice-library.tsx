@@ -4,6 +4,7 @@ import { Button, IconButton } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { formatNumber } from "@/lib/format";
+import { useBackend } from "@/stores/backend";
 import { useLanguage } from "@/stores/hooks";
 import { navigate } from "@/stores/router";
 import { useSettings } from "@/stores/settings";
@@ -32,8 +33,9 @@ export function VoiceLibrary({ shownLanguage, onShownLanguageChange }: VoiceLibr
   const filter = useMemo(() => (shownLanguage === undefined ? own : { ...own, language: shownLanguage }), [own, shownLanguage]);
   const language = filter.language ?? target;
   const { voices, error, loading } = useVoices();
+  const connections = useBackend((backend) => backend.connections);
   const current = useCurrentVoice(language);
-  const found = useMemo(() => filterVoices(voices ?? [], filter), [voices, filter]);
+  const found = useMemo(() => filterVoices(voices ?? [], filter, connections), [voices, filter, connections]);
 
   const [compared, setCompared] = useState<readonly VoiceRef[]>([]);
   const [comparing, setComparing] = useState(false);
