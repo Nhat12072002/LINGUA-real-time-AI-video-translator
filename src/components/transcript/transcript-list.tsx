@@ -77,8 +77,9 @@ function Rows({
   const editing = useStore(state, (s) => s.editing);
   const menuOpen = useStore(state, (s) => s.menuOpen);
   const selecting = useSelectionInside(scroller);
+  const writing = active !== null && editing.includes(active);
   // Nothing moves on its own while the user works with a row or selects text.
-  const follows = live && !menuOpen && !selecting && editing.length === 0;
+  const follows = live && !menuOpen && !selecting && !writing;
 
   const lastId = ids.at(-1) ?? "";
   const entry = active !== null && indexes.has(active) ? active : ((live ? lastId : ids[0]) ?? "");
@@ -220,6 +221,8 @@ function Rows({
             size="sm"
             className="fade-in-0 slide-in-from-bottom-1 pointer-events-auto animate-in rounded-full bg-popup px-3.5 shadow-popup duration-150"
             onClick={() => {
+              // Marked text would keep the list from following again.
+              document.getSelection()?.removeAllRanges();
               // This button is about to disappear, and the focus with it.
               wanted.current = lastId;
               state.setState({ active: lastId });

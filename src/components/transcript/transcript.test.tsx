@@ -20,7 +20,10 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(60);
 });
-afterEach(disconnect);
+afterEach(() => {
+  disconnect();
+  vi.useRealTimers();
+});
 
 const speaker = (number: number, name: string | null = null): SpeakerProfile => ({
   id: `speaker-${number}`,
@@ -341,6 +344,49 @@ it("counts the lines that arrive while the user reads further up", async () => {
   await say(translated({ id: "b", sequence: 2 }));
   await say(translated({ id: "c", sequence: 3 }));
   expect(screen.getByRole("button", { name: "Jump to latest 2 new lines" })).toBeInTheDocument();
+});
+
+it.each([
+  [
+    "words are marked",
+    () => {
+      const words = screen.getByText("What are you doing here?").firstChild!;
+      window.getSelection()?.setBaseAndExtent(words, 0, words, 4);
+    },
+  ],
+  ["an editor is open", () => fireEvent.keyDown(row(), { key: "Enter" })],
+])("stands still while %s, and follows again after the jump to the latest line", async (_, work) => {
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(60);
+  // Unlike a browser, jsdom removes the selection when a row gets the focus.
+  vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => {});
+  vi.useFakeTimers();
+  const { say } = await openLive([translated()]);
+  const feed = screen.getByRole("feed");
+  const list = feed.firstElementChild as HTMLElement;
+  Object.defineProperty(feed, "scrollHeight", { get: () => Number.parseFloat(list.style.height) });
+  feed.scrollTo = (place?: ScrollToOptions | number) => {
+    feed.scrollTop = typeof place === "object" ? (place.top ?? 0) : 0;
+    feed.dispatchEvent(new Event("scroll"));
+  };
+  const end = () => feed.scrollHeight - feed.clientHeight;
+  // A selection is reported a moment later, and the list needs some frames to arrive.
+  const settle = () => act(() => vi.advanceTimersByTime(500));
+  const next = async (sequence: number) => {
+    await say(translated({ id: `${sequence}`, sequence }));
+    settle();
+  };
+  settle();
+  act(work);
+  settle();
+  const before = feed.scrollTop;
+  await next(2);
+  await next(3);
+  expect(feed.scrollTop).toBe(before);
+  fireEvent.click(screen.getByRole("button", { name: /^Jump to latest/ }));
+  settle();
+  expect(feed.scrollTop).toBe(end());
+  await next(4);
+  expect(feed.scrollTop).toBe(end());
 });
 
 it("stays at the newest line when the list gets smaller", async () => {
