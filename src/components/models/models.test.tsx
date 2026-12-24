@@ -6,8 +6,8 @@ import { testVoice } from "@/components/voices/testVoice";
 import { disconnect } from "@/stores/start";
 import { useVoices } from "@/stores/voices";
 import { readySetup, startApp } from "@/test/app";
-import { appError } from "@/test/backend";
-import type { DownloadProgress, LocalModel } from "@/types";
+import { appError, defaultSettings } from "@/test/backend";
+import type { Bootstrap, DownloadProgress, LocalModel } from "@/types";
 import { describeDownload } from "./describe";
 import { DownloadPanel } from "./download-panel";
 import { LocalModels } from "./local-models";
@@ -55,11 +55,16 @@ const progress = (modelId: string, state: DownloadProgress["state"], part = 0): 
  * The list changes like in the real backend: a finished download is installed, a deleted model is not.
  * Every voice model has one voice. `extras` are models that LINGUA works without.
  */
-async function open(ui: React.ReactNode, first: LocalModel[], extras: string[] = []) {
+async function open(
+  ui: React.ReactNode,
+  first: LocalModel[],
+  { extras = [], state }: { extras?: string[]; state?: Partial<Bootstrap> } = {},
+) {
   let models = first;
   const install = (id: string, installed: boolean) =>
     (models = models.map((entry) => (entry.id === id ? { ...entry, installed } : entry)));
   const backend = await startApp({
+    state,
     commands: {
       list_local_models: () => models,
       list_voices: () =>
@@ -164,6 +169,17 @@ it("offers the voices of a deleted model for download again", async () => {
   await waitFor(() => expect(ready()).toEqual(["b"]));
 });
 
+it.each([
+  { spoken: "th", target: "vi", warnings: 1 },
+  { spoken: "en", target: "th", warnings: 0 },
+])("judges a model that writes along by the spoken language, from $spoken into $target", async ({ spoken, target, warnings }) => {
+  const settings = defaultSettings();
+  settings.recognition.sourceLanguage = spoken;
+  settings.translation.targetLanguage = target;
+  await open(<LocalModels />, [model("words", "instant_text")], { state: { settings } });
+  expect(screen.queryAllByText("Does not know Thai")).toHaveLength(warnings);
+});
+
 it("downloads all missing models with one click and remembers the finished ones", async () => {
   const models = [model("a", "recognition"), model("t", "translation"), model("v", "voice")];
   const { backend, report, rerender } = await open(<DownloadPanel modelIds={["a", "t"]} />, models);
@@ -248,7 +264,7 @@ it("lists the quick packs by language, and the ones for the chosen languages fir
 
 it("offers with one click what makes LINGUA faster, and says when it is there", async () => {
   const models = [model("words", "instant_text"), pack("vi"), pack("ja"), model("s", "speaker_identification")];
-  const { backend, report } = await open(<SpeedOffer />, models, models.map(({ id }) => id));
+  const { backend, report } = await open(<SpeedOffer />, models, { extras: models.map(({ id }) => id) });
   expect(screen.getByRole("region")).toHaveTextContent("LINGUA can be faster. Two helpers write and translate");
   await userEvent.click(button("Download 580 MB"));
   expect(backend.argsOf("download_models")).toEqual([{ ids: ["words", "quick-vi", "quick-ja"] }]);
@@ -261,7 +277,7 @@ it("offers with one click what makes LINGUA faster, and says when it is there", 
 });
 
 it("does not offer the same again after a no", async () => {
-  const { unmount } = await open(<SpeedOffer />, [pack("vi")], ["quick-vi"]);
+  const { unmount } = await open(<SpeedOffer />, [pack("vi")], { extras: ["quick-vi"] });
   await userEvent.click(button("No, thanks"));
   expect(screen.queryByRole("region")).not.toBeInTheDocument();
   unmount();
