@@ -8,6 +8,7 @@
 //! A line can be translated again and again while it grows. Then only its new
 //! words are read, and the last translation is the draft of the next one.
 
+use super::repair::repaired;
 use super::text_model::{Shape, TextModel};
 use super::writer::{self, Answer, LanguageModel};
 use crate::onnx::{Graph, Result};
@@ -145,8 +146,11 @@ impl<M: LanguageModel> DialogueTranslator<M> {
 
         let draft = self.open.take().map_or(vec![], |open| open.answer);
         let (start, tokenizer) = (self.end_of_turns(), &self.tokenizer);
+        let written = |answer: &[i64]| -> Result<String> {
+            Ok(repaired(decoded(tokenizer, answer)?, &line, &request.target_language))
+        };
         let mut show = |answer: &[i64]| {
-            let text = decoded(tokenizer, answer)?;
+            let text = written(answer)?;
             // A letter can consist of several tokens. Until the last one it is a replacement sign.
             if !text.is_empty() && !text.ends_with('\u{fffd}') {
                 show(&text);
@@ -156,13 +160,13 @@ impl<M: LanguageModel> DialogueTranslator<M> {
         let (answer, translation) =
             match writer::answer(&mut self.model, start, &prompt, &draft, limit, stop, &mut show)? {
                 Answer::Complete(answer) => {
-                    let translation = decoded(tokenizer, &answer)?;
+                    let translation = written(&answer)?;
                     (answer, Some(translation))
                 }
                 Answer::Stopped(draft) => (draft, None),
                 Answer::TooLong(answer) => {
                     // It would spoil the lines after it.
-                    let translation = decoded(tokenizer, &answer)?;
+                    let translation = written(&answer)?;
                     self.start_over(&request.target_language)?;
                     return Ok(Some(translation));
                 }
@@ -509,6 +513,55 @@ mod tests {
         assert!(chat.ends_with(":\n\nok>OK"), "{chat}");
         translator.finish(&request("so", &[("hi", "HI"), ("ok", "OK")]));
         assert_eq!(translator.chat(), chat + "|<so>SO");
+    }
+
+    #[test]
+    fn the_chat_is_right_after_every_mix_of_requests() {
+        let mut translator = translator(loud);
+        let mut seed = 1u64;
+        let mut dice = |sides: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+            (seed >> 33) % sides
+        };
+        let mut finished: Vec<(String, String)> = vec![];
+        for _ in 0..300 {
+            let words: Vec<_> =
+                (0..=dice(5)).map(|_| ["yes", "no", "so", "good", "morning"][dice(5) as usize]).collect();
+            let has_term = dice(6) == 0;
+            let target = if dice(20) == 0 { "fr" } else { "vi" };
+            // The line grows, and most of the work on it is stopped.
+            for end in 1..=words.len() {
+                let context: Vec<_> = finished.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+                let mut line = request(&words[..end].join(" "), &context);
+                line.target_language = target.into();
+                if has_term {
+                    line.glossary.push(entry("so", "also", GlossaryKind::Term));
+                }
+                let (asked, runs) = (Cell::new(0), dice(12));
+                let stop = || end < words.len() && asked.replace(asked.get() + 1) == runs;
+                let answer = translator.translate(&line, &stop, &|_| ()).unwrap();
+                assert!(answer.is_none_or(|answer| answer == line.text.to_uppercase()), "{}", line.text);
+            }
+            let text = words.join(" ");
+            finished.push((text.clone(), text.to_uppercase()));
+            let chat = translator.chat();
+            let known = chat.split("|<").filter(|message| !message.is_empty()).map(|message| {
+                let (line, answer) = message.split_once('>').unwrap();
+                (line.rsplit('\n').next().unwrap().to_owned(), answer.to_owned())
+            });
+            let known: Vec<_> = known.collect();
+            assert!(known.len() <= MAX_LINES + 1 && finished.ends_with(&known), "{known:?}");
+            // The line before this one is always there.
+            assert!(known.len() > 1.min(finished.len() - 1), "{known:?}");
+            // The user corrects or deletes a line.
+            let last = finished.len() - 1;
+            match dice(10) {
+                0 => finished[last].1 = "Gut".into(),
+                1 => drop(finished.pop()),
+                2 if last > 0 => drop(finished.remove(last - 1)),
+                _ => {}
+            }
+        }
     }
 
     #[test]

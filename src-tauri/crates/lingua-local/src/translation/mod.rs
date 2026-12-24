@@ -4,6 +4,7 @@ mod automatic;
 mod dialogue;
 mod local;
 mod quick;
+mod repair;
 mod text_model;
 mod writer;
 
