@@ -119,6 +119,7 @@ const localModel = (id: string, kind: LocalModel["kind"]): LocalModel => ({
   name: id,
   description: "",
   languages: ["vi", "en"],
+  detectsLanguage: true,
   downloadBytes: 1,
   license: "MIT",
   licenseUrl: null,

@@ -21,6 +21,7 @@ const model = (id: string, kind: LocalModel["kind"], change: Partial<LocalModel>
   name: `Model ${id}`,
   description: "",
   languages: ["en", "vi"],
+  detectsLanguage: false,
   downloadBytes: 500_000_000,
   license: "MIT",
   licenseUrl: null,

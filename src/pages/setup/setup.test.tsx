@@ -19,6 +19,7 @@ const model = (id: string, kind: LocalModelKind, installed: boolean): LocalModel
   name: `Model ${id}`,
   description: "",
   languages: [],
+  detectsLanguage: true,
   downloadBytes: 500_000_000,
   license: "MIT",
   licenseUrl: null,

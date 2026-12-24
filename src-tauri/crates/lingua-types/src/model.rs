@@ -28,6 +28,8 @@ pub struct LocalModel {
     pub description: String,
     /// LINGUA language codes. Empty means multilingual.
     pub languages: Vec<String>,
+    /// Tells by itself which of its languages is spoken. False for everything but speech recognition.
+    pub detects_language: bool,
     #[ts(type = "number")]
     pub download_bytes: u64,
     pub license: String,

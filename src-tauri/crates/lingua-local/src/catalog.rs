@@ -2,6 +2,7 @@
 
 mod quick;
 
+use crate::recognition::RecognitionModel;
 use lingua_types::{LocalModel, LocalModelKind};
 use std::sync::LazyLock;
 
@@ -47,6 +48,7 @@ impl CatalogEntry {
             name: self.name.into(),
             description: self.description.into(),
             languages: self.languages.iter().map(|l| (*l).into()).collect(),
+            detects_language: RecognitionModel::from_id(self.id).is_some_and(|m| m.capabilities().language_detection),
             download_bytes: self.download_bytes(),
             license: self.license.into(),
             license_url: Some(self.license_url.into()),
@@ -686,6 +688,14 @@ mod tests {
         ] {
             assert_eq!(CATALOG.iter().filter(|e| e.kind == kind && e.recommended).count(), 1, "{kind:?}");
         }
+    }
+
+    #[test]
+    fn a_model_says_whether_it_tells_the_language() {
+        let detects = |id: &str| find(id).unwrap().describe(true).detects_language;
+        assert!(detects("cohere-transcribe-2-nano") && detects("qwen3-asr-0.6b"));
+        assert!(!detects("parakeet-tdt-0.6b-v3"), "it takes everything for a European language");
+        assert!(!detects("supertonic-3"));
     }
 
     #[test]

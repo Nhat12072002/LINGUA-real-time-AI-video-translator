@@ -43,6 +43,7 @@ export const testModel = (id: string, change: Partial<LocalModel> = {}): LocalMo
   name: id,
   description: "",
   languages: [],
+  detectsLanguage: false,
   downloadBytes: 64_000_000,
   license: "MIT",
   licenseUrl: null,

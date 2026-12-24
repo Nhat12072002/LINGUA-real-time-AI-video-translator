@@ -8,7 +8,11 @@ export type LocalModel = { id: string, kind: LocalModelKind, name: string, descr
 /**
  * LINGUA language codes. Empty means multilingual.
  */
-languages: Array<string>, downloadBytes: number, license: string, licenseUrl: string | null, sourceUrl: string, 
+languages: Array<string>, 
+/**
+ * Tells by itself which of its languages is spoken. False for everything but speech recognition.
+ */
+detectsLanguage: boolean, downloadBytes: number, license: string, licenseUrl: string | null, sourceUrl: string, 
 /**
  * 1 to 5, measured on a 6-core laptop CPU.
  */
