@@ -1,8 +1,21 @@
 //! Digits in words, for voices that cannot read them.
 
-use crate::sentences::GERMAN_MONTHS;
 use crate::speech::icu;
 
+const GERMAN_MONTHS: [&str; 12] = [
+    "Januar",
+    "Februar",
+    "März",
+    "April",
+    "Mai",
+    "Juni",
+    "Juli",
+    "August",
+    "September",
+    "Oktober",
+    "November",
+    "Dezember",
+];
 const SPANISH_ORDER: [&str; 10] =
     ["primer", "segund", "tercer", "cuart", "quint", "sext", "séptim", "octav", "noven", "décim"];
 

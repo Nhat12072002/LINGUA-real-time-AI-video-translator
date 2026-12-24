@@ -19,6 +19,8 @@ const LONGEST: usize = 200;
 const FREQUENT: usize = 4000;
 
 pub struct Student {
+    /// The language it reads.
+    from: String,
     network: Network,
     source: Tokens,
     /// `None` when both languages share one vocabulary.
@@ -41,7 +43,8 @@ impl Student {
         let (model, shortlist) = (read("model", "intgemm.alphas.bin")?, read("lex.50.50", "s2t.bin")?);
         let student = Self::new(model, &shortlist, &vocabularies.0, vocabularies.1.as_deref())
             .ok_or_else(|| Error::new(ErrorKind::InvalidData, "not a model that LINGUA can use"))?;
-        Ok(Self { phrases: phrases::of(direction), ..student })
+        let from = direction.get(..2).unwrap_or_default().to_owned();
+        Ok(Self { from, phrases: phrases::of(direction), ..student })
     }
 
     fn new(model: Vec<u8>, shortlist: &[u8], source: &[u8], target: Option<&[u8]>) -> Option<Self> {
@@ -54,14 +57,15 @@ impl Student {
         let (from, to) = network.vocabularies();
         let shortlist = Shortlist::read(shortlist, from, to)?.allowing(FREQUENT.min(to));
         let fits = source.count() <= from && target.as_ref().unwrap_or(&source).count() <= to;
-        fits.then(|| Self { network, source, target, shortlist, phrases: &[], work: Work::default() })
+        let (from, work) = (String::new(), Work::default());
+        fits.then_some(Self { from, network, source, target, shortlist, phrases: &[], work })
     }
 
     /// Translates sentence by sentence, because the models have never seen two at once and often
     /// forget one of them.
     pub fn translate(&mut self, text: &str) -> String {
         let mut result = String::new();
-        for sentence in sentences::split(text) {
+        for sentence in sentences::split(text, &self.from) {
             let translation = phrases::translate(self.phrases, sentence).unwrap_or_else(|| self.sentence(sentence));
             let translation = tidy(sentence, &translation);
             // Chinese and Japanese have no space between sentences.

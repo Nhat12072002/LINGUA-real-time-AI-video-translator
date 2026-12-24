@@ -7,7 +7,7 @@ use super::write::{Speech, Writer};
 use crate::queue::{Heard, HeardKind};
 use lingua_audio::capture::{CaptureEvent, CaptureStream};
 use lingua_audio::dsp::level::{LevelControl, Meter};
-use lingua_audio::dsp::segmenter::{Fresh, SegmentEnd, SegmentEvent, Segmenter, SegmenterConfig};
+use lingua_audio::dsp::segmenter::{Fresh, SegmentEvent, Segmenter, SegmenterConfig};
 use lingua_audio::dsp::{FRAME_LEN, SPEECH_RATE, rms};
 use lingua_providers::{Live, VoiceDetector};
 use lingua_types::{AppError, AudioLevels, CaptureSource, ErrorCode, LatencyMode, NoticeLevel};
@@ -254,7 +254,7 @@ fn heard(event: SegmentEvent, loudest: &mut f32) -> Heard {
             end_ms,
             samples: samples.into(),
             level: std::mem::take(loudest),
-            kind: HeardKind::Final { cut: end == SegmentEnd::MaxLength },
+            kind: HeardKind::Final { end },
             written: None,
         },
         SegmentEvent::Discarded { index } => {

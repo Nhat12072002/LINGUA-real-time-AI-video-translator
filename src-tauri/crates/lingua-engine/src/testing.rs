@@ -97,6 +97,8 @@ impl Recorder {
 pub enum Take {
     /// Somebody speaks for so many milliseconds.
     Speech(u32),
+    /// A little quieter, but no gap between two words.
+    Murmur(u32),
     Silence(u32),
     /// Nothing is heard until the test calls [`FakeSound::go_on`].
     Gate,
@@ -159,6 +161,7 @@ impl Sound for FakeSound {
             for take in takes {
                 let (ms, level) = match take {
                     Take::Speech(ms) => (ms, 0.1),
+                    Take::Murmur(ms) => (ms, 0.08),
                     Take::Silence(ms) => (ms, 0.0),
                     Take::Gate => {
                         let one_less = |n: usize| n.checked_sub(1);

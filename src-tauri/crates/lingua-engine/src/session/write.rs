@@ -13,6 +13,7 @@ use crate::board::Work;
 use crate::queue::{Heard, HeardKind, Written};
 use crate::text;
 use lingua_audio::dsp::SPEECH_RATE;
+use lingua_audio::dsp::segmenter::SegmentEnd;
 use lingua_providers::{Live, Recognition, Token};
 use lingua_types::{AppError, AppResult, LatencyMode, Word, is_dense_script};
 use std::ops::Range;
@@ -122,9 +123,13 @@ fn run(session: &Session, mut lines: Lines, sounds: &Receiver<Sound>) -> u64 {
                 lines.speech(&speech, &rules, &mut out)
             }
             Sound::Line(heard) => {
-                let ends = !matches!(heard.kind, HeardKind::Preview { .. } | HeardKind::Final { cut: true });
+                let goes_on = match heard.kind {
+                    HeardKind::Preview { .. } => true,
+                    HeardKind::Final { end } => end.goes_on(),
+                    HeardKind::Discarded => false,
+                };
                 let result = lines.line(&heard, &rules, &mut out);
-                if ends {
+                if !goes_on {
                     skipping = false;
                     busy = None;
                 }
@@ -275,10 +280,13 @@ impl Lines {
         match heard.kind {
             // The words show the open line.
             HeardKind::Preview { .. } => {}
-            HeardKind::Final { cut: true } if is_draft => self.split(heard, out),
-            // The ears had to cut somewhere. The text knows a better place.
-            HeardKind::Final { cut: true } => {}
-            HeardKind::Final { cut: false } => {
+            HeardKind::Final { end } if end.goes_on() => {
+                // Without a draft, the text knows a better place than the ears.
+                if is_draft {
+                    self.split(heard, out);
+                }
+            }
+            HeardKind::Final { .. } => {
                 let started = Instant::now();
                 let result = if self.open.is_some() { self.live.writer.finish() } else { Ok(()) };
                 if result.is_ok() {
@@ -388,7 +396,7 @@ impl Lines {
             end_ms,
             samples: std::mem::replace(&mut open.samples, rest).into(),
             level: open.level,
-            kind: HeardKind::Final { cut: false },
+            kind: HeardKind::Final { end: SegmentEnd::Pause },
             written: Some(Written { recognition, took_ms }),
         });
         self.index += 1;
@@ -467,7 +475,7 @@ mod tests {
         }
 
         fn pause(&mut self) {
-            self.line(0, HeardKind::Final { cut: false }, self.now_ms);
+            self.line(0, HeardKind::Final { end: SegmentEnd::Pause }, self.now_ms);
         }
 
         /// Number of the line, and its text.
@@ -555,7 +563,7 @@ mod tests {
     fn the_ears_may_cut_but_the_text_goes_on() {
         let mut desk = Desk::new(vec![vec![(200, " Nobody"), (600, " knows")]], false);
         desk.speak(0, 640);
-        desk.line(0, HeardKind::Final { cut: true }, 1_400);
+        desk.line(0, HeardKind::Final { end: SegmentEnd::MaxLength }, 1_400);
         desk.speak(1, 640);
         desk.pause();
         assert_eq!(desk.texts(true), [line(0, "Nobody knows")]);
@@ -579,10 +587,10 @@ mod tests {
         desk.speak(4, 1_536);
         assert_eq!(desk.texts(false).last(), Some(&line(4, "Where have you been? I waited.")));
         // The ears cut before the second sentence.
-        desk.line(4, HeardKind::Final { cut: true }, 1_800);
+        desk.line(4, HeardKind::Final { end: SegmentEnd::MaxLength }, 1_800);
         let shown = desk.texts(false);
         assert_eq!(shown[shown.len() - 2..], [line(4, "Where have you been?"), line(5, "I waited.")]);
-        desk.line(5, HeardKind::Final { cut: false }, 2_536);
+        desk.line(5, HeardKind::Final { end: SegmentEnd::Pause }, 2_536);
         desk.speak(6, 640);
         assert_eq!(desk.texts(false).last(), Some(&line(6, "Yes")));
         desk.line(6, HeardKind::Discarded, 0);
@@ -596,7 +604,7 @@ mod tests {
         // The word "been?" is written after the ears have finished its line.
         let mut desk = Desk::new(vec![vec![(200, " Where have you"), (900, " been?"), (1_100, " I waited.")]], true);
         desk.speak(0, 1_088);
-        desk.line(0, HeardKind::Final { cut: true }, 2_000);
+        desk.line(0, HeardKind::Final { end: SegmentEnd::MaxLength }, 2_000);
         assert_eq!(desk.texts(false), [line(0, "Where have you"), line(0, "Where have you")]);
         desk.speak(1, 512);
         assert_eq!(desk.texts(false).last(), Some(&line(1, "I waited.")));
@@ -608,7 +616,7 @@ mod tests {
         let mut desk = Desk::new(vec![vec![(200, " Where are"), (700, " you?")], vec![(200, " Here.")]], true);
         desk.speak(0, 768);
         assert_eq!(desk.texts(false), [line(0, "Where are")]);
-        desk.line(0, HeardKind::Final { cut: false }, 1_768);
+        desk.line(0, HeardKind::Final { end: SegmentEnd::Pause }, 1_768);
         assert_eq!(desk.texts(false).last(), Some(&line(0, "Where are you?")));
         desk.speak(1, 640);
         assert_eq!(desk.texts(false).last(), Some(&line(1, "Here.")));

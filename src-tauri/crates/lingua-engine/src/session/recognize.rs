@@ -10,6 +10,7 @@ use crate::language;
 use crate::queue::{Heard, HeardKind, Written};
 use crate::text::{self, Piece};
 use lingua_audio::dsp::pitch;
+use lingua_audio::dsp::segmenter::SegmentEnd;
 use lingua_providers::{Recognition, RecognitionRequest};
 use lingua_types::{
     AppError, ErrorCode, LatencyMode, SegmentLatency, Settings, TranscriptSegment, TranscriptionStatus,
@@ -37,13 +38,21 @@ fn first_line(index: u64) -> i64 {
 }
 
 pub(super) async fn run(session: Arc<Session>) {
-    let mut desk =
-        Desk { session, partials: BTreeMap::new(), done: 0, latest: None, carried: None, early: vec![], pace: 0.0 };
+    let mut desk = Desk {
+        session,
+        partials: BTreeMap::new(),
+        done: 0,
+        latest: None,
+        carried: None,
+        early: vec![],
+        pace: 0.0,
+        level: 0.0,
+    };
     while let Some(heard) = desk.next().await {
         match heard.kind {
             HeardKind::Preview { .. } if heard.written.is_some() => desk.words(heard),
             HeardKind::Preview { settled } => desk.preview(heard, settled).await,
-            HeardKind::Final { cut } => desk.line(heard, cut).await,
+            HeardKind::Final { end } => desk.line(heard, end).await,
             HeardKind::Discarded => {
                 desk.finish(heard.index);
                 desk.publish_carried();
@@ -95,6 +104,8 @@ struct Desk {
     early: Vec<Early>,
     /// Seconds of work per second of audio, averaged.
     pace: f32,
+    /// Loudness of the lines so far, averaged.
+    level: f32,
 }
 
 impl Desk {
@@ -275,7 +286,7 @@ impl Desk {
         self.drop_partials(first_line(self.done));
     }
 
-    async fn line(&mut self, mut heard: Heard, cut: bool) {
+    async fn line(&mut self, mut heard: Heard, end: SegmentEnd) {
         let session = self.session.clone();
         let settings = session.settings();
         self.drop_partials(first_line(heard.index));
@@ -312,10 +323,11 @@ impl Desk {
 
         let duration_ms = heard.end_ms - heard.start_ms;
         let text = text::clean(&recognition.text);
-        if text.is_empty() || text::is_implausible(&text, duration_ms, heard.level) {
+        if text.is_empty() || text::is_implausible(&text, duration_ms, heard.level, self.level) {
             self.finish(heard.index);
             return self.publish_carried();
         }
+        self.level = if self.level == 0.0 { heard.level } else { self.level * 0.8 + heard.level * 0.2 };
         let origin = Origin {
             language: self.language(&recognition, &text, duration_ms),
             speaker_id: print.and_then(|p| self.speaker(&p, &heard)),
@@ -325,7 +337,10 @@ impl Desk {
             Some(c) => (text::join(&c.text, &text), c.start_ms, vec![]),
             None => (text, heard.start_ms, placed(recognition.words, &heard)),
         };
-        let (complete, unfinished) = if cut { text::split_unfinished(&text) } else { (text.as_str(), "") };
+        // Recognisers put a full stop at the end of nearly every text. Before a gap it is a real one.
+        let is_whole = text::is_complete(&text) && heard.speech_end_ms < heard.end_ms;
+        let is_cut = end == SegmentEnd::MaxLength && !is_whole;
+        let (complete, unfinished) = if is_cut { text::split_unfinished(&text) } else { (text.as_str(), "") };
         let end_ms = text::moment_after(complete, &text, start_ms, heard.end_ms);
         let pieces = text::split_long(complete, start_ms, end_ms);
         let mut sequence = first_line(heard.index);
