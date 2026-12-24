@@ -100,14 +100,15 @@ impl Drop for OriginalVolume {
 /// Serves one control after the other. In between it restores what is left to restore, because an
 /// application that was closed while it was low may come back at any time.
 fn look_after<M: Mixer>(mut keeper: Keeper<M>, controls: &Receiver<Control>, look_again: Duration) {
-    let mut wait = Duration::ZERO;
+    let mut pause = Duration::ZERO;
     loop {
+        let wait = if keeper.ledger.changes.is_empty() { Duration::MAX } else { pause };
         match controls.recv_timeout(wait) {
             Ok(control) => serve(&mut keeper, &control),
             Err(RecvTimeoutError::Timeout) => keeper.restore(),
             Err(RecvTimeoutError::Disconnected) => return,
         }
-        wait = if keeper.ledger.changes.is_empty() { Duration::MAX } else { look_again };
+        pause = look_again;
     }
 }
 
@@ -183,6 +184,12 @@ struct Slider {
     volume: f32,
 }
 
+impl Slider {
+    fn session(&self) -> Session {
+        (self.instance.clone(), self.process_id)
+    }
+}
+
 /// The part of the Windows mixer that is needed here. Replaced by a fake in tests.
 trait Mixer {
     /// Looks for the sessions of this moment. LINGUA listens to those of the `target`.
@@ -253,18 +260,21 @@ impl Mixer for WindowsMixer {
 /// Difference that is rounding and not a moved slider.
 const SAME: f32 = 0.004;
 
+/// The instance of a session, and the process that began it.
+type Session = (String, u32);
+
 /// What LINGUA did to the volume of one session.
 struct Change {
-    /// The instance and the process of the session. `None` when it is over: then the entry only
-    /// matters because Windows gives a new session the volume of an earlier one of its program.
-    session: Option<(String, u32)>,
+    /// `None` when the session is over. Then the entry only matters because Windows gives a new
+    /// session the volume of an earlier one of its program.
+    session: Option<Session>,
     program: String,
     /// The volume the user chose.
     original: f32,
     /// The volume LINGUA set. Unknown while it moves, because the journal is not written for every step.
     ours: Option<f32>,
-    /// Processes of the program that played after this session was over.
-    later: HashSet<u32>,
+    /// Sessions of the program that were open after this one was over.
+    later: HashSet<Session>,
 }
 
 impl Change {
@@ -291,7 +301,7 @@ struct Ledger {
 }
 
 /// A [`Change`] in the file.
-type Entry = (Option<(String, u32)>, String, f32, Option<f32>);
+type Entry = (Option<Session>, String, f32, Option<f32>);
 
 impl Ledger {
     fn load(path: PathBuf) -> Self {
@@ -373,18 +383,22 @@ impl<M: Mixer> Keeper<M> {
     /// Finds out which sessions are open, and forgets those that are over and no longer matter.
     ///
     /// Windows remembers the volume of the session of a program that ended last. So the entry of a
-    /// session is needed until a process that played later has ended too.
+    /// session is needed until one that was open later is over too.
     fn look(&mut self, target: Option<VolumeTarget>) {
         self.mixer.refresh(target);
         let open = self.mixer.sliders();
         let Self { mixer, ledger, .. } = self;
+        // As long as its process runs, a session can come back with the volume it had.
+        let is_over = |(instance, process_id): &Session| {
+            !open.iter().any(|s| s.instance == *instance) && !mixer.is_running(*process_id)
+        };
         ledger.changes.retain_mut(|change| {
-            if change.session.as_ref().is_some_and(|(_, process_id)| mixer.is_running(*process_id)) {
+            if change.session.as_ref().is_some_and(|s| !is_over(s)) {
                 return true;
             }
             change.session = None;
-            let is_replaced = change.later.iter().any(|id| !mixer.is_running(*id));
-            change.later.extend(open.iter().filter(|s| s.program == change.program).map(|s| s.process_id));
+            let is_replaced = change.later.iter().any(is_over);
+            change.later.extend(open.iter().filter(|s| s.program == change.program).map(Slider::session));
             !is_replaced
         });
     }
@@ -420,7 +434,7 @@ impl<M: Mixer> Keeper<M> {
             };
             let wanted = original * level;
             self.ledger.changes.push(Change {
-                session: Some((slider.instance.clone(), slider.process_id)),
+                session: Some(slider.session()),
                 program: slider.program.clone(),
                 original,
                 ours: (now == wanted).then_some(wanted),
@@ -501,6 +515,8 @@ mod tests {
         /// Whether a session ends when the player stops, or only together with its window.
         ends_with_playing: bool,
         opened: u32,
+        /// Processes that ended while others went on with their session.
+        ended: HashSet<u32>,
     }
 
     impl FakeMixer {
@@ -590,7 +606,8 @@ mod tests {
         }
 
         fn is_running(&self, process_id: u32) -> bool {
-            self.world().windows.values().any(|(s, _)| s.process_id == process_id)
+            let world = self.world();
+            !world.ended.contains(&process_id) && world.windows.values().any(|(s, _)| s.process_id == process_id)
         }
     }
 
@@ -690,6 +707,22 @@ mod tests {
         assert_eq!(mixer.get(&film), 0.7 * 0.2);
         k.restore();
         assert_eq!(mixer.get(&film), 0.7);
+    }
+
+    #[test]
+    fn a_session_can_outlive_the_process_that_began_it() {
+        let (mixer, path) = setup("outlives");
+        let chrome = mixer.open_at("chrome", 0.7);
+        let mut k = keeper(&mixer, &path);
+        k.apply(0.2, false);
+        mixer.world().ended.insert(1);
+        for _ in 0..2 {
+            k.look(None);
+            k.apply(0.2, false);
+            assert_eq!(mixer.get(&chrome), 0.7 * 0.2);
+        }
+        k.restore();
+        assert_eq!(mixer.get(&chrome), 0.7);
     }
 
     #[test]
