@@ -10,6 +10,7 @@ import { disconnect } from "./start";
 import {
   automaticVoice,
   chooseVoice,
+  downloadModel,
   playSamples,
   refreshVoices,
   reloadVoices,
@@ -50,6 +51,23 @@ const download = (modelId: string, state: DownloadState) =>
     type: "download",
     progress: { modelId, state, downloadedBytes: 1, totalBytes: 1, bytesPerSecond: 0, error: null },
   }) as const;
+
+it("names the rules of a model when its download starts", async () => {
+  const strict = testModel("strict", { name: "Strict", license: "OpenRAIL-M", licenseUrl: "https://example.com/rules" });
+  const { backend } = await open({
+    commands: { list_local_models: () => [testModel("piper"), strict], download_models: () => null, open_url: () => null },
+  });
+  toast.info.mockClear();
+  downloadModel("piper");
+  expect(toast.info).not.toHaveBeenCalled();
+  downloadModel("strict");
+  expect(backend.argsOf("download_models")).toEqual([{ ids: ["piper"] }, { ids: ["strict"] }]);
+  const [title, { duration, action }] = toast.info.mock.calls[0]!;
+  expect(title).toBe("With this download you accept the rules of use of Strict.");
+  expect(duration).toBeGreaterThan(10_000);
+  action.onClick();
+  expect(backend.argsOf("open_url")).toEqual([{ url: "https://example.com/rules" }]);
+});
 
 it("asks for the list once, however many components need it", async () => {
   const { backend } = await open();

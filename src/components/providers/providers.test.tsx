@@ -2,6 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { testModel } from "@/components/voices/testVoice";
 import { getBackend } from "@/stores/backend";
 import { routerStore } from "@/stores/router";
 import { settingsSaved, updateSection } from "@/stores/settings";
@@ -640,6 +641,13 @@ it("names who speaks a language that the voices of this computer lack", async ()
   expect(await within(need).findByText(/Providers that support Thai: Azure Speech\.$/)).toBeInTheDocument();
   // The reason is said once, by the backend.
   expect(screen.queryByText(/do not know Thai/)).not.toBeInTheDocument();
+});
+
+it("names the rules of a missing voice before its download", async () => {
+  const state = notReady("speech", appError("model_not_installed", "A voice is missing."), ["strict"]);
+  const strict = testModel("strict", { license: "OpenRAIL-M", licenseUrl: "https://example.com/rules" });
+  await open(<SetupNeed state={state} />, { commands: { list_local_models: () => [strict] } });
+  expect(await screen.findByRole("link", { name: "rules of use" })).toBeInTheDocument();
 });
 
 it("offers the automatic model when the chosen one does not know the language", async () => {

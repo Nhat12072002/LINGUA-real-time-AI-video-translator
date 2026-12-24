@@ -2,6 +2,7 @@ import { Download, KeyRound, Laptop, Pencil, RotateCw, Shuffle, TriangleAlert } 
 import { useState } from "react";
 import { TotalProgress, useModelSet } from "@/components/models/download-panel";
 import { cancelDownload, useStartDownloads } from "@/components/models/store";
+import { UseRules } from "@/components/models/use-rules";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { ExternalLink } from "@/components/ui/external-link";
@@ -109,6 +110,7 @@ function MissingModels({ state, offerChoice, className }: SetupNeedProps) {
           </div>
         )}
       </div>
+      <UseRules models={open} className="mt-3 pl-6.5" />
       {sum.active > 0 && (
         <div className="mt-3 pl-6.5">
           <TotalProgress sum={sum} />

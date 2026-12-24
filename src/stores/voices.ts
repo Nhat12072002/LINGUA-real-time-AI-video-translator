@@ -2,7 +2,8 @@
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { ipc, toAppError } from "@/lib/ipc";
-import { showError } from "@/lib/notify";
+import { RULES_IN_SHORT, rulesOf } from "@/lib/model-rules";
+import { showError, showNotice } from "@/lib/notify";
 import type { AppError, LatencyMode, LocalModel, Voice, VoiceRef } from "@/types";
 import { appStore, type Backend, getBackend, useBackend } from "./backend";
 import { settingsSaved, updateSettings, useSettings } from "./settings";
@@ -280,6 +281,18 @@ export async function playSamples(voices: readonly VoiceRef[], language: string,
 
 // Models
 
-/** Progress arrives in `backend.downloads`. */
-export const downloadModel = (id: string) => void ipc.downloadModels([id]).catch(showError);
+/**
+ * Progress arrives in `backend.downloads`. A button beside a voice has no room for the rules of its model, so a notice
+ * names them.
+ */
+export function downloadModel(id: string) {
+  void ipc.downloadModels([id]).catch(showError);
+  const model = voicesStore.getState().models.find((known) => known.id === id);
+  const rules = model && rulesOf(model);
+  if (!rules) return;
+  showNotice(
+    { level: "info", title: `With this download you accept the rules of use of ${model.name}.`, message: RULES_IN_SHORT, code: null },
+    { label: "Read the rules", onClick: () => void ipc.openUrl(rules).catch(showError) },
+  );
+}
 export const cancelDownload = (id: string) => void ipc.cancelDownload(id).catch(showError);
