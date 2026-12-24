@@ -191,6 +191,16 @@ it("shows a dash until something is measured, and marks lines that were given up
   expect(performance()).not.toHaveTextContent("Processor");
 });
 
+it("does not call a time the slowest when single lines took longer", async () => {
+  const { backend } = await openPage({ state: { status: exampleStatus("listening") } });
+  const recognition = { lastMs: 3200, averageMs: 700, p95Ms: 1400, samples: 60 };
+  await act(() => backend.emit({ type: "metrics", metrics: { ...metrics, recognition } }));
+  expect(within(performance()).getByTitle(/^Time to understand a line/)).toHaveAttribute(
+    "title",
+    "Time to understand a line. Average 700 ms, last 3.2 s. The slowest 5% took 1.4 s or longer.",
+  );
+});
+
 it("has no numbers before the first session", async () => {
   await openPage();
   expect(screen.queryByLabelText("Performance")).not.toBeInTheDocument();

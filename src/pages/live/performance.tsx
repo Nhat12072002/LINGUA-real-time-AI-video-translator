@@ -42,7 +42,7 @@ function Item({ name, title, value, working, isWarning }: ItemProps) {
 const describe = (what: string, stage: StageLatency | undefined) =>
   stage?.averageMs == null
     ? `${what}. Nothing measured yet.`
-    : `${what}. Average ${formatLatency(stage.averageMs)}, last ${formatLatency(stage.lastMs)}, slowest ${formatLatency(stage.p95Ms)}.`;
+    : `${what}. Average ${formatLatency(stage.averageMs)}, last ${formatLatency(stage.lastMs)}. The slowest 5% took ${formatLatency(stage.p95Ms)} or longer.`;
 
 const NETWORK: Record<NetworkState, string> = { not_needed: "Not needed", online: "Online", offline: "Offline" };
 
