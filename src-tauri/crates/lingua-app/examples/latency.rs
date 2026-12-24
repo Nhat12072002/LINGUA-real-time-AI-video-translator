@@ -3,12 +3,13 @@
 //! ```text
 //! cargo run --release -p lingua-app --example latency -- <speech.wav> --to en [--from vi]
 //!     [--voice] [--mode low_latency|balanced|accuracy] [--local <folder that contains "models">]
-//!     [--threads 4] [--texts]
+//!     [--threads 4] [--repeat 20] [--texts]
 //! ```
 //!
 //! The recording goes through the real engine and the real models at the speed of
 //! real time. Nothing is played and nothing is recorded. All times are counted from
-//! the moment the words were said, so they are what a viewer notices.
+//! the moment the words were said, so they are what a viewer notices. With `--repeat`
+//! the session lasts as long as a film, which shows whether it needs more and more memory.
 
 use lingua_app::{App, Paths, Surroundings, Windows};
 use lingua_audio::capture::{CaptureControl, CaptureStream};
@@ -18,8 +19,8 @@ use lingua_audio::volume::VolumeTarget;
 use lingua_engine::ports::{OriginalSound, Sound, VoiceOutput};
 use lingua_store::MemoryKeyStore;
 use lingua_types::{
-    AppEvent, AppResult, AudioLevels, CaptureInfo, CaptureSource, EngineState, LatencyMode, TranscriptSegment,
-    TranscriptionStatus, TranslationStatus, VoiceStatus,
+    AppEvent, AppResult, AudioLevels, CaptureInfo, CaptureSource, EngineMetrics, EngineState, LatencyMode,
+    TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceStatus,
 };
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -41,6 +42,7 @@ struct Options {
     mode: LatencyMode,
     local: PathBuf,
     threads: Option<u8>,
+    repeat: usize,
     texts: bool,
 }
 
@@ -53,6 +55,7 @@ fn options() -> Result<Options, String> {
         mode: LatencyMode::default(),
         local: std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_default().join("app.lingua.desktop"),
         threads: None,
+        repeat: 1,
         texts: false,
     };
     let mut arguments = std::env::args().skip(1);
@@ -64,6 +67,7 @@ fn options() -> Result<Options, String> {
             "--voice" => o.voice = true,
             "--local" => o.local = value()?.into(),
             "--threads" => o.threads = Some(value()?.parse().map_err(|_| "--threads needs a number")?),
+            "--repeat" => o.repeat = value()?.parse().map_err(|_| "--repeat needs a number")?,
             "--texts" => o.texts = true,
             "--mode" => {
                 o.mode = match value()?.as_str() {
@@ -88,6 +92,8 @@ struct Diary {
     listening: AtomicBool,
     file_is_over: AtomicBool,
     lines: Mutex<BTreeMap<i64, Vec<(i64, TranscriptSegment)>>>,
+    /// One for every second.
+    metrics: Mutex<Vec<EngineMetrics>>,
 }
 
 impl Diary {
@@ -97,6 +103,10 @@ impl Diary {
 
     fn lines(&self) -> std::sync::MutexGuard<'_, BTreeMap<i64, Vec<(i64, TranscriptSegment)>>> {
         self.lines.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn metrics(&self) -> std::sync::MutexGuard<'_, Vec<EngineMetrics>> {
+        self.metrics.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn is_settled(&self) -> bool {
@@ -122,6 +132,7 @@ impl Windows for Diary {
             AppEvent::Status { status } if status.state == EngineState::Listening => {
                 self.listening.store(true, Ordering::Relaxed);
             }
+            AppEvent::Metrics { metrics } => self.metrics().push(metrics),
             AppEvent::Notice { notice } => {
                 eprintln!("! {} {}", notice.title, notice.message.unwrap_or_default());
             }
@@ -215,7 +226,7 @@ impl OriginalSound for NoVolume {
 fn main() -> Result<(), String> {
     let o = options()?;
     let (samples, rate) = wav::decode(&std::fs::read(&o.file).map_err(|e| e.to_string())?).map_err(|e| e.message)?;
-    let samples: Arc<[f32]> = resample(&samples, rate, SPEECH_RATE).into();
+    let samples: Arc<[f32]> = resample(&samples, rate, SPEECH_RATE).repeat(o.repeat).into();
     let seconds = samples.len() as f32 / SPEECH_RATE as f32;
     let runtime = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
     let data = std::env::temp_dir().join(format!("lingua-latency-{}", std::process::id()));
@@ -287,15 +298,18 @@ impl Delays {
 
 fn report(diary: &Diary, seconds: f32, texts: bool) {
     let (mut live, mut live_translation) = (Delays::default(), Delays::default());
-    let (mut original, mut first, mut whole, mut voice) =
-        (Delays::default(), Delays::default(), Delays::default(), Delays::default());
-    println!(
-        "\n  said (s)        original   translation begins   complete   voice     (seconds after the end of the line)"
-    );
+    let (mut original, mut first, mut whole) = (Delays::default(), Delays::default(), Delays::default());
+    let (mut order, mut ready, mut voice) = (Delays::default(), Delays::default(), Delays::default());
+    println!("\n                             translation        voice                 (seconds after the end");
+    println!("  said (s)        original   begins  complete   ordered  ready  heard  of the line)");
     for states in diary.lines().values() {
         let Some((_, last)) = states.last() else { continue };
         let when =
             |wanted: &dyn Fn(&TranscriptSegment) -> bool| states.iter().find(|(_, l)| wanted(l)).map(|(at, _)| *at);
+        // A line can be complete for a moment, and then the speaker goes on.
+        let for_good = |wanted: &dyn Fn(&TranscriptSegment) -> bool| {
+            states.iter().rev().take_while(|(_, l)| wanted(l)).last().map(|(at, _)| *at)
+        };
         let after = |at: Option<i64>| at.map(|at| at - last.end_ms);
         let final_text = |l: &TranscriptSegment| l.transcription_status == TranscriptionStatus::Final;
         // While somebody speaks: how old are the newest words that the text knows?
@@ -308,14 +322,15 @@ fn report(diary: &Diary, seconds: f32, texts: bool) {
             }
         }
         println!(
-            "  {:>5.1} to {:>5.1}  {:>8}   {:>18}   {:>8}   {:>5}   {:?}",
+            "  {:>5.1} to {:>5.1}  {:>8}   {:>6}  {:>8}   {:>7}  {:>5}  {:>5}",
             last.start_ms as f32 / 1000.0,
             last.end_ms as f32 / 1000.0,
             original.add(after(when(&final_text))),
             first.add(after(when(&|l| l.translated_text.is_some()))),
-            whole.add(after(when(&|l| l.translation_status == TranslationStatus::Done))),
+            whole.add(after(for_good(&|l| l.translation_status == TranslationStatus::Done))),
+            order.add(after(when(&|l| l.voice_status == VoiceStatus::Generating))),
+            ready.add(after(when(&|l| l.voice_status == VoiceStatus::Ready))),
             voice.add(after(when(&|l| l.voice_status == VoiceStatus::Playing))),
-            last.latency,
         );
         if texts {
             println!("      {}\n      {}", last.original_text, last.translated_text.as_deref().unwrap_or("-"));
@@ -327,5 +342,18 @@ fn report(diary: &Diary, seconds: f32, texts: bool) {
     println!("original text of a line    {}", original.summary());
     println!("translation begins         {}", first.summary());
     println!("translation is complete    {}", whole.summary());
-    println!("voice                      {}", voice.summary());
+    println!("voice is ordered           {}", order.summary());
+    println!("voice is ready             {}", ready.summary());
+    println!("voice is heard             {}", voice.summary());
+    let metrics = diary.metrics();
+    let mut processor: Vec<f32> = metrics.iter().map(|m| m.cpu_percent).collect();
+    processor.sort_by(f32::total_cmp);
+    let memory: Vec<u32> = metrics.iter().map(|m| m.memory_mb).collect();
+    if let (Some(first), Some(last), Some(most)) = (memory.first(), memory.last(), memory.iter().max()) {
+        println!("processor                  {:.0} % in the middle", processor[processor.len() / 2]);
+        println!("memory                     {first} MB at first, {last} MB at last, never more than {most} MB");
+    }
+    if let Some(m) = metrics.last() {
+        println!("given up                   {} lines, {} voices", m.dropped_lines, m.dropped_voices);
+    }
 }
