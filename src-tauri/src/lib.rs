@@ -2,6 +2,7 @@
 
 mod actions;
 mod commands;
+mod explorer;
 mod main_window;
 mod native;
 mod overlay;

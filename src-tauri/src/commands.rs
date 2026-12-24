@@ -2,6 +2,7 @@
 //!
 //! A new command also needs its name in `build.rs` and in a file in `capabilities`.
 
+use crate::explorer;
 use crate::overlay::{self, MouseArea, Overlay};
 use crate::shortcuts;
 use lingua_app::App;
@@ -312,6 +313,11 @@ pub async fn open_folder(app: State<'_, App>, handle: AppHandle, folder: Folder)
 pub async fn open_url(app: State<'_, App>, handle: AppHandle, url: String) -> AppResult<()> {
     if !app.is_known_page(&url) {
         return Err(AppError::new(ErrorCode::InvalidInput, "LINGUA does not open this address."));
+    }
+    let address = url.clone();
+    match tauri::async_runtime::spawn_blocking(move || explorer::open(&address)).await {
+        Ok(Ok(())) => return Ok(()),
+        problem => tracing::warn!(?problem, "Explorer did not open a page, so LINGUA opens it"),
     }
     handle.opener().open_url(url, None::<&str>).map_err(|error| {
         tracing::warn!(%error, "a page could not be opened");
