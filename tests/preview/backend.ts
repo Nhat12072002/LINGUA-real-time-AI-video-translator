@@ -376,9 +376,10 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
     },
     speak_segment: (args) => play({ connectionId: "local", voiceId: "supertonic-f1" }, text(args, "id")),
     update_speaker: (args) => {
-      const patch = object(args, "patch");
+      const { automaticVoice, ...patch } = object(args, "patch");
       const speakers = [...data.speakers, ...addedSpeakers];
-      const speaker = Object.assign(find(speakers, text(args, "id")), patch, "voice" in patch && { voiceLocked: true });
+      const choice = "voice" in patch ? { voiceLocked: true } : automaticVoice === true && { voice: null, voiceLocked: false };
+      const speaker = Object.assign(find(speakers, text(args, "id")), patch, choice);
       emit({ type: "speakers", speakers: speakers.map((known) => ({ ...known })) });
       return speaker;
     },
