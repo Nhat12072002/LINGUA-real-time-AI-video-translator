@@ -38,7 +38,8 @@ Rules that hold everywhere:
 - A provider that needs the user (wrong key, no credit, missing model) is not asked again for 30 seconds, so a long film does not produce hundreds of errors.
 - The text of a line that is still being spoken is only shown when recognition runs on this computer and has time to spare. A cloud service would charge for every attempt.
 - A line ends with a pause, and a pause has to last for a while before it counts. LINGUA uses that time: with local models it recognises and translates the line as soon as the pause begins, and keeps the result when nobody says another word.
-- A recogniser that takes the sound as it comes (`SpeechRecognizer::listen`) writes along on a thread of its own. Its text shows where a sentence ends, so the line is finished although the speaker goes on. A long sentence ends at a comma, and without one at the longest pause between two words. How long LINGUA waits for a better place depends on the latency mode. The text can also be a draft that is replaced by the more careful recogniser of whole lines.
+- A recogniser that takes the sound as it comes (`SpeechRecognizer::listen`) writes along on a thread of its own. Its text shows where a sentence ends, so the line is finished although the speaker goes on. A long sentence ends at a comma, and without one at the longest pause between two words. How long LINGUA waits for a better place depends on the latency mode. 
+- The text that is written along can also be a draft (`Live::is_draft`). Then the writing thread stands beside the pipeline and not in it: the segmenter finishes the lines, the more careful recogniser writes them, and nobody waits for the draft. A draft that falls two seconds behind gives up the rest of its line.
 - A quick translator (`Services::quick_translator`) needs only a few milliseconds for a line, so it translates the open line again with every new word. Its text has the status `draft`: it follows the words, and the chosen translator replaces it when the line is complete. When the chosen translator fails, the draft stays and is spoken. When both are the same, the draft of the complete line is its translation, and nobody waits at all.
 
 ## Crates
@@ -125,6 +126,10 @@ The quick translation (`lingua-local/src/translation/quick`) reads the files of 
 
 `AutomaticTranslator` chooses for every line. The quick models translate where they are good enough for the latency mode, and the large model translates the rest and every line with a term of the glossary. It is loaded in the background when such a line may come, so that nobody waits for it at the start.
 
+`LiveModel` writes the draft of a line. It is optional: `ServiceState::optional_models` names a model that would help but is not needed, and a session starts without it.
+
+While a session runs, LINGUA asks Windows for a priority above normal and for full speed (`lingua-engine/src/priority.rs`). Otherwise Windows treats a program behind a full-screen video as unimportant and slows it down.
+
 ## Storage
 
 - `%APPDATA%\app.lingua.desktop\lingua.db`: SQLite with migrations. Settings, connections without keys, favourite voices, glossary, sessions, lines, speakers.
@@ -188,6 +193,9 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 | `delete_glossary_entry` | `id` | |
 | `pause_shortcuts` | `paused` | |
 | `reset_overlay_position` | | |
+| `set_overlay_locked` | `locked` | |
+| `hide_overlay` | | |
+| `set_overlay_mouse_area` | `area: MouseArea \| null` | |
 | `open_folder` | `folder: "data" \| "models" \| "logs"` | |
 | `open_url` | `url` | |
 
@@ -195,7 +203,9 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 - `preview_voice` and `speak_segment` play through their own small player. While a session runs, its voice waits until the sample is over.
 - `pause_shortcuts` is for the field that records new keys: known ones would do their work instead of reaching the page.
 - `open_url` accepts only the addresses that LINGUA itself shows: pages of the providers and the models.
-- The overlay window may call only `bootstrap`, `update_settings` (only the section `subtitles`), `set_overlay_locked` (`locked`) and `hide_overlay`.
+- `hide_overlay` switches the subtitles off while a session runs. Without a session it only closes the window, so the next session shows subtitles again.
+- `set_overlay_mouse_area` names the part of the subtitle window that needs the mouse. Everywhere else the mouse reaches the video below.
+- The overlay window may call only `bootstrap`, `update_settings` (only the section `subtitles`), `set_overlay_locked`, `hide_overlay` and `set_overlay_mouse_area`.
 
 ## Interface
 
