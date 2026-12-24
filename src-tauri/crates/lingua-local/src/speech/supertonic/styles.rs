@@ -41,13 +41,26 @@ impl Styles {
 }
 
 fn table(all: &[f32], length: usize, speaker: Speaker) -> Vec<f32> {
-    let from = speaker.number() as usize % VOICES * length;
-    all[from..from + length].to_vec()
+    let of = |voice: usize| &all[voice * length..][..length];
+    match speaker {
+        Speaker::One(voice) => of(voice).to_vec(),
+        Speaker::Between(one, other) => of(one).iter().zip(of(other)).map(|(a, b)| (a + b) / 2.0).collect(),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mixture_is_halfway_between_two_voices() {
+        // Every number of a voice is the number of the voice.
+        let voices = |length| (0..VOICES * length).map(|i| (i / length) as f32).collect();
+        let styles = Styles { sounds: voices(SOUND_LENGTH), tempos: voices(TEMPO_LENGTH) };
+        assert_eq!(styles.sound(Speaker::One(9)), vec![9.0; SOUND_LENGTH]);
+        assert_eq!(styles.sound(Speaker::Between(1, 6)), vec![3.5; SOUND_LENGTH]);
+        assert_eq!(styles.tempo(Speaker::Between(1, 6)), vec![3.5; TEMPO_LENGTH]);
+    }
 
     #[test]
     fn a_damaged_file_is_an_error() {

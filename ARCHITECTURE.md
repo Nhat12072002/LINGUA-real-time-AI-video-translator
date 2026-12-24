@@ -125,7 +125,7 @@ The quick translation (`lingua-local/src/translation/quick`) reads the files of 
 
 `AutomaticTranslator` chooses for every line. The quick models translate where they are good enough for the latency mode, and the large model translates the rest and every line with a term of the glossary. It is loaded in the background when such a line may come, so that nobody waits for it at the start.
 
-The Supertonic voices (`lingua-local/src/speech/supertonic`) consist of four graphs. In its published form, one of them, the vector estimator, needs nine tenths of the time. LINGUA brings a graph of its own for this part, which computes the same in half the time with the weights of the installed file. It fits only the version of that file that the catalogue names, and `scripts/models` explains how it is made. The random numbers that a line starts from depend on its text and its voice, so it sounds the same whenever it is heard again.
+The Supertonic voices (`lingua-local/src/speech/supertonic`) consist of four graphs. In its published form, one of them, the vector estimator, needs nine tenths of the time. LINGUA brings a graph of its own for this part, which computes the same in half the time with the weights of the installed file. It fits only the version of that file that the catalogue names, and `scripts/models` explains how it is made. Besides the ten published voices LINGUA offers mixtures of two of them: a voice is two tables of numbers, and a mixture is their average. The random numbers that a line starts from depend on its text and its voice, so it sounds the same whenever it is heard again.
 
 ## Storage
 
