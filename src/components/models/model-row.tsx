@@ -10,7 +10,7 @@ import { isActive, useDownload, useStartDownloads } from "./store";
 import { UseRules } from "./use-rules";
 
 /** One model with everything that can be done with it. */
-export function ModelRow({ model, others }: { model: LocalModel; others: readonly LocalModel[] }) {
+export function ModelRow({ model }: { model: LocalModel }) {
   const download = useDownload(model.id);
   const { starting, start } = useStartDownloads();
   const active = isActive(download);
@@ -32,7 +32,7 @@ export function ModelRow({ model, others }: { model: LocalModel; others: readonl
                 <Check className="size-4" aria-hidden />
                 Installed
               </span>
-              <DeleteModel model={model} others={others} />
+              <DeleteModel model={model} />
             </>
           ) : (
             // A failed download has its own button to try again.

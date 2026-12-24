@@ -2,7 +2,7 @@ import { act, render, renderHook, screen, waitFor, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { testVoice } from "@/components/voices/testVoice";
+import { testConnection, testVoice } from "@/components/voices/testVoice";
 import { disconnect } from "@/stores/start";
 import { useVoices } from "@/stores/voices";
 import { readySetup, startApp } from "@/test/app";
@@ -157,6 +157,40 @@ it("names what stops before a model is deleted, and checks the setup again after
   expect(await screen.findByRole("button", { name: "Download Model t" })).toBeInTheDocument();
   expect(backend.argsOf("delete_model")).toEqual([{ id: "t" }]);
   await waitFor(() => expect(backend.argsOf("setup_status").length).toBeGreaterThan(checks));
+});
+
+const here = { installed: true };
+const german = pack("de", here);
+const vietnamese = pack("vi", here);
+const large = model("t", "translation", here);
+const [first, second] = [model("a", "recognition", here), model("b", "recognition", here)];
+const thai = model("c", "recognition", { ...here, languages: ["th"] });
+const STOPS = "until you download a model again or choose another provider.";
+
+/** The first model of each list is deleted. Everything is translated into Vietnamese. */
+it.each<[string, { have: LocalModel[]; chosen?: string; provider?: string; spoken?: string }, string]>([
+  ["another model takes over", { have: [first, second], chosen: "a" }, "LINGUA then recognises speech with Model b"],
+  ["the others do not know the language", { have: [thai, first, second], spoken: "th" }, `It recognises speech right now, and Model a and Model b do not know Thai. LINGUA cannot listen ${STOPS}`],
+  ["another model was chosen", { have: [first, second], chosen: "b" }, "LINGUA does not use it right now, because you have chosen Model b."],
+  ["a provider listens", { have: [first], provider: "cloud" }, "LINGUA does not use it right now, because you have chosen OpenAI."],
+  ["a provider listens, so nothing is written along", { have: [model("w", "instant_text", here)], provider: "cloud" }, "LINGUA does not use it right now, because you have chosen OpenAI."],
+  ["the packs go on translating", { have: [large, german, vietnamese], spoken: "de" }, "LINGUA then translates with the quick translation."],
+  ["the packs do not know the language", { have: [large, vietnamese], spoken: "ja" }, `Translation stops ${STOPS}`],
+  ["only the packs were wanted", { have: [large, vietnamese], chosen: "quick" }, "LINGUA does not use it right now, because you have chosen the quick translation."],
+  ["the large model takes over", { have: [vietnamese, large], chosen: "quick" }, "All lines then wait for Model t, so their subtitles come later."],
+  ["nothing else translates", { have: [vietnamese, german] }, `Translation stops ${STOPS}`],
+  ["the other packs go on", { have: [german, vietnamese] }, "Lines in German can then no longer be translated on this computer."],
+  ["the large model may not help", { have: [german, vietnamese, large], chosen: "quick" }, "Lines in German can then no longer be translated, because you have chosen the quick translation."],
+  ["a provider translates", { have: [german, large], provider: "cloud" }, "Lines in German then wait for OpenAI, so their subtitles come later."],
+])("says before a model is deleted what follows when %s", async (_, { have, chosen = null, provider = "local", spoken = null }, says) => {
+  const settings = defaultSettings();
+  const service = { connectionId: provider, model: chosen };
+  Object.assign(settings.recognition, { service, sourceLanguage: spoken });
+  Object.assign(settings.translation, { service });
+  const connections = [testConnection("local", "local"), testConnection("cloud", "open_ai", { name: "OpenAI" })];
+  await open(<LocalModels />, have, { state: { settings, connections } });
+  await userEvent.click(button(`Delete ${have[0]!.name}`));
+  expect(screen.getByRole("alertdialog")).toHaveTextContent(says);
 });
 
 it("offers the voices of a deleted model for download again", async () => {

@@ -15,10 +15,9 @@ interface PackProps {
   language: string;
   /** One of the two languages that are chosen right now. */
   chosen: boolean;
-  others: readonly LocalModel[];
 }
 
-function Pack({ pack, language, chosen, others }: PackProps) {
+function Pack({ pack, language, chosen }: PackProps) {
   const download = useDownload(pack.id);
   const { starting, start } = useStartDownloads();
   const active = !pack.installed && isActive(download);
@@ -38,7 +37,7 @@ function Pack({ pack, language, chosen, others }: PackProps) {
         </p>
       </div>
       {pack.installed ? (
-        <DeleteModel model={pack} others={others} />
+        <DeleteModel model={pack} />
       ) : active ? (
         <IconButton icon={X} label={`Cancel the download of ${pack.name}`} onClick={() => void cancelDownload(pack.id)} />
       ) : (
@@ -54,11 +53,8 @@ function Pack({ pack, language, chosen, others }: PackProps) {
   );
 }
 
-/**
- * The packs of the quick translation. They differ only in their language, so each gets a small cell instead of a row.
- * `others` are the installed models that translate without them.
- */
-export function LanguagePacks({ packs, others }: { packs: readonly LocalModel[]; others: readonly LocalModel[] }) {
+/** The packs of the quick translation. They differ only in their language, so each gets a small cell instead of a row. */
+export function LanguagePacks({ packs }: { packs: readonly LocalModel[] }) {
   const languages = useBackend((backend) => backend.languages);
   const source = useBackend((backend) => backend.settings.recognition.sourceLanguage);
   const target = useBackend((backend) => backend.settings.translation.targetLanguage);
@@ -74,7 +70,7 @@ export function LanguagePacks({ packs, others }: { packs: readonly LocalModel[];
     <>
       <ul className="grid grid-cols-2">
         {cells.map((cell) => (
-          <Pack key={cell.pack.id} {...cell} others={others} />
+          <Pack key={cell.pack.id} {...cell} />
         ))}
       </ul>
       <div className="border-line border-t pb-3">

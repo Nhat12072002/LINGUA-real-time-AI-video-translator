@@ -78,15 +78,11 @@ export function LocalModels() {
         return (
           <Panel key={kind} title={MODEL_JOBS[kind]} description={description} padded={false}>
             {kind === "quick_translation" ? (
-              <LanguagePacks packs={group} others={models.filter((m) => m.kind === "translation" && m.installed)} />
+              <LanguagePacks packs={group} />
             ) : (
               <ul>
                 {group.map((model) => (
-                  <ModelRow
-                    key={model.id}
-                    model={model}
-                    others={group.filter((other) => other.installed && other.id !== model.id)}
-                  />
+                  <ModelRow key={model.id} model={model} />
                 ))}
               </ul>
             )}
