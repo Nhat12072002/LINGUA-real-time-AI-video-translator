@@ -21,7 +21,7 @@ export function Shell() {
     <div className="flex min-h-0 flex-1">
       {showSidebar && <Sidebar />}
       <main
-        className={cn("relative min-w-0 flex-1 overflow-hidden border-line border-t bg-bg", showSidebar && "rounded-tl-xl border-l")}
+        className={cn("relative min-w-0 flex-1 overflow-hidden border-line border-t bg-page", showSidebar && "rounded-tl-xl border-l")}
       >
         <PageBoundary resetKey={JSON.stringify(route)}>
           <Suspense>

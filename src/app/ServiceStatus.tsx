@@ -87,7 +87,7 @@ function Details({ jobs, connection }: { jobs: Job[]; connection: ReturnType<typ
               {tone === "warning" && <span className="text-warning">Needs setup</span>}
               {tone !== "warning" && (provider?.name ?? <span className="text-ink-3">{state}</span>)}
             </span>
-            {provider && !provider.isLocal && <Cloud className="size-3 shrink-0 text-ink-3" aria-hidden />}
+            {tone !== "warning" && provider && !provider.isLocal && <Cloud className="size-3 shrink-0 text-ink-3" aria-hidden />}
           </button>
         </Tooltip>
       ))}
@@ -106,7 +106,7 @@ export function ServiceStatus({ compact }: { compact: boolean }) {
   const connection = useConnection(jobs);
   if (!compact) {
     return (
-      <section aria-label="Providers" className="rounded-lg border border-line bg-surface p-1.5 shadow-panel">
+      <section aria-label="Providers" className="rounded-lg border border-line bg-surface/70 p-1.5 shadow-panel">
         <Details jobs={jobs} connection={connection} />
       </section>
     );

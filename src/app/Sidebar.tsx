@@ -39,7 +39,7 @@ export function Sidebar() {
   return (
     <aside className={cn("flex shrink-0 flex-col justify-between pt-2 pb-3", narrow ? "w-15 px-2.5" : "w-60 px-3")}>
       <nav aria-label="Pages">
-        <ul className="flex flex-col gap-0.5">
+        <ul className="flex flex-col gap-1">
           {ITEMS.map(({ page, label, icon: Icon }) => (
             <li key={page}>
               <Tooltip label={narrow && label} side="right">
@@ -49,10 +49,13 @@ export function Sidebar() {
                   aria-current={page === current ? "page" : undefined}
                   onClick={() => navigate({ page })}
                   className={cn(
-                    "group flex h-9 w-full items-center gap-3 rounded-md font-medium text-ink-2 transition-colors duration-150 ease-out hover:bg-ink/5 hover:text-ink aria-[current=page]:bg-ink/9 aria-[current=page]:text-ink",
+                    "group relative flex h-9.5 w-full items-center gap-3 rounded-md font-medium text-ink-2 transition-colors duration-150 ease-out hover:bg-ink/5 hover:text-ink aria-[current=page]:bg-accent/14 aria-[current=page]:text-ink",
                     narrow ? "justify-center" : "px-3",
                   )}
                 >
+                  {page === current && (
+                    <span aria-hidden className="absolute inset-y-2.5 left-0 w-0.75 rounded-full bg-accent" />
+                  )}
                   <span className="relative">
                     <Icon className="size-4.5 group-aria-[current=page]:text-accent" strokeWidth={1.8} aria-hidden />
                     {narrow && page === "live" && running && (
