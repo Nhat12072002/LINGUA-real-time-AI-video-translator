@@ -3,13 +3,24 @@
  * a setup program, and a folder that runs without an installation.
  */
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
 const built = join(root, "src-tauri", "target", "release");
 const out = join(root, "release");
 const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+
+/** Windows does not let anybody replace a program that runs. Better to say so now than after the long build. */
+for (const program of [join(out, "LINGUA", "LINGUA.exe"), join(built, "lingua.exe")]) {
+  if (!existsSync(program)) continue;
+  try {
+    closeSync(openSync(program, "r+"));
+  } catch {
+    console.error(`${program} is in use. Close LINGUA (also its icon beside the clock) and start this again.`);
+    process.exit(1);
+  }
+}
 
 const tauri = (...args) =>
   execFileSync(process.execPath, [join(root, "node_modules/@tauri-apps/cli/tauri.js"), ...args], { cwd: root, stdio: "inherit" });
@@ -28,4 +39,5 @@ const setups = join(built, "bundle", "nsis");
 const setup = readdirSync(setups).find((name) => name.includes(`_${version}_`) && name.endsWith("-setup.exe"));
 if (!setup) throw new Error("The setup program was not built.");
 copyFileSync(join(setups, setup), join(out, setup));
+for (const file of ["README.md", "licenses"]) cpSync(join(root, file), join(portable, file), { recursive: true });
 console.log(`\nrelease/${setup}\nrelease/LINGUA/LINGUA.exe`);
