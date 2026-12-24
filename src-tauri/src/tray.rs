@@ -63,6 +63,12 @@ fn label(state: EngineState) -> &'static str {
 }
 
 impl Tray {
+    pub fn hide(&self) {
+        if let Err(error) = self.icon.set_visible(false) {
+            tracing::warn!(%error, "the icon in the notification area could not be removed");
+        }
+    }
+
     pub fn follow(&self, handle: &AppHandle, event: &AppEvent) {
         let done = match event {
             AppEvent::Status { status } => self.show_state(handle, status.state),

@@ -1,6 +1,8 @@
 //! The window of the application, and how LINGUA ends.
 
 use crate::overlay::Overlay;
+use crate::shortcuts;
+use crate::tray::Tray;
 use lingua_app::App;
 use lingua_types::Theme;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -82,6 +84,13 @@ pub fn show(handle: &AppHandle) {
     }
 }
 
+/// The user has started LINGUA a second time. One that is closing cannot come back, but it starts anew when
+/// everything is stored.
+pub fn open_again(handle: &AppHandle) {
+    WANTED_AGAIN.store(is_quitting(), Ordering::Relaxed);
+    show(handle);
+}
+
 /// The user has closed the window. LINGUA goes on in the notification area when the user wants that.
 pub fn close(handle: &AppHandle) {
     let stays = handle.state::<App>().settings().general.close_to_tray;
@@ -92,6 +101,8 @@ pub fn close(handle: &AppHandle) {
 }
 
 static QUITTING: AtomicBool = AtomicBool::new(false);
+/// The user has started LINGUA again while it was closing.
+static WANTED_AGAIN: AtomicBool = AtomicBool::new(false);
 static FINISHED: AtomicBool = AtomicBool::new(false);
 
 fn is_quitting() -> bool {
@@ -103,6 +114,9 @@ pub fn quit(handle: &AppHandle) {
     if QUITTING.swap(true, Ordering::Relaxed) {
         return;
     }
+    // For the user LINGUA is gone at once. Nothing is left that could start another session.
+    shortcuts::pause(handle, true);
+    handle.state::<Tray>().hide();
     handle.state::<Overlay>().quit();
     if let Some(window) = handle.get_webview_window(MAIN) {
         let _ = window.hide();
@@ -110,7 +124,11 @@ pub fn quit(handle: &AppHandle) {
     let handle = handle.clone();
     tauri::async_runtime::spawn(async move {
         finish(&handle, GOODBYE).await;
-        handle.exit(0);
+        if WANTED_AGAIN.load(Ordering::Relaxed) {
+            handle.request_restart();
+        } else {
+            handle.exit(0);
+        }
     });
 }
 

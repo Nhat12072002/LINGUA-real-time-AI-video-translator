@@ -109,7 +109,7 @@ fn warning(refused: &[Shortcut]) -> Option<Notice> {
     Some(Notice { message: Some(message), ..Notice::new(NoticeLevel::Warning, title) })
 }
 
-/// No shortcut works while the user records new keys.
+/// No shortcut works while the user records new keys, or while LINGUA is closing.
 pub fn pause(handle: &AppHandle, paused: bool) {
     let shortcuts = handle.state::<Shortcuts>();
     shortcuts.paused.store(paused, Ordering::Relaxed);

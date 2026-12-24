@@ -29,7 +29,7 @@ pub fn run() {
     let mut builder = tauri::Builder::default();
     if own_folder().is_none() {
         // This has to be the first plugin, so that a second start ends before it does anything.
-        builder = builder.plugin(tauri_plugin_single_instance::init(|handle, _, _| main_window::show(handle)));
+        builder = builder.plugin(tauri_plugin_single_instance::init(|handle, _, _| main_window::open_again(handle)));
     }
     let application = builder
         .plugin(tauri_plugin_dialog::init())
