@@ -78,9 +78,12 @@ export const TranscriptLine = memo(function TranscriptLine({
     if (speaking || editing) return;
     const copied = line.translatedText || line.originalText;
     if (event.key === "Enter" || event.key === "F2") controls.openEditor(line.id);
-    else if (event.key === " " && preview !== null) controls.stop();
-    else if (event.key === " " && canSpeak(line)) controls.play(line);
-    else if (event.key === "c" && event.ctrlKey && window.getSelection()?.isCollapsed !== false && copied) {
+    else if (event.key === " " && (preview !== null || canSpeak(line))) {
+      // A space bar that is held down must not start and stop the voice again and again.
+      if (event.repeat) event.preventDefault();
+      else if (preview !== null) controls.stop();
+      else controls.play(line);
+    } else if (event.key === "c" && event.ctrlKey && window.getSelection()?.isCollapsed !== false && copied) {
       void copyText(copied, line.translatedText ? "Translation copied" : "Original copied");
     } else return;
     event.preventDefault();

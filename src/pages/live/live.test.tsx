@@ -16,8 +16,13 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(60);
   useSidebarState.setState(useSidebarState.getInitialState(), true);
+  // The first moment after a start or a stop is only over when a test says so.
+  vi.useFakeTimers({ toFake: ["performance"] });
 });
-afterEach(disconnect);
+afterEach(() => {
+  disconnect();
+  vi.useRealTimers();
+});
 
 type Options = NonNullable<Parameters<typeof startApp>[0]>;
 
@@ -73,9 +78,25 @@ it("starts, says that the first start takes a while, and can be cancelled", asyn
   expect(session()).toHaveTextContent("The first start can take about ten seconds");
   await act(() => backend.emit({ type: "status", status: exampleStatus("starting", { detail: "Loading the speech model" }) }));
   expect(session()).toHaveTextContent("Loading the speech model");
+  vi.advanceTimersByTime(1000);
   await user.click(button("Cancel"));
   expect(backend.argsOf("stop_session")).toHaveLength(1);
   await waitFor(() => expect(button("Start translating")).toBeEnabled());
+});
+
+it("does what the first click of a double click says, and not its opposite as well", async () => {
+  const { user, backend } = await openPage({
+    state: { status: exampleStatus("listening"), segments: [exampleLine()] },
+    commands: { stop_session: () => exampleStatus("idle"), start_session: () => new Promise(() => {}) },
+  });
+  await user.dblClick(button("Stop"));
+  expect(button("Start translating")).toBeEnabled();
+  expect(backend.argsOf("start_session")).toEqual([]);
+
+  vi.advanceTimersByTime(1000);
+  await user.dblClick(button("Start translating"));
+  expect(button("Cancel")).toBeEnabled();
+  expect(backend.argsOf("stop_session")).toHaveLength(1);
 });
 
 it("says what it listens to and which services get the sound and the text", async () => {

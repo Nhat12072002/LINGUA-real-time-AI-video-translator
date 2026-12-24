@@ -1,9 +1,10 @@
 import { PanelRight, Play, Square } from "lucide-react";
 import { SpeedOffer } from "@/components/models/speed-offer";
 import { Page } from "@/components/page";
-import { Button, IconButton } from "@/components/ui/button";
+import { Button, IconButton, onFirstClick } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { AiVoiceNote } from "@/components/voices/ai-voice-note";
+import { cn } from "@/lib/cn";
 import { useBackend } from "@/stores/backend";
 import { useSession } from "@/stores/session";
 import { useSettings } from "@/stores/settings";
@@ -62,6 +63,9 @@ export default function LivePage() {
   );
 }
 
+/** As wide as its longest text, so that no other button moves under the mouse when the text changes. */
+const START_WIDTH = "min-w-45";
+
 function StartButton() {
   const { starting, stopping, active, start, stop } = useSession();
   const { missing } = useSetup();
@@ -70,7 +74,14 @@ function StartButton() {
     return (
       <Tooltip label={keys && "Start"} shortcut={keys}>
         {/* The page says what is missing. */}
-        <Button variant="primary" size="lg" icon={Play} disabled={missing.length > 0} onClick={() => void start()}>
+        <Button
+          variant="primary"
+          size="lg"
+          icon={Play}
+          disabled={missing.length > 0}
+          className={START_WIDTH}
+          onClick={onFirstClick(() => void start())}
+        >
           Start translating
         </Button>
       </Tooltip>
@@ -83,8 +94,8 @@ function StartButton() {
         size="lg"
         icon={starting ? undefined : Square}
         busy={stopping}
-        className={stopping ? undefined : "[&_svg]:size-3.5 [&_svg]:fill-current"}
-        onClick={() => void stop()}
+        className={cn(START_WIDTH, !stopping && "[&_svg]:size-3.5 [&_svg]:fill-current")}
+        onClick={onFirstClick(() => void stop())}
       >
         {starting ? "Cancel" : stopping ? "Stopping" : "Stop"}
       </Button>

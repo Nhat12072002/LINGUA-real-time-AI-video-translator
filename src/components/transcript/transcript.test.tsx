@@ -186,6 +186,28 @@ it("plays the voice of a line, stops it and creates it again", async () => {
   expect(backend.argsOf("speak_segment")[1]).toEqual({ id: "a", regenerate: true });
 });
 
+it("goes on playing after a double click and while the space bar is held down", async () => {
+  const voice = { connectionId: "local", voiceId: "v" };
+  const { user, backend } = await openStored([translated()], {
+    speak_segment: () => backend.emit({ type: "voice_preview", voice, segmentId: "a", state: "loading" }),
+  });
+  const press = (name: string, detail: number) =>
+    act(async () => fireEvent.click(within(row()).getByRole("button", { name }), { detail }));
+  await press("Play voice", 1);
+  await press("Stop voice", 2);
+  expect(backend.argsOf("stop_preview")).toEqual([]);
+  await press("Stop voice", 1);
+  expect(backend.argsOf("stop_preview")).toHaveLength(1);
+
+  await act(() => backend.emit({ type: "voice_preview", voice, segmentId: "a", state: "stopped" }));
+  await press("Play voice", 2);
+  expect(backend.argsOf("speak_segment")).toHaveLength(1);
+  focusRow();
+  await user.keyboard("{ >3/}");
+  expect(backend.argsOf("speak_segment")).toHaveLength(2);
+  expect(backend.argsOf("stop_preview")).toHaveLength(1);
+});
+
 it("asks before a translation that the user wrote is replaced", async () => {
   const { user, backend } = await openStored([translated({ translationStatus: "edited" })]);
   await openMenu(user);

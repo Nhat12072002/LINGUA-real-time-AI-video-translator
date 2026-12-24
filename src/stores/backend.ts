@@ -30,6 +30,8 @@ export interface Backend extends Omit<Bootstrap, "segments"> {
   lines: Readonly<Record<string, TranscriptSegment>>;
   /** The session the lines belong to. */
   lineSession: string | null;
+  /** When a session began or ended last, on the clock of `performance.now()`. */
+  switchedAt: number;
   /** By model id. A cancelled download disappears, a finished or failed one stays until the next start. */
   downloads: Readonly<Record<string, DownloadProgress>>;
   /** The voice sample that is loading or playing, or the line whose voice is played again. */
@@ -52,6 +54,9 @@ const QUIET: PipelineActivity = {
   playingVoice: false,
 };
 
+/** Starting, running or stopping. */
+export const isActive = ({ state }: EngineStatus) => state !== "idle" && state !== "failed";
+
 /** The backend state outside of React. Throws before the start has finished, which is a defect. */
 export function getBackend(state: AppState = appStore.getState()): Backend {
   if (state.phase !== "ready") throw new Error("The backend was used before the application had started.");
@@ -64,8 +69,8 @@ export function patchBackend(change: Partial<Backend>) {
 
 /** The user has deleted a session, or all of them with `null`. A running one cannot be deleted. */
 export function forgetSession(id: string | null) {
-  const { state } = appStore.getState().backend?.status ?? {};
-  if (state !== "idle" && state !== "failed") return;
+  const { backend } = appStore.getState();
+  if (!backend || isActive(backend.status)) return;
   appStore.setState((current) =>
     current.phase === "ready" && (id === null || current.backend.lineSession === id)
       ? { backend: { ...current.backend, lines: {}, lineIds: [], speakers: [] } }
@@ -86,6 +91,7 @@ export function fromBootstrap({ segments, ...rest }: Bootstrap): Backend {
     lineIds: sorted.map((line) => line.id),
     lines: Object.fromEntries(sorted.map((line) => [line.id, line])),
     lineSession: rest.status.sessionId ?? sorted[0]?.sessionId ?? null,
+    switchedAt: -Infinity,
     downloads: {},
     preview: null,
     setup: { status: null, checking: false, error: null },
@@ -94,7 +100,8 @@ export function fromBootstrap({ segments, ...rest }: Bootstrap): Backend {
 
 function withStatus(backend: Backend, status: EngineStatus): Partial<Backend> {
   const change: Partial<Backend> = { status };
-  if (status.state === "idle" || status.state === "failed") change.activity = QUIET;
+  if (!isActive(status)) change.activity = QUIET;
+  if (isActive(status) !== isActive(backend.status)) change.switchedAt = performance.now();
   if (status.sessionId !== null && status.sessionId !== backend.lineSession) {
     Object.assign(change, { lineSession: status.sessionId, lineIds: [], lines: {}, speakers: [], metrics: null });
   }

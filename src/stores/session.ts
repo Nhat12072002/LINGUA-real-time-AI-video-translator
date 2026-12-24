@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { ipc } from "@/lib/ipc";
 import { showError } from "@/lib/notify";
 import type { EngineStatus } from "@/types";
-import { applyEvent, getBackend, patchBackend, useBackend } from "./backend";
+import { applyEvent, getBackend, isActive, patchBackend, useBackend } from "./backend";
 import { settingsSaved } from "./settings";
 
 const receive = (status: EngineStatus) => patchBackend(applyEvent(getBackend(), { type: "status", status }));
@@ -30,10 +30,17 @@ async function run(command: () => Promise<EngineStatus>, shown: EngineStatus): P
   }
 }
 
-/** Starts listening. Resolves to false when that failed; the user has been told why. */
+/**
+ * The buttons for start and stop take each other's place. What is pressed in the first moment after that was meant for
+ * the button before, for example the second click of a double click. Both functions ignore it.
+ */
+const FIRST_MOMENT_MS = 500;
+const hasJustSwitched = () => performance.now() - getBackend().switchedAt < FIRST_MOMENT_MS;
+
+/** Starts listening. Resolves to false when nothing was started. After a failure the user has been told why. */
 export async function startSession(): Promise<boolean> {
   const { status } = getBackend();
-  if (status.state !== "idle" && status.state !== "failed") return false;
+  if (isActive(status) || hasJustSwitched()) return false;
   return run(
     async () => {
       await settingsSaved();
@@ -46,7 +53,7 @@ export async function startSession(): Promise<boolean> {
 /** Stops at once, also while the session is still starting. */
 export async function stopSession(): Promise<boolean> {
   const { status } = getBackend();
-  if (status.state !== "listening" && status.state !== "starting") return false;
+  if (!isActive(status) || status.state === "stopping" || hasJustSwitched()) return false;
   return run(ipc.stopSession, { ...status, state: "stopping", detail: null });
 }
 
@@ -71,7 +78,7 @@ export function useSession(): SessionControl {
     running: state === "listening",
     starting: state === "starting",
     stopping: state === "stopping",
-    active: state === "starting" || state === "listening" || state === "stopping",
+    active: isActive(status),
     start: startSession,
     stop: stopSession,
   };

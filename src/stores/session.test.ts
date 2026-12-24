@@ -16,6 +16,7 @@ afterEach(() => {
 const state = () => getBackend().status.state;
 
 it("shows the start at once and follows the backend", async () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
   await startApp({
     commands: { start_session: () => exampleStatus("listening"), stop_session: () => exampleStatus("idle") },
   });
@@ -26,8 +27,24 @@ it("shows the start at once and follows the backend", async () => {
     await started;
   });
   expect(result.current).toMatchObject({ running: true, active: true, starting: false });
+  vi.advanceTimersByTime(500);
   await act(() => result.current.stop());
   expect(result.current).toMatchObject({ running: false, active: false });
+});
+
+it("takes a press in the first moment after a change for one that meant the state before", async () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
+  const backend = await startApp({ commands: { start_session: () => new Promise(() => {}), stop_session: () => exampleStatus("idle") } });
+  void startSession();
+  expect(await stopSession()).toBe(false);
+  vi.advanceTimersByTime(499);
+  expect(await stopSession()).toBe(false);
+  expect(state()).toBe("starting");
+  vi.advanceTimersByTime(1);
+  expect(await stopSession()).toBe(true);
+  expect(await startSession()).toBe(false);
+  expect(state()).toBe("idle");
+  expect(backend.argsOf("start_session")).toHaveLength(1);
 });
 
 it("saves settings before it starts, so that the session uses them", async () => {
