@@ -61,6 +61,8 @@ png = "0.18"
 reqwest = { version = "0.13", default-features = false, features = ["native-tls", "http2", "json", "multipart", "stream", "query", "charset"] }
 # Reads the proxy settings of Windows. reqwest uses the same version.
 hyper-util = { version = "0.1.22", features = ["client-proxy", "client-proxy-system"] }
+# Only to recognise its errors. reqwest uses the same version.
+native-tls = "0.2.18"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "time", "macros", "fs", "process", "io-util", "net"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 tracing = "0.1"

@@ -2627,6 +2627,7 @@ dependencies = [
  "hyper-util",
  "lingua-audio",
  "lingua-types",
+ "native-tls",
  "reqwest",
  "serde",
  "serde_json",

@@ -5,6 +5,7 @@ use crate::network::system_proxy;
 use lingua_types::{AppError, AppResult, ErrorCode};
 use reqwest::{Method, RequestBuilder, Response, StatusCode};
 use serde_json::Value;
+use std::error::Error as _;
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
@@ -140,7 +141,17 @@ impl Http {
     }
 
     fn transport_error(&self, error: &reqwest::Error) -> AppError {
-        if error.is_timeout() {
+        if let Some(reason) = tls_error(error) {
+            let message = format!("The secure connection to {} failed.", self.provider);
+            return AppError::new(ErrorCode::ProviderFailed, message)
+                .with_hint(format!(
+                    "Check the date of this computer and the certificate of the server. Windows says: {reason}"
+                ))
+                .retryable(true);
+        }
+        // Connecting has a time limit of its own. When it is over, the provider was
+        // not slow: nothing at all came back.
+        if error.is_timeout() && !error.is_connect() {
             return self.timeout_error();
         }
         if error.is_connect() || error.is_request() {
@@ -196,6 +207,11 @@ impl Http {
             _ => error,
         }
     }
+}
+
+/// Why Windows refused the encrypted connection, for example a certificate that it does not trust.
+fn tls_error(error: &reqwest::Error) -> Option<&native_tls::Error> {
+    std::iter::successors(error.source(), |&e| e.source()).find_map(|e| e.downcast_ref())
 }
 
 fn retry_after(response: &Response) -> Option<Duration> {
@@ -356,6 +372,32 @@ mod tests {
         let cancel = CancellationToken::new();
         cancel.cancel();
         assert!(get(&http(0), &server, &cancel).await.unwrap_err().is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn a_refused_encryption_is_not_a_missing_connection() {
+        let server = MockServer::start().await;
+        let error = http(0)
+            .send(Method::GET, &server.uri().replace("http:", "https:"), &CancellationToken::new(), |r| r)
+            .await
+            .unwrap_err();
+        assert_eq!((error.code, error.retryable), (ErrorCode::ProviderFailed, true), "{error:?}");
+        assert_eq!(error.message, "The secure connection to TestAI failed.");
+        let hint = error.hint.unwrap();
+        assert!(hint.contains("certificate") && hint.contains("os error"), "{hint}");
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_is_never_made_means_offline_and_not_slow() {
+        // Takes the connection, but never answers the greeting of the encryption.
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = reqwest::Client::builder().no_proxy().connect_timeout(Duration::from_millis(100)).build().unwrap();
+        let http = Http { client, ..http(2) };
+        let url = format!("https://{}/x", silent.local_addr().unwrap());
+        let started = std::time::Instant::now();
+        let error = http.send(Method::GET, &url, &CancellationToken::new(), |r| r).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::Offline, "{error:?}");
+        assert!(started.elapsed() < Duration::from_millis(800), "the engine repeats it, not this module");
     }
 
     #[test]
