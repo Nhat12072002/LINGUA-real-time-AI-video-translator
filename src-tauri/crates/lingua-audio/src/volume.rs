@@ -14,10 +14,9 @@ use crate::com::ComGuard;
 use crate::process::{self, ProcessTable};
 use crate::sessions::{self, SessionHandle};
 use std::collections::{BTreeMap, HashSet};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::thread::JoinHandle;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Volume factor that is inaudible next to a voice, yet keeps the signal intact
@@ -26,6 +25,8 @@ pub const MUTED_LEVEL: f32 = 0.002;
 
 const TICK: Duration = Duration::from_millis(15);
 const RESCAN: Duration = Duration::from_millis(600);
+/// How often LINGUA looks for applications that are still to be restored while nobody controls the volume.
+const LOOK_AGAIN: Duration = Duration::from_secs(2);
 const FADE_DOWN: Duration = Duration::from_millis(120);
 const FADE_UP: Duration = Duration::from_millis(350);
 
@@ -36,27 +37,51 @@ pub enum VolumeTarget {
     Application(u32),
 }
 
+/// Looks after the volumes of other applications as long as LINGUA runs.
+///
+/// One thread does it for everybody who asks. So a new control never meets volumes that the
+/// previous one has not restored yet.
+pub struct Volumes {
+    controls: Sender<Control>,
+}
+
+struct Control {
+    target: VolumeTarget,
+    level: Receiver<f32>,
+    capture: Arc<CaptureControl>,
+    /// Dropped once everything is restored.
+    _done: Sender<()>,
+}
+
+impl Volumes {
+    /// Restores at once what an earlier run could not restore.
+    pub fn new(journal: PathBuf) -> Self {
+        let (controls, wanted) = channel();
+        // Without the thread the volumes stay as they are.
+        let _ = std::thread::Builder::new().name("lingua-volume".into()).spawn(move || {
+            let _com = ComGuard::new();
+            look_after(Keeper::new(WindowsMixer::default(), Ledger::load(journal)), &wanted, LOOK_AGAIN);
+        });
+        Self { controls }
+    }
+
+    /// Takes control of the volume of what `capture` hears. It receives the inverse gain, so
+    /// recognition does not notice the change.
+    pub fn control(&self, target: VolumeTarget, capture: Arc<CaptureControl>) -> OriginalVolume {
+        let (level, wanted) = channel();
+        let (done, restored) = channel();
+        let _ = self.controls.send(Control { target, level: wanted, capture, _done: done });
+        OriginalVolume { level: Some(level), restored: Mutex::new(restored) }
+    }
+}
+
 /// Controls the volume of the original sound. Dropping it restores everything.
 pub struct OriginalVolume {
     level: Option<Sender<f32>>,
-    thread: Option<JoinHandle<()>>,
+    restored: Mutex<Receiver<()>>,
 }
 
 impl OriginalVolume {
-    /// `capture` receives the inverse gain, so recognition does not notice the change.
-    pub fn new(target: VolumeTarget, journal: PathBuf, capture: Option<Arc<CaptureControl>>) -> Self {
-        let (level, wanted) = channel();
-        let thread = std::thread::Builder::new()
-            .name("lingua-volume".into())
-            .spawn(move || {
-                let _com = ComGuard::new();
-                let mixer = WindowsMixer::new(target);
-                control_loop(Keeper::new(mixer, Ledger::load(journal)), wanted, capture);
-            })
-            .ok();
-        Self { level: Some(level), thread }
-    }
-
     /// 1.0 is the original volume.
     pub fn set_level(&self, level: f32) {
         if let Some(tx) = &self.level {
@@ -67,48 +92,44 @@ impl OriginalVolume {
 
 impl Drop for OriginalVolume {
     fn drop(&mut self) {
-        self.level = None; // ends the loop, which restores the volumes
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
+        self.level = None; // ends the control, which restores the volumes
+        let _ = self.restored.get_mut().unwrap_or_else(|e| e.into_inner()).recv();
     }
 }
 
-/// Restores volumes that an earlier run could not restore. Cheap when there is nothing to do.
-pub fn restore_leftovers(journal: &Path) {
-    if !journal.exists() {
-        return;
-    }
-    let _com = ComGuard::new();
-    let mixer = WindowsMixer::new(VolumeTarget::AllApplications);
-    Keeper::new(mixer, Ledger::load(journal.into())).restore();
-}
-
-fn control_loop<M: Mixer>(mut keeper: Keeper<M>, wanted: Receiver<f32>, capture: Option<Arc<CaptureControl>>) {
-    let mut fade = Fade::new();
-    let mut looked = Instant::now();
-    keeper.restore();
+/// Serves one control after the other. In between it restores what is left to restore, because an
+/// application that was closed while it was low may come back at any time.
+fn look_after<M: Mixer>(mut keeper: Keeper<M>, controls: &Receiver<Control>, look_again: Duration) {
+    let mut wait = Duration::ZERO;
     loop {
+        match controls.recv_timeout(wait) {
+            Ok(control) => serve(&mut keeper, &control),
+            Err(RecvTimeoutError::Timeout) => keeper.restore(),
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        wait = if keeper.ledger.changes.is_empty() { Duration::MAX } else { look_again };
+    }
+}
+
+fn serve<M: Mixer>(keeper: &mut Keeper<M>, control: &Control) {
+    let mut fade = Fade::new();
+    let mut looked: Option<Instant> = None;
+    loop {
+        if looked.is_none_or(|at| at.elapsed() >= RESCAN) {
+            looked = Some(Instant::now());
+            keeper.look(Some(control.target));
+        }
+        let level = fade.level(Instant::now());
+        control.capture.set_makeup_gain(keeper.apply(level, !fade.done()));
         let idle = if fade.done() { RESCAN } else { TICK };
-        match wanted.recv_timeout(idle) {
+        match control.level.recv_timeout(idle) {
             Ok(level) => fade.start(level, Instant::now()),
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
-        if looked.elapsed() >= RESCAN {
-            looked = Instant::now();
-            keeper.look();
-        }
-        let level = fade.level(Instant::now());
-        let gain = keeper.apply(level, !fade.done());
-        if let Some(c) = &capture {
-            c.set_makeup_gain(gain);
-        }
     }
     keeper.restore();
-    if let Some(c) = &capture {
-        c.set_makeup_gain(1.0);
-    }
+    control.capture.set_makeup_gain(1.0);
 }
 
 /// Moves the level evenly in decibels, which sounds smooth.
@@ -164,15 +185,17 @@ struct Slider {
 
 /// The part of the Windows mixer that is needed here. Replaced by a fake in tests.
 trait Mixer {
-    /// Looks for new sessions.
-    fn refresh(&mut self);
+    /// Looks for the sessions of this moment. LINGUA listens to those of the `target`.
+    fn refresh(&mut self, target: Option<VolumeTarget>);
+    /// Ends the hold on the sessions. Windows keeps a closed one alive as long as somebody holds it.
+    fn let_go(&mut self);
     fn sliders(&self) -> Vec<Slider>;
     fn set_volume(&self, instance: &str, volume: f32) -> bool;
     fn is_running(&self, process_id: u32) -> bool;
 }
 
+#[derive(Default)]
 struct WindowsMixer {
-    target: VolumeTarget,
     sessions: BTreeMap<String, WindowsSession>,
 }
 
@@ -182,14 +205,8 @@ struct WindowsSession {
     handle: SessionHandle,
 }
 
-impl WindowsMixer {
-    fn new(target: VolumeTarget) -> Self {
-        Self { target, sessions: BTreeMap::new() }
-    }
-}
-
 impl Mixer for WindowsMixer {
-    fn refresh(&mut self) {
+    fn refresh(&mut self, target: Option<VolumeTarget>) {
         let Ok((sessions, _)) = sessions::all() else { return };
         let table = ProcessTable::snapshot();
         let own = std::process::id();
@@ -197,13 +214,17 @@ impl Mixer for WindowsMixer {
             .into_iter()
             .filter(|s| !table.is_within(s.process_id, own))
             .filter_map(|handle| {
-                let is_target = match self.target {
+                let is_target = target.is_some_and(|target| match target {
                     VolumeTarget::AllApplications => true,
                     VolumeTarget::Application(root) => table.is_within(handle.process_id, root),
-                };
+                });
                 Some((handle.instance()?, WindowsSession { program: handle.identifier()?, is_target, handle }))
             })
             .collect();
+    }
+
+    fn let_go(&mut self) {
+        self.sessions.clear();
     }
 
     fn sliders(&self) -> Vec<Slider> {
@@ -353,8 +374,8 @@ impl<M: Mixer> Keeper<M> {
     ///
     /// Windows remembers the volume of the session of a program that ended last. So the entry of a
     /// session is needed until a process that played later has ended too.
-    fn look(&mut self) {
-        self.mixer.refresh();
+    fn look(&mut self, target: Option<VolumeTarget>) {
+        self.mixer.refresh(target);
         let open = self.mixer.sliders();
         let Self { mixer, ledger, .. } = self;
         ledger.changes.retain_mut(|change| {
@@ -443,8 +464,9 @@ impl<M: Mixer> Keeper<M> {
 
     /// Puts every session back. Applications that are closed right now stay in the journal.
     fn restore(&mut self) {
-        self.look();
+        self.look(None);
         self.apply(1.0, false);
+        self.mixer.let_go();
     }
 }
 
@@ -463,7 +485,8 @@ fn makeup_gain(sliders: &[Slider], level: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Mutex, MutexGuard};
+    use std::path::Path;
+    use std::sync::MutexGuard;
 
     /// The mixer of Windows, and programs that come and go. Every window is a process with one session.
     #[derive(Clone, Default)]
@@ -555,7 +578,8 @@ mod tests {
     }
 
     impl Mixer for FakeMixer {
-        fn refresh(&mut self) {}
+        fn refresh(&mut self, _: Option<VolumeTarget>) {}
+        fn let_go(&mut self) {}
 
         fn sliders(&self) -> Vec<Slider> {
             self.world().windows.values().filter(|(_, is_open)| *is_open).map(|(s, _)| s.clone()).collect()
@@ -876,7 +900,7 @@ mod tests {
                 }
                 story += &format!("{event} {window:?} {level} {:?}\n", worlds[0].volumes());
                 if let Ok(k) = &mut lingua {
-                    k.look();
+                    k.look(None);
                     k.apply(level, false);
                     seen.extend(worlds[0].volumes().into_iter().map(|w| w.0));
                     if level == 1.0 {
@@ -885,6 +909,45 @@ mod tests {
                 }
             }
         }
+    }
+
+    fn wait_until(done: impl Fn() -> bool) {
+        let started = Instant::now();
+        while !done() {
+            assert!(started.elapsed() < Duration::from_secs(5), "it never happened");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    #[test]
+    fn volumes_are_looked_after_from_the_start_to_the_end_of_lingua() {
+        let (mixer, path) = setup("life");
+        // An earlier run has left two programs silent. One of them is closed.
+        let (film, closed) = (mixer.open_at("vlc", 0.7), mixer.open_at("chrome", 0.8));
+        keeper(&mixer, &path).apply(MUTED_LEVEL, false);
+        mixer.close(&closed);
+
+        let (controls, wanted) = channel();
+        let keeper = Keeper::new(mixer.clone(), Ledger::load(path));
+        let thread = std::thread::spawn(move || look_after(keeper, &wanted, Duration::from_millis(5)));
+        let volumes = Volumes { controls };
+        wait_until(|| mixer.get(&film) == 0.7);
+        let returned = mixer.open("chrome");
+        wait_until(|| mixer.get(&returned) == 0.8);
+
+        let capture = Arc::new(CaptureControl::default());
+        let original = volumes.control(VolumeTarget::AllApplications, capture.clone());
+        original.set_level(MUTED_LEVEL);
+        wait_until(|| capture.makeup_gain() == 1.0 / MUTED_LEVEL);
+        assert!(mixer.get(&film) < 0.01 && mixer.get(&returned) < 0.01);
+        mixer.close(&film);
+        drop(original);
+        assert_eq!((mixer.get(&returned), capture.makeup_gain()), (0.8, 1.0), "at once");
+        let film = mixer.open("vlc");
+        wait_until(|| mixer.get(&film) == 0.7);
+
+        drop(volumes);
+        thread.join().unwrap();
     }
 
     #[test]

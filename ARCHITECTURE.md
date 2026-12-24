@@ -99,8 +99,8 @@ LINGUA uses the codes in `lingua-types/src/language.rs`. Each provider maps them
 - **System capture** uses process loopback in exclude mode. It covers every playback device and never contains LINGUA's own voice, so there is no feedback loop.
 - **Device capture** uses endpoint loopback, which contains LINGUA's voice when it plays on the same device. In that case the engine switches to system capture and says so.
 - **Microphone capture** pauses recognition while LINGUA speaks.
-- **Ducking and muting** set the volume of the other applications through their audio sessions. Loopback hears an application after its volume, so the captured signal gets the inverse gain. "Mute" is a very low volume and not a real mute, because a real mute would silence the recogniser as well.
-- The previous volumes are written to a journal before they change. The next start restores them after a crash.
+- **Ducking and muting** set the volume of the other applications through their audio sessions. Loopback hears an application after its volume, so the captured signal gets the inverse gain while everything that is heard is really turned down. "Mute" is a very low volume and not a real mute, because a real mute would silence the recogniser as well.
+- The volumes the user chose are written to a journal before they change, together with the ones LINGUA sets. One thread restores them for as long as LINGUA runs: when the control ends, after a crash, and when an application that was closed meanwhile plays again. A slider the user has moved is left alone.
 
 ## Models on this computer
 
