@@ -11,6 +11,9 @@ static MODEL: &[u8] = include_bytes!("../assets/silero_vad.onnx");
 
 /// Shape of the two memories of the model.
 const STATE: [usize; 3] = [2, 1, 64];
+/// Loudest value of the noise under digital silence, far below what anybody hears.
+const HISS: f32 = 2e-4;
+
 /// Where speech ends. This lies below the threshold where it starts, so that a
 /// soft syllable does not cut a word. A very low threshold needs an end as well.
 fn end_threshold(start: f32) -> f32 {
@@ -23,6 +26,7 @@ pub struct SileroDetector {
     memory: Option<(DynValue, DynValue)>,
     threshold: f32,
     speaking: bool,
+    hiss: Hiss,
     /// A failure is logged once and not for every frame.
     failing: bool,
 }
@@ -34,7 +38,7 @@ impl SileroDetector {
             AppError::new(ErrorCode::ModelLoadFailed, format!("The voice detector could not start: {reason}"))
                 .with_hint("Install LINGUA again to repair its files.")
         })?;
-        Ok(Self { session, memory: None, threshold, speaking: false, failing: false })
+        Ok(Self { session, memory: None, threshold, speaking: false, hiss: Hiss(1), failing: false })
     }
 
     /// Probability that `frame` contains speech. Frames must follow each other without gaps.
@@ -44,12 +48,28 @@ impl SileroDetector {
             Some(memory) => memory,
             None => (empty()?, empty()?),
         };
-        let x = Tensor::from_array(([1, frame.len()], frame.to_vec()))?;
+        let mut frame = frame.to_vec();
+        // The model knows only recordings, and no room is ever perfectly still. When exact zeros follow
+        // speech, as in films and generated voices, it hears speech for up to a second longer.
+        if frame.iter().all(|sample| *sample == 0.0) {
+            frame.fill_with(|| self.hiss.next());
+        }
+        let x = Tensor::from_array(([1, frame.len()], frame))?;
         let mut out = self.session.run(ort::inputs!["x" => x, "h" => h, "c" => c])?;
         let lost = || failed("the voice detector lost its memory");
         self.memory = Some((out.remove("new_h").ok_or_else(lost)?, out.remove("new_c").ok_or_else(lost)?));
         let (_, probability) = out["prob"].try_extract_tensor::<f32>()?;
         probability.first().copied().ok_or_else(|| failed("the voice detector returned nothing"))
+    }
+}
+
+/// Faint noise, the same one in every run of the program.
+struct Hiss(u32);
+
+impl Hiss {
+    fn next(&mut self) -> f32 {
+        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        ((self.0 >> 16) as f32 / 32_768.0 - 1.0) * HISS
     }
 }
 
@@ -114,6 +134,26 @@ pub(crate) mod tests {
             detector.reset();
             assert_eq!(share(&mut detector, &other), 0.0);
         }
+    }
+
+    /// Without the noise the model hears speech in the zeros for up to 4 frames here.
+    #[test]
+    fn speech_ends_soon_when_digital_silence_follows() {
+        let speech = spoken_sample();
+        let frames = speech.as_chunks::<FRAME_LEN>().0;
+        let mut detector = SileroDetector::new(0.5).unwrap();
+        // Cut off at many places, also in the middle of a word.
+        let mut late = vec![];
+        for length in (10..frames.len()).step_by(3) {
+            detector.reset();
+            if !frames[..length].iter().map(|f| detector.is_speech(f)).last().unwrap() {
+                continue;
+            }
+            let silence = (0..60).map(|_| detector.is_speech(&[0.0; FRAME_LEN]));
+            late.push(silence.filter(|speaking| *speaking).count());
+        }
+        println!("frames of silence that count as speech: {late:?}");
+        assert!(late.len() > 8 && late.iter().all(|frames| *frames <= 2), "{late:?}");
     }
 
     #[test]
