@@ -43,8 +43,8 @@ export interface Sessions {
 }
 
 /**
- * The last session when it is only in memory, because no history is kept. The backend forgets it when LINGUA is closed.
- * It would be the newest one of the history, so `newest` tells whether it was stored.
+ * The last session when it is only in memory, because no history is kept. The backend forgets it when the next session
+ * starts or LINGUA is closed. It would be the newest one of the history, so `newest` tells whether it was stored.
  */
 export function useUnsavedSession(newest: string | null | undefined): string | null {
   const saving = useSettings((settings) => settings.privacy.saveHistory);

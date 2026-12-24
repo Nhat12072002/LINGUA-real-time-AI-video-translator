@@ -193,6 +193,17 @@ it("edits the last session also when no history is kept, but does not offer what
   expect(screen.queryByRole("button", { name: "More actions for this session" })).not.toBeInTheDocument();
 });
 
+it("says before the first session how long it can be edited when no history is kept", async () => {
+  const settings = defaultSettings();
+  settings.privacy.saveHistory = false;
+  const { user } = await openStudio(
+    { page: "studio" },
+    { state: { settings }, commands: { list_sessions: () => ({ sessions: [], total: 0 }) } },
+  );
+  await user.click(screen.getByRole("tab", { name: "Edit and export" }));
+  expect(await screen.findByText(/can be edited here until the next one starts or LINGUA is closed/)).toBeVisible();
+});
+
 it("says what to do without a session, and when a session was deleted", async () => {
   const { user } = await openStudio(
     { page: "studio" },

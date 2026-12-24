@@ -27,7 +27,7 @@ import { useStudio } from "./store";
 export function Editor() {
   const sessions = useSessions();
   const chosen = useStudio((state) => state.sessionId);
-  // Without a history the last session can still be edited, as long as LINGUA is open.
+  // Without a history the last session can still be edited, until the next one starts or LINGUA is closed.
   const unsaved = useUnsavedSession(sessions.newest);
   const id = chosen ?? unsaved ?? sessions.newest ?? null;
 
@@ -45,7 +45,7 @@ function NothingToEdit() {
       description={
         saving
           ? "After your first translation you can correct its lines here, name the speakers and export the subtitles."
-          : "Your sessions are not saved. The last one can be edited here until you close LINGUA."
+          : "Your sessions are not saved. The last one can be edited here until the next one starts or LINGUA is closed."
       }
       action={
         <div className="flex gap-2">
