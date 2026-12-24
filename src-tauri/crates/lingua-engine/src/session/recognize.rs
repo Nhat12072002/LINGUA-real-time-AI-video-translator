@@ -38,8 +38,16 @@ fn first_line(index: u64) -> i64 {
 }
 
 pub(super) async fn run(session: Arc<Session>) {
-    let mut desk =
-        Desk { session, partials: BTreeMap::new(), done: 0, latest: None, carried: None, early: vec![], pace: 0.0 };
+    let mut desk = Desk {
+        session,
+        partials: BTreeMap::new(),
+        done: 0,
+        latest: None,
+        carried: None,
+        early: vec![],
+        pace: 0.0,
+        level: 0.0,
+    };
     while let Some(heard) = desk.next().await {
         match heard.kind {
             HeardKind::Preview { .. } if heard.written.is_some() => desk.words(heard),
@@ -96,6 +104,8 @@ struct Desk {
     early: Vec<Early>,
     /// Seconds of work per second of audio, averaged.
     pace: f32,
+    /// Loudness of the lines so far, averaged.
+    level: f32,
 }
 
 impl Desk {
@@ -313,10 +323,11 @@ impl Desk {
 
         let duration_ms = heard.end_ms - heard.start_ms;
         let text = text::clean(&recognition.text);
-        if text.is_empty() || text::is_implausible(&text, duration_ms, heard.level) {
+        if text.is_empty() || text::is_implausible(&text, duration_ms, heard.level, self.level) {
             self.finish(heard.index);
             return self.publish_carried();
         }
+        self.level = if self.level == 0.0 { heard.level } else { self.level * 0.8 + heard.level * 0.2 };
         let origin = Origin {
             language: self.language(&recognition, &text, duration_ms),
             speaker_id: print.and_then(|p| self.speaker(&p, &heard)),

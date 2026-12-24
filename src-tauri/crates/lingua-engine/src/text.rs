@@ -104,6 +104,9 @@ const PHANTOMS: &[&str] = &[
     "hãy đăng ký kênh để ủng hộ kênh của mình nhé",
 ];
 
+/// What recognisers write for a breath or a click. People say these words as well, but louder.
+const BREATHS: &[&str] = &["thank you", "thank you very much", "thank you so much", "thanks", "you", "bye"];
+
 fn comparable(text: &str) -> String {
     let kept: String = text.chars().map(|c| if c.is_alphanumeric() || is_dense_script(c) { c } else { ' ' }).collect();
     kept.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
@@ -111,11 +114,15 @@ fn comparable(text: &str) -> String {
 
 /// True for text that cannot be what was said in `duration_ms`.
 ///
-/// `speech_level` is the loudness of the line before any gain. A phantom phrase
-/// is accepted when it was clearly spoken, because people do say these words.
-pub fn is_implausible(text: &str, duration_ms: i64, speech_level: f32) -> bool {
+/// `speech_level` is the loudness of the line before any gain, and `usual_level` that of the lines
+/// before it. A phantom phrase is accepted when it was clearly spoken, because people do say these
+/// words.
+pub fn is_implausible(text: &str, duration_ms: i64, speech_level: f32, usual_level: f32) -> bool {
     let plain = comparable(text);
     if PHANTOMS.contains(&plain.as_str()) && (speech_level < 0.004 || duration_ms < 900) {
+        return true;
+    }
+    if BREATHS.contains(&plain.as_str()) && speech_level < usual_level * 0.1 {
         return true;
     }
     // Nobody says 40 letters per second.
@@ -331,10 +338,14 @@ mod tests {
 
     #[test]
     fn phantom_phrases_need_a_real_voice() {
-        assert!(is_implausible("Thank you for watching!", 3000, 0.001));
-        assert!(!is_implausible("Thank you for watching!", 2000, 0.05));
-        assert!(!is_implausible("What are you doing here?", 1500, 0.001));
-        assert!(is_implausible(&"word ".repeat(40), 1000, 0.05));
+        assert!(is_implausible("Thank you for watching!", 3000, 0.001, 0.0));
+        assert!(!is_implausible("Thank you for watching!", 2000, 0.05, 0.05));
+        assert!(!is_implausible("What are you doing here?", 1500, 0.001, 0.05));
+        assert!(is_implausible(&"word ".repeat(40), 1000, 0.05, 0.05));
+        // A breath between two lines.
+        assert!(is_implausible("Thank you.", 800, 0.005, 0.09));
+        assert!(!is_implausible("Thank you.", 800, 0.02, 0.09), "somebody says it softly");
+        assert!(!is_implausible("Thank you.", 800, 0.005, 0.0), "nothing is known about the first line");
     }
 
     #[test]
