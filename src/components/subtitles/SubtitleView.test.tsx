@@ -107,6 +107,15 @@ describe("the texts", () => {
     expect(root.querySelector("[data-line=b] [data-steady]")).toBeNull();
   });
 
+  it("leaves the rows of the original alone when somebody has finished speaking it", () => {
+    const { root, rerender } = draw([waiting("a", "Hello and", true)]);
+    const steady = () => [...root.querySelectorAll<HTMLElement>("[data-steady]")].map((slot) => slot.dataset.role);
+    expect(steady()).toEqual(["original"]);
+    // The translation arrives as a whole, so its rows may be balanced.
+    rerender(<SubtitleView lines={[line("a")]} settings={settingsWith()} />);
+    expect(steady()).toEqual(["original"]);
+  });
+
   it("keeps the size of the original when the translation arrives", () => {
     const { root, rerender } = draw([waiting("a", "Hello")]);
     const small = () => root.querySelector('[data-role="original"]')?.hasAttribute("data-small");
