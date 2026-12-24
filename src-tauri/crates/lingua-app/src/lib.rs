@@ -13,6 +13,8 @@ mod models;
 mod outbox;
 mod preview;
 mod settings;
+#[cfg(test)]
+mod testing;
 mod voices;
 
 use desk::Desk;

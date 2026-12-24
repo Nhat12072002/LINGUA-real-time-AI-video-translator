@@ -212,6 +212,7 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 | `open_url` | `url` | |
 
 - `test_connection` works before a connection is saved. With an `id` and without a key it uses the stored key.
+- A stored key goes only to the address it was entered for: the same scheme, host and port. When `save_connection` gets another address and no key, the old key is deleted. An empty `apiKey` deletes it too.
 - `preview_voice` and `speak_segment` play through their own small player. While a session runs, its voice waits until the sample is over.
 - `pause_shortcuts` is for the field that records new keys: known ones would do their work instead of reaching the page.
 - `open_url` accepts only the addresses that LINGUA itself shows: pages of the providers and the models.

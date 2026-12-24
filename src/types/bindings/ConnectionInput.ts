@@ -8,6 +8,7 @@ export type ConnectionInput = {
  */
 id: string | null, kind: ProviderKind, name: string, endpoint: string | null, region: string | null, timeoutMs: number, maxRetries: number, models: ServiceModels, 
 /**
- * Write only. `None` keeps the stored key.
+ * Write only. `None` keeps the stored key, unless the address now leads to another server. An
+ * empty text takes the stored key away.
  */
 apiKey: string | null, };

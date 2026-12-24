@@ -268,6 +268,43 @@ async fn a_test_says_what_is_wrong_with_a_connection() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_stored_key_never_goes_to_another_address() {
+    let (computer, first, second) = (Computer::new(vec![]), a_server().await, MockServer::start().await);
+    answer(&second, "GET", "/v1/models", ResponseTemplate::new(401)).await;
+    let app = computer.open();
+    let saved = app.save_connection(server_at(&first.uri(), Some(KEY))).await.unwrap();
+    let moved = || ConnectionInput { id: Some(saved.id.clone()), ..server_at(&second.uri(), None) };
+
+    let error = app.test_connection(moved()).await.unwrap().error.unwrap();
+    assert_eq!(error.code, ErrorCode::MissingApiKey, "the user learns that this address needs a key");
+    assert!(computer.keys.get(&saved.id).unwrap().is_some(), "a test changes nothing");
+
+    let now = app.save_connection(moved()).await.unwrap();
+    assert!(!now.has_key && now.status_message.unwrap().contains("The stored key was removed"));
+    assert!(computer.keys.get(&saved.id).unwrap().is_none());
+    let status = || app.bootstrap().connections.into_iter().find(|c| c.id == saved.id).unwrap().status;
+    eventually("the new address is tested", || status() == ConnectionStatus::NeedsSetup).await;
+    app.close().await;
+    let requests = second.received_requests().await.unwrap();
+    assert!(requests.len() >= 2 && requests.iter().all(|r| !r.headers.contains_key("authorization")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_key_stays_until_the_user_takes_it_away() {
+    let (computer, server) = (Computer::new(vec![]), a_server().await);
+    let app = computer.open();
+    let saved = app.save_connection(server_at(&server.uri(), Some(KEY))).await.unwrap();
+    let change = |key: Option<&str>| ConnectionInput { id: Some(saved.id.clone()), ..server_at(&server.uri(), key) };
+
+    let renamed = ConnectionInput { name: "My other server".into(), ..change(None) };
+    assert!(app.save_connection(renamed).await.unwrap().has_key);
+    assert_eq!(computer.keys.get(&saved.id).unwrap().unwrap().expose(), KEY);
+    assert!(!app.save_connection(change(Some(""))).await.unwrap().has_key);
+    assert!(computer.keys.get(&saved.id).unwrap().is_none());
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_computer_without_models_says_what_is_missing() {
     let computer = Computer::new(vec![]);
     let app = computer.open();
