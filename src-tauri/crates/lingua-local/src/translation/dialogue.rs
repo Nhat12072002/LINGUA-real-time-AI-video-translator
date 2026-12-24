@@ -10,7 +10,7 @@
 
 use super::repair::repaired;
 use super::text_model::{Shape, TextModel};
-use super::writer::{self, Answer, LanguageModel};
+use super::writer::{self, Answer, LanguageModel, PIECE};
 use crate::onnx::{Graph, Result};
 use lingua_providers::{ContextLine, TranslationRequest};
 use lingua_types::{GlossaryEntry, find_language};
@@ -118,11 +118,12 @@ impl<M: LanguageModel> DialogueTranslator<M> {
         }
         self.open = self.open.take().or(draft);
         let translation = self.answer(request, &context, stop, show)?;
-        if let (Some(answer), Some(last)) = (&translation, context.last())
-            && !self.turns.is_empty()
-            && repeats(last, &one_line(&request.text), answer)
-        {
-            // Without the other lines there is nothing to repeat.
+        let is_wrong = |answer: &String| {
+            let repeats_last = |last| repeats(last, &one_line(&request.text), answer);
+            answer.is_empty() || context.last().is_some_and(repeats_last)
+        };
+        if !self.turns.is_empty() && translation.as_ref().is_some_and(is_wrong) {
+            // Without the other lines there is nothing to repeat, and nothing that silences the model.
             self.turns.clear();
             self.open = None;
             return self.answer(request, &context, stop, show);
@@ -206,13 +207,15 @@ impl<M: LanguageModel> DialogueTranslator<M> {
             self.model.forget(self.opening.len()..self.opening.len() + old)?;
         }
         for (original, translation) in &context[context.len() - missing..] {
-            if stop() {
-                return Ok(false);
-            }
             let mut tokens = self.message(self.plain(original)?, false)?;
             tokens.extend(self.plain(translation)?);
             let known = self.model.recall(self.end_of_turns(), &tokens)?;
-            self.model.read(&tokens[known..], 0)?;
+            for piece in tokens[known..].chunks(PIECE) {
+                if stop() {
+                    return Ok(false);
+                }
+                self.model.read(piece, 0)?;
+            }
             self.add_turn((original.clone(), translation.clone()));
         }
         Ok(true)
@@ -498,9 +501,14 @@ mod tests {
     fn a_stopped_line_goes_on_where_it_was() {
         let mut translator = translator(loud);
         let context = [("a", "A"), ("b", "B")];
-        // Before the model has seen all lines.
-        translator.stop_after(1, &request("good morning", &context));
+        // Before the model has seen the whole instruction.
+        translator.stop_after(2, &request("good morning", &context));
+        assert_eq!(translator.model.runs, [PIECE, PIECE]);
+        // Before it has seen all lines.
+        let first = translator.opening.len() + "a>A".len();
+        translator.stop_after(first.div_ceil(PIECE) - 2, &request("good morning", &context));
         assert_eq!(translator.chat(), "a>A");
+        assert_eq!(translator.model.runs.iter().sum::<usize>(), first);
         translator.stop_after(5, &request("good morning", &context));
         assert_eq!(translator.chat(), "a>A|<b>B|<good morning>GOO");
         assert_eq!(translator.finish(&request("good morning", &context)), "GOOD MORNING");
@@ -600,6 +608,20 @@ mod tests {
         let line = request("the game starts", &[("see you tomorrow", "SEE YOU TOMORROW")]);
         assert_eq!(translator.finish(&line), "THE GAME STARTS");
         assert_eq!(translator.chat(), "the game starts>THE GAME STARTS");
+    }
+
+    #[test]
+    fn a_silent_model_is_asked_again_without_the_other_lines() {
+        fn shy(chat: &[i64]) -> i64 {
+            let lines = chat.iter().filter(|token| **token == ASSISTANT_ID).count();
+            if lines > 1 { STOPS[0] } else { loud(chat) }
+        }
+        let mut translator = translator(shy);
+        let line = request("the game starts", &[("see you tomorrow", "SEE YOU TOMORROW")]);
+        assert_eq!(translator.finish(&line), "THE GAME STARTS");
+        // There are lines without words, for example "...".
+        let mut translator = super::tests::translator(|_| STOPS[0]);
+        assert_eq!(translator.finish(&line), "");
     }
 
     #[test]
