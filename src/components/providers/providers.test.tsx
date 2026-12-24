@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { getBackend } from "@/stores/backend";
 import { routerStore } from "@/stores/router";
-import { settingsSaved } from "@/stores/settings";
+import { settingsSaved, updateSection } from "@/stores/settings";
 import { disconnect } from "@/stores/start";
 import { readySetup, startApp } from "@/test/app";
 import { appError, defaultSettings } from "@/test/backend";
@@ -21,8 +21,10 @@ import type {
 } from "@/types";
 import { fieldOf, newDraft, validate } from "./connection-form";
 import { ConnectionList } from "./connection-list";
+import { SpokenLanguageNote } from "./detected-languages";
 import { findUnsupported } from "./language-support";
 import { ServiceChoice } from "./service-choice";
+import { chooseService } from "./services";
 import { SetupNeed } from "./setup-need";
 
 afterEach(disconnect);
@@ -65,7 +67,11 @@ const provider = (change: Partial<ProviderDescriptor> & Pick<ProviderDescriptor,
 const LOCAL = provider({
   kind: "local",
   name: "This computer",
-  services: [job("recognition"), job("translation"), job("speech")],
+  services: [
+    { ...job("recognition"), capabilities: { ...NOTHING, languageDetection: true } },
+    job("translation"),
+    job("speech"),
+  ],
   needsKey: false,
   isLocal: true,
 });
@@ -127,6 +133,15 @@ const MODELS = [
   localModel("wide", "recognition", ["en", "vi", "th"], false),
   localModel("translator", "translation", [], true),
 ];
+
+const notReady = (service: ServiceKind, problem: AppError, missingModels: string[] = []): ServiceState => ({
+  service,
+  ready: false,
+  provider: null,
+  problem,
+  missingModels,
+  optionalModels: [],
+});
 
 interface World {
   connections?: Connection[];
@@ -400,6 +415,55 @@ it("names the providers and downloads that know a language which the chosen one 
   expect(findUnsupported(DEEPL, "translation", { source: null, target: "th" }, world)).toMatchObject([{ code: "th" }]);
 });
 
+it("says which languages it tells apart, and asks the user for any other one", async () => {
+  const models = [
+    localModel("small", "recognition", ["en", "zh-Hans", "zh-Hant"], true),
+    localModel("wide", "recognition", ["en", "th"], true),
+    localModel("huge", "recognition", ["ru"], false),
+  ];
+  await open(<SpokenLanguageNote />, { commands: { list_local_models: () => models } });
+  const names = await screen.findByRole("button", { name: "3 languages" });
+  expect(names.closest("p")).toHaveTextContent(
+    "LINGUA finds out by itself which of 3 languages is spoken, and notices when it changes. Choose any other language yourself.",
+  );
+  await userEvent.click(names);
+  // Both ways to write Chinese sound the same.
+  expect(screen.getByText("Chinese, English, Thai")).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await act(() => chooseService("recognition", { connectionId: "local", model: "wide" }));
+  expect(button("2 languages")).toBeInTheDocument();
+});
+
+it("tells before the first download which languages the model will tell apart", async () => {
+  const setup = readySetup();
+  setup.recognition = notReady("recognition", appError("model_not_installed", "A model is missing."), ["small"]);
+  const models = MODELS.map((entry) => ({ ...entry, installed: false }));
+  await open(<SpokenLanguageNote />, { commands: { list_local_models: () => models, setup_status: () => setup } });
+  await userEvent.click(await screen.findByRole("button", { name: "2 languages" }));
+  expect(screen.getByText("English, Vietnamese")).toBeInTheDocument();
+});
+
+it("asks for the spoken language when no model that listens can tell it", async () => {
+  const european = { ...localModel("european", "recognition", ["en", "ru"], true), detectsLanguage: false };
+  const models = [european, localModel("wide", "recognition", ["en", "th"], false)];
+  await open(
+    <>
+      <SpokenLanguageNote />
+      <ServiceChoice service="recognition" />
+    </>,
+    { commands: { list_local_models: () => models } },
+  );
+  const warning =
+    "Your models on this computer cannot tell which language is spoken. Choose the spoken language yourself, or use a model that can: Model wide.";
+  expect(await screen.findAllByText(warning)).toHaveLength(2);
+  expect(screen.queryByText(/^Detects/)).not.toBeInTheDocument();
+
+  // With the language of the user nothing is wrong, but LINGUA must not promise to follow another one.
+  await act(() => updateSection("recognition", { sourceLanguage: "ru" }));
+  expect(screen.queryByText(warning)).not.toBeInTheDocument();
+  expect(screen.getByText("If the language changes, choose the new one here.")).toBeInTheDocument();
+});
+
 it("counts the languages of all installed packs together", () => {
   const pack = (language: string, installed: boolean) =>
     localModel(`quick-${language}`, "quick_translation", [language, "en"], installed);
@@ -422,15 +486,6 @@ it("offers the quick packs as one choice", async () => {
   await userEvent.click(screen.getByRole("option", { name: "Quick translation" }));
   await act(settingsSaved);
   expect(getBackend().settings.translation.service).toEqual({ connectionId: "local", model: "quick" });
-});
-
-const notReady = (service: ServiceKind, problem: AppError, missingModels: string[] = []): ServiceState => ({
-  service,
-  ready: false,
-  provider: null,
-  problem,
-  missingModels,
-  optionalModels: [],
 });
 
 it("leads from a missing key straight to the field for it, or to this computer", async () => {

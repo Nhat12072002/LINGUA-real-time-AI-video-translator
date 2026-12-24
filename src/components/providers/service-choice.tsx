@@ -15,9 +15,11 @@ import { useSettings } from "@/stores/settings";
 import { useSetup } from "@/stores/setup";
 import type { Connection, LocalModel, ProviderDescriptor, ServiceDescriptor, ServiceKind } from "@/types";
 import { capabilitiesFor } from "./capabilities";
+import { useChosenCapabilities } from "./chosen-capabilities";
 import { ConnectionDialog } from "./connection-dialog";
 import { describeState } from "./connection-state";
-import { modelsFor, useLanguageWarnings } from "./language-support";
+import { DetectedLanguages } from "./detected-languages";
+import { modelsFor, useDetectedLanguages, useLanguageWarnings } from "./language-support";
 import { ModelInput } from "./model-field";
 import { PlaceBadge, PrivacyNote, ProviderMark } from "./provider-mark";
 import { canDo, chooseService, chosenService, describeService, hasModels, isLocal, SERVICE_WORDS } from "./services";
@@ -104,17 +106,25 @@ function CloudModelField({ service, connection, descriptor, model }: PartProps &
   );
 }
 
-function CapabilityLine({ service, descriptor }: PartProps) {
+function CapabilityLine({ service }: { service: ServiceKind }) {
   const providers = useBackend((backend) => backend.providers);
+  const capabilities = useChosenCapabilities(service);
+  const detected = useDetectedLanguages();
   const all = capabilitiesFor(service, providers);
-  const has = all.filter(({ key }) => descriptor.capabilities[key]);
-  const lacks = all.filter(({ key }) => !descriptor.capabilities[key]);
+  const has = all.filter(({ key }) => capabilities?.[key]);
+  const lacks = all.filter(({ key }) => !capabilities?.[key]);
   return (
     <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
       {has.map(({ key, label, meaning }) => (
         <span key={key} title={meaning} className="inline-flex items-center gap-1.5">
           <Check className="size-3.5 text-ink-2" aria-hidden />
-          {label}
+          {key === "languageDetection" && detected ? (
+            <span>
+              Detects <DetectedLanguages codes={detected} />
+            </span>
+          ) : (
+            label
+          )}
         </span>
       ))}
       {lacks.length > 0 && (
@@ -152,7 +162,7 @@ function Details(props: PartProps) {
           hasModels(provider.kind, descriptor) && <CloudModelField key={connection.id} {...props} model={model} />
         )}
       </div>
-      <CapabilityLine {...props} />
+      <CapabilityLine service={service} />
       <PrivacyNote local={isLocal(connection, provider)} text={provider.privacyNote} />
     </div>
   );

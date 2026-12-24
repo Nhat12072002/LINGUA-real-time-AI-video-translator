@@ -1,10 +1,12 @@
-/** Which of the chosen languages a provider does not know, and who does. */
+/** Which languages a provider knows, which ones it tells apart by itself, and who knows the others. */
 import { QUICK_TRANSLATION } from "@/components/models/local-translation";
 import { useLocalModels } from "@/components/models/store";
 import { formatLanguage } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
-import type { LocalModel, LocalModelKind, ProviderDescriptor, ServiceKind } from "@/types";
-import { describeService, joinWords } from "./services";
+import { useSettings } from "@/stores/settings";
+import { useSetup } from "@/stores/setup";
+import type { Language, LocalModel, LocalModelKind, ProviderDescriptor, ServiceKind } from "@/types";
+import { describeService, joinWords, useConnection, useProvider } from "./services";
 
 const MODEL_KINDS: Record<ServiceKind, readonly LocalModelKind[]> = {
   recognition: ["recognition"],
@@ -16,6 +18,17 @@ const MODEL_KINDS: Record<ServiceKind, readonly LocalModelKind[]> = {
 export const modelsFor = (service: ServiceKind, models: readonly LocalModel[]) =>
   models.filter((entry) => MODEL_KINDS[service].includes(entry.kind));
 
+/** The models that do a job: the chosen one, or all that are installed. Before the first download, all that could be. */
+function modelsInUse(service: ServiceKind, models: readonly LocalModel[], model: string | null): readonly LocalModel[] {
+  const all = modelsFor(service, models);
+  const chosen = all.filter(({ id, kind }) =>
+    model === QUICK_TRANSLATION ? kind === "quick_translation" : id === model,
+  );
+  const possible = chosen.length > 0 ? chosen : all;
+  const installed = possible.filter((entry) => entry.installed);
+  return installed.length > 0 ? installed : possible;
+}
+
 /** `null` when it is not known, because it depends on the model of a provider. */
 export function languagesOf(
   provider: ProviderDescriptor,
@@ -24,13 +37,7 @@ export function languagesOf(
   model: string | null = null,
 ): readonly string[] | null {
   if (provider.kind !== "local") return describeService(provider, service)?.languages ?? null;
-  const all = modelsFor(service, models);
-  const chosen = all.filter(({ id, kind }) =>
-    model === QUICK_TRANSLATION ? kind === "quick_translation" : id === model,
-  );
-  const possible = chosen.length > 0 ? chosen : all;
-  const installed = possible.filter((entry) => entry.installed);
-  const used = installed.length > 0 ? installed : possible;
+  const used = modelsInUse(service, models, model);
   if (used.length === 0 || used.some((entry) => entry.languages.length === 0)) return null;
   return used.flatMap((entry) => entry.languages);
 }
@@ -82,6 +89,55 @@ export function findUnsupported(
     }));
 }
 
+/**
+ * The languages that LINGUA tells apart by itself with the chosen recognition. `null` when there is no limit, or
+ * none that is known. The list is empty when the user has to choose the language.
+ */
+export function useDetectedLanguages(): readonly string[] | null {
+  const { connectionId, model } = useSettings((settings) => settings.recognition.service);
+  const provider = useProvider(useConnection(connectionId)?.kind);
+  const languages = useBackend((backend) => backend.languages);
+  const { models } = useLocalModels();
+  const { status } = useSetup();
+  if (!provider) return null;
+  if (provider.kind !== "local") {
+    return describeService(provider, "recognition")?.capabilities.languageDetection ? null : [];
+  }
+  // Before the first download only the check knows which model it will be.
+  const wanted = status?.recognition.missingModels ?? [];
+  const listening = modelsInUse("recognition", models ?? [], model).filter(
+    ({ id, installed }) => installed || wanted.includes(id),
+  );
+  const able = listening.filter((entry) => entry.detectsLanguage);
+  if (listening.length === 0 || able.some((entry) => entry.languages.length === 0)) return null;
+  const known = able.flatMap((entry) => entry.languages);
+  return languages.every(({ code }) => known.includes(code)) ? null : known;
+}
+
+/** The names of spoken languages, sorted. Chinese is written in two ways, but it sounds the same. */
+export const nameSpoken = (codes: readonly string[], languages: readonly Language[]): string[] =>
+  [...new Set(codes.map((code) => formatLanguage(code, languages).replace(/ \(.+\)$/, "")))].sort((a, b) =>
+    a.localeCompare(b, "en"),
+  );
+
+/** "Auto detect" is chosen, and nobody who listens can do it. */
+export function useDetectionWarning(): string | null {
+  const { sourceLanguage, service } = useSettings((settings) => settings.recognition);
+  const provider = useProvider(useConnection(service.connectionId)?.kind);
+  const { models } = useLocalModels();
+  const detected = useDetectedLanguages();
+  if (!provider || sourceLanguage !== null || detected === null || detected.length > 0) return null;
+  const isLocal = provider.kind === "local";
+  const able = isLocal ? modelsFor("recognition", models ?? []).filter((entry) => entry.detectsLanguage) : [];
+  const who = !isLocal
+    ? provider.name
+    : service.model === null
+      ? "Your models on this computer"
+      : "The chosen model";
+  const orElse = able.length > 0 ? `, or use a model that can: ${joinWords(able.map(({ name }) => name), "or")}` : "";
+  return `${who} cannot tell which language is spoken. Choose the spoken language yourself${orElse}.`;
+}
+
 /** One sentence for every language that the provider does not know. */
 export function useLanguageWarnings(
   provider: ProviderDescriptor | undefined,
@@ -93,6 +149,7 @@ export function useLanguageWarnings(
   const source = useBackend((backend) => backend.settings.recognition.sourceLanguage);
   const target = useBackend((backend) => backend.settings.translation.targetLanguage);
   const { models } = useLocalModels();
+  const detection = useDetectionWarning();
   if (!provider) return [];
   const warnings = findUnsupported(provider, service, { source, target }, { providers, models: models ?? [], model }).map(
     ({ code, others, downloads }) => {
@@ -111,10 +168,5 @@ export function useLanguageWarnings(
         .join(" ");
     },
   );
-  if (service === "recognition" && source === null) {
-    if (!describeService(provider, service)?.capabilities.languageDetection) {
-      warnings.push(`${provider.name} cannot detect the language. Choose the spoken language yourself.`);
-    }
-  }
-  return warnings;
+  return service === "recognition" && detection ? [...warnings, detection] : warnings;
 }

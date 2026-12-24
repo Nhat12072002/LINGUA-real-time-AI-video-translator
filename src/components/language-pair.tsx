@@ -4,6 +4,7 @@ import { useBackend } from "@/stores/backend";
 import { updateSettings, useSettings } from "@/stores/settings";
 import type { ServiceKind } from "@/types";
 import { AUTO_DETECT, LanguageSelect } from "./language-select";
+import { nameSpoken, useDetectedLanguages } from "./providers/language-support";
 import { IconButton } from "./ui/button";
 
 /** What the chosen provider supports. `undefined` when that depends on its model. */
@@ -17,6 +18,15 @@ function useSupported(service: Extract<ServiceKind, "recognition" | "translation
   });
 }
 
+/** The first choice of the spoken language, with what the chosen recognition can do. */
+function useAutoDetect() {
+  const languages = useBackend((backend) => backend.languages);
+  const detected = useDetectedLanguages();
+  if (detected === null) return AUTO_DETECT;
+  const count = nameSpoken(detected, languages).length;
+  return { ...AUTO_DETECT, detail: count === 0 ? "Not with this model" : `Recognises ${count} languages` };
+}
+
 /** The source and target language of the settings, with a button that swaps them. */
 export function LanguagePair({ disabled, className }: { disabled?: boolean; className?: string }) {
   const source = useSettings((settings) => settings.recognition.sourceLanguage);
@@ -24,6 +34,7 @@ export function LanguagePair({ disabled, className }: { disabled?: boolean; clas
   const detected = useBackend((backend) => backend.status.detectedLanguage);
   const sources = useSupported("recognition");
   const targets = useSupported("translation");
+  const autoDetect = useAutoDetect();
 
   // With "Auto detect" there is something to swap as soon as a language was heard.
   const spoken = source ?? detected;
@@ -41,7 +52,7 @@ export function LanguagePair({ disabled, className }: { disabled?: boolean; clas
       <LanguageSelect
         label="Spoken language"
         value={source}
-        none={AUTO_DETECT}
+        none={autoDetect}
         supported={sources}
         disabled={disabled}
         onChange={(code) => setLanguages({ source: code })}

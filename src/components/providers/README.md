@@ -11,6 +11,7 @@ in the preview.
 | `SetupNeed` (`setup-need`) | `state`, `offerChoice?`, `className?` | "This job is not ready" with the shortest way out. `useSetup().missing.map((state) => <SetupNeed key={state.service} state={state}/>)`. Draws nothing when the job is ready. `offerChoice={false}` where the list of providers is visible already |
 | `ConnectionDialog` (`connection-dialog`) | `open`, `onOpenChange`, `connection?`, `service?`, `onSaved?` | Adds a connection, or edits `connection`. `service` offers only providers that can do this job |
 | `CapabilityMatrix` (`capability-matrix`) | `service?` | What each provider can do. With `service` only this job, without it a switch. `<Panel title="…"><CapabilityMatrix/></Panel>` |
+| `SpokenLanguageNote` (`detected-languages`) | none | What "Auto detect" can do with the chosen recognition: the languages it tells apart, or why the user has to choose. Belongs below `LanguagePair` |
 | `ProviderMark`, `PlaceBadge`, `PrivacyNote` (`provider-mark`) | see the file | Tile, "Cloud" or "On this computer", and the sentence about what is sent where |
 
 | Hook or function (`services`) | Result |
@@ -23,10 +24,13 @@ in the preview.
 | `canDo(connection, provider, service)` | True when the connection can do a job right away. A server can do only the jobs for which the user has chosen a model |
 
 `useLanguageWarnings(provider, service, model)` (`language-support`) says which of the chosen languages a provider does not know.
+`useDetectedLanguages()` (`language-support`) has the languages that the chosen recognition tells apart by itself.
+`useChosenCapabilities(service)` (`chosen-capabilities`) says what the chosen provider can do right now.
 `useServiceModels(kind, service, connection)` (`use-service-models`) asks the account for its models.
 
 ## Rules
 
 - A key lives only in the open form. It is sent once and forgotten when the form is saved or closed.
 - Messages about keys, credit and addresses come from the `AppError` of the backend. The form only finds the field they belong to.
-- What a provider can do comes from its descriptor. Only the words for it are in `capabilities.ts`.
+- What a provider can do comes from its descriptor, and what the chosen one can do right now from `useChosenCapabilities`:
+  on this computer that depends on the models. Only the words for it are in `capabilities.ts`.
