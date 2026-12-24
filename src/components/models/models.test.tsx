@@ -264,6 +264,7 @@ it("forgets a model that is not wanted any more, but not one that is loading", a
   const models = [model("a", "recognition"), model("b", "recognition"), model("c", "recognition")];
   const { report, rerender } = await open(<DownloadPanel modelIds={["a", "b"]} />, models);
   await report(progress("a", "downloading", 0.5));
+  await report(progress("b", "failed"));
   rerender(<DownloadPanel modelIds={["c"]} />);
   expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
     "Model aSpeech recognition50 %",

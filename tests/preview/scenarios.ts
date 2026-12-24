@@ -174,6 +174,11 @@ export const SCENARIOS = {
       download("quick-ja", "failed", 0, 85_000_000),
     ],
   },
+  "download-failed": {
+    description: "The download of the only missing model has failed.",
+    installed: ["cohere-transcribe-2-nano", "campplus"],
+    events: [download("hy-mt3-1.8b", "failed", 0.3, 1_264_000_000)],
+  },
   "voices-many": {
     description: "Hundreds of voices of cloud accounts, and a server without a list.",
     voices: data.manyVoices,

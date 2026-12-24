@@ -2,13 +2,14 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { testModel } from "@/components/voices/testVoice";
 import { getBackend } from "@/stores/backend";
 import { routerStore } from "@/stores/router";
 import { settingsSaved } from "@/stores/settings";
 import { disconnect } from "@/stores/start";
 import { exampleLine, exampleStatus, readySetup, startApp } from "@/test/app";
 import { appError, defaultSettings } from "@/test/backend";
-import type { Session, UsageStatistics } from "@/types";
+import type { DownloadState, ServiceState, Session, UsageStatistics } from "@/types";
 import DashboardPage from "./index";
 
 beforeEach(() => {
@@ -98,6 +99,65 @@ it("leads to the setup instead of a start that would fail", async () => {
   expect(screen.queryByRole("button", { name: "Start translating" })).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Finish the setup" }));
   expect(route()).toEqual({ page: "setup" });
+});
+
+const SOON = "You can start as soon as the download has finished. It goes on in the background.";
+
+/** Recognition and translation each miss a model of 500 MB. `translation` changes what is in the way there. */
+async function openWithoutModels(translation: Partial<ServiceState> = {}) {
+  const { recognition, translation: ready } = readySetup();
+  const missing = (id: string) => ({ ready: false, missingModels: [id] });
+  const backend = await open({
+    commands: {
+      setup_status: () => ({
+        ...readySetup(),
+        recognition: { ...recognition, ...missing("listens") },
+        translation: { ...ready, ...missing("translates"), ...translation },
+      }),
+      list_local_models: () => ["listens", "translates"].map((id) => testModel(id, { downloadBytes: 500_000_000 })),
+      download_models: () => null,
+    },
+  });
+  const report = (modelId: string, state: DownloadState) =>
+    act(() =>
+      backend.emit({
+        type: "download",
+        progress: {
+          modelId,
+          state,
+          downloadedBytes: 100_000_000,
+          totalBytes: 500_000_000,
+          bytesPerSecond: 0,
+          error: state === "failed" ? appError("offline", "The connection was lost.", "Check the internet connection.") : null,
+        },
+      }),
+    );
+  return { backend, report };
+}
+
+it("says why a download has failed, and tries it again", async () => {
+  const { backend, report } = await openWithoutModels();
+  await report("listens", "downloading");
+  await report("translates", "queued");
+  expect(screen.getByText(SOON)).toBeInTheDocument();
+  await report("listens", "failed");
+  // The other one still loads, but it is not enough.
+  expect(screen.getByText("LINGUA needs a download of 900 MB before it can translate. You download it once.")).toBeInTheDocument();
+  expect(screen.getByRole("progressbar")).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent("The connection was lost.Check the internet connection.");
+  await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+  expect(backend.argsOf("download_models")).toEqual([{ ids: ["listens"] }]);
+  await report("listens", "queued");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByText(SOON)).toBeInTheDocument();
+});
+
+it("does not promise a start after the download while something else is missing as well", async () => {
+  const problem = appError("missing_api_key", "DeepL has no API key.");
+  const { report } = await openWithoutModels({ missingModels: [], problem });
+  await report("listens", "downloading");
+  expect(screen.getByText("LINGUA cannot translate yet. DeepL has no API key.")).toBeInTheDocument();
+  expect(screen.getByRole("progressbar")).toBeInTheDocument();
 });
 
 it("shows a running session with its last line instead of the start, and stops it", async () => {

@@ -26,7 +26,7 @@ export function useModelSet(ids: readonly string[]) {
   if (added.length > 0) setKnown([...known, ...added]);
   const { models, error, reload } = useLocalModels();
   const downloads = useBackend((backend) => backend.downloads);
-  const isLoaded = (id: string) => known.includes(id) && downloads[id] !== undefined && downloads[id].state !== "cancelled";
+  const isLoaded = (id: string) => known.includes(id) && (downloads[id]?.state === "installed" || isActive(downloads[id]));
   const wanted = models?.filter(({ id }) => ids.includes(id) || isLoaded(id)) ?? null;
   return { models: wanted, sum: sumUp(wanted ?? [], downloads), error, reload };
 }
