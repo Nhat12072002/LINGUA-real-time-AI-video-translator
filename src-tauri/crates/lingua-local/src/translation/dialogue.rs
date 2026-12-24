@@ -312,13 +312,24 @@ fn instruction(target: &str) -> String {
     )
 }
 
-/// True when the answer belongs to the line before. The model sometimes adds a word to it.
+/// True when the answer belongs to the line before. Often the model changes a few words of it.
 fn repeats((original, translation): &Line, line: &str, answer: &str) -> bool {
-    let is_long = |text: &str| text.chars().count() >= MIN_REPEATED;
-    let is_inside = |part: &str, text: &str| text.to_lowercase().contains(&part.to_lowercase());
-    is_long(line)
-        && (answer == translation || is_long(translation) && is_inside(translation, answer))
-        && !is_inside(original, line)
+    line.chars().count() >= MIN_REPEATED
+        && original != line
+        && !alike(original, line)
+        && (translation == answer || alike(translation, answer))
+}
+
+/// True when most words of the shorter text stand in the same order in the other one, without a gap.
+fn alike(a: &str, b: &str) -> bool {
+    let words = |text: &str| -> Vec<String> {
+        let words = text.split(|c: char| !c.is_alphanumeric()).filter(|word| !word.is_empty());
+        words.map(str::to_lowercase).collect()
+    };
+    let (a, b) = (words(a), words(b));
+    let same_from = |i: usize, j: usize| a[i..].iter().zip(&b[j..]).take_while(|(a, b)| a == b).count();
+    let same = (0..a.len()).flat_map(|i| (0..b.len()).map(move |j| (i, j))).map(|(i, j)| same_from(i, j)).max();
+    same.is_some_and(|same| same >= 3 && same * 3 >= a.len().min(b.len()) * 2)
 }
 
 /// A complete message with the terms the user defined, or `None` when there are none.
@@ -668,6 +679,13 @@ mod tests {
         assert!(!repeats(&last, "Non, je ne sais pas.", "No, I don't know."));
         assert!(!repeats(&last, "Je ne sais pas.", "I don't know."));
         assert!(!repeats(&line("Oui.", "Yes."), "Ouais.", "Yes."));
+        // There are no spaces between Chinese words.
+        assert!(repeats(&line("I don't know.", "我不知道。"), "The game starts.", "我不知道。"));
+        let last = line("Tôi không biết phải làm gì.", "I don't know what to do.");
+        assert!(!repeats(&last, "Tôi không biết phải nói gì.", "I don't know what to say."));
+        assert!(!repeats(&last, "Mai tôi phải đi làm sớm.", "I have to go to work early tomorrow."));
+        let last = line("Nhà mình tối nay ăn gì thế?", "Dad, I'm back! What are we having tonight at home?");
+        assert!(repeats(&last, "Mày làm cái gì mà lâu thế?", "Dad, I'm back! What are we having tonight?"));
     }
 
     #[test]
