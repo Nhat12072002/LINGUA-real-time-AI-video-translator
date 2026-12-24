@@ -305,9 +305,13 @@ fn instruction(target: &str) -> String {
     )
 }
 
-/// True when the answer belongs to the line before.
+/// True when the answer belongs to the line before. The model sometimes adds a word to it.
 fn repeats((original, translation): &Line, line: &str, answer: &str) -> bool {
-    translation == answer && original != line && line.chars().count() >= MIN_REPEATED
+    let is_long = |text: &str| text.chars().count() >= MIN_REPEATED;
+    let is_inside = |part: &str, text: &str| text.to_lowercase().contains(&part.to_lowercase());
+    is_long(line)
+        && (answer == translation || is_long(translation) && is_inside(translation, answer))
+        && !is_inside(original, line)
 }
 
 /// A complete message with the terms the user defined, or `None` when there are none.
@@ -493,7 +497,7 @@ mod tests {
         line.target_language = "fr".into();
         translator.finish(&line);
         assert_eq!(translator.chat(), "hi>HI|<ok>OK");
-        assert!(translator.model.runs[0] > "Translate the following text into French.".len());
+        assert!(translator.model.runs.iter().sum::<usize>() > "Translate the following text into French.".len());
     }
 
     #[test]
@@ -627,7 +631,9 @@ mod tests {
         let last = line("Je ne sais pas.", "I don't know.");
         assert!(repeats(&last, "Das Spiel beginnt gleich.", "I don't know."));
         assert!(!repeats(&last, "Das Spiel beginnt gleich.", "The game starts soon."));
+        assert!(repeats(&last, "Das Spiel beginnt gleich.", "Well, I don't know."));
         // Somebody says the same again, or something short that means the same.
+        assert!(!repeats(&last, "Non, je ne sais pas.", "No, I don't know."));
         assert!(!repeats(&last, "Je ne sais pas.", "I don't know."));
         assert!(!repeats(&line("Oui.", "Yes."), "Ouais.", "Yes."));
     }
