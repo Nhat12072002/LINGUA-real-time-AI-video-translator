@@ -81,6 +81,10 @@ const SPOKEN_NAMES: &[(&str, &[(&str, &str)])] = &[
 const MAGNITUDES: &[&str] =
     &["hundred", "thousand", "million", "billion", "trillion", "trăm", "nghìn", "ngàn", "triệu", "tỷ", "tỉ"];
 
+/// The same in short, in small letters: "$5.5bn".
+const SHORT_MAGNITUDES: &[(&str, f64)] =
+    &[("k", 1e3), ("m", 1e6), ("mn", 1e6), ("b", 1e9), ("bn", 1e9), ("t", 1e12), ("tn", 1e12)];
+
 /// Everything a voice should read, in the way it should read it.
 pub fn for_speech(text: &str, language: &str) -> String {
     let text: Vec<char> = clean(text).chars().collect();
@@ -161,6 +165,11 @@ struct Number {
     end: usize,
 }
 
+/// A letter of a language that puts spaces between its words.
+fn is_letter(c: char) -> bool {
+    c.is_alphabetic() && c < '\u{2e80}'
+}
+
 struct Reader<'a> {
     text: &'a [char],
     language: &'a str,
@@ -190,6 +199,12 @@ impl Reader<'_> {
                 self.at += 1;
                 if self.char(number).is_some_and(|n| n.is_ascii_digit()) {
                     self.at = number;
+                    // "US$5" is said like "$5", and "HK$5" with a word before it.
+                    if before == Some('S') && self.follows("us") {
+                        self.out.truncate(self.out.len() - "US".len());
+                    } else if before.is_some_and(is_letter) {
+                        self.out.push(' ');
+                    }
                     self.amount(Some(unit), false);
                 }
                 continue;
@@ -355,14 +370,16 @@ impl Reader<'_> {
             number.value = -number.value;
         }
         self.at = number.end;
-        // "A4", but not "気温は25°C", because Japanese has no spaces.
-        let glued =
-            start.checked_sub(1).and_then(|i| self.char(i)).is_some_and(|c| c.is_alphabetic() && c < '\u{2e80}');
+        // "A4", but not "気温は25°C".
+        let glued = start.checked_sub(1).and_then(|i| self.char(i)).is_some_and(is_letter);
         if glued && self.language == "vi" {
             self.out.push(' ');
         }
 
         let parts = self.dashed_parts(start);
+        if !glued {
+            self.short_magnitude(&mut number, currency.is_some());
+        }
         let space = usize::from(self.char(self.at) == Some(' '));
         if parts > 2 {
             let text = self.one_by_one(&number.digits);
@@ -381,10 +398,12 @@ impl Reader<'_> {
             let text = self.with_unit(&number, unit, None);
             self.out.push_str(&text);
         } else {
-            let letter = self.char(self.at).is_some_and(char::is_alphabetic);
             let text = self.words(&number, true);
             self.out.push_str(&text);
-            if letter && self.language == "vi" {
+            // "1080p" has two words, but "1950s" is one.
+            let letters = self.letters(self.at);
+            let is_word = letters.chars().count() == 1 && !matches!(letters.as_str(), "e" | "s");
+            if !letters.is_empty() && self.language == "vi" || is_word && text.ends_with(is_letter) {
                 self.out.push(' ');
             }
         }
@@ -399,6 +418,37 @@ impl Reader<'_> {
             self.out.push_str(to);
             self.at += 1;
         }
+    }
+
+    /// Takes the "M" of "5M" into the number, which is then spelled like any other.
+    fn short_magnitude(&mut self, number: &mut Number, is_money: bool) {
+        let spaced = self.char(self.at) == Some(' ');
+        let from = self.at + usize::from(spaced);
+        let letters = self.letters(from);
+        let end = from + letters.chars().count();
+        let Some((_, factor)) = SHORT_MAGNITUDES.iter().find(|(short, _)| *short == letters.to_lowercase()) else {
+            return;
+        };
+        let is_fraction = number.value.fract() != 0.0;
+        let is_magnitude = match letters.as_str() {
+            // "£3 bn", but not "a $5 T-shirt".
+            _ if spaced => is_money && letters.len() == 2,
+            _ if is_money => true,
+            "M" | "bn" => true,
+            // A screen has "4K", gold has "24K", a door has "12B", and "5m" is a length.
+            "K" | "k" => is_fraction || number.value >= 100.0,
+            "B" => is_fraction,
+            _ => false,
+        };
+        if is_magnitude && !self.char(end).is_some_and(|c| c.is_ascii_digit()) {
+            let value = (number.value * factor).round();
+            *number = Number { value, digits: format!("{:.0}", value.abs()), plain: false, end };
+            self.at = end;
+        }
+    }
+
+    fn letters(&self, at: usize) -> String {
+        self.text[at.min(self.text.len())..].iter().take_while(|c| is_letter(**c)).collect()
     }
 
     /// "10-15" has two parts and is a range. "090-123-4567" has more and is not.
@@ -597,6 +647,39 @@ mod tests {
                 ("version 1.2.3", "version 1 2 3"),
             ],
         );
+    }
+
+    #[test]
+    fn short_amounts_are_read_in_full() {
+        check(
+            "en",
+            &[
+                ("They raised $5M.", "They raised five million dollars."),
+                (
+                    "a $5.5bn deal, or £3 bn",
+                    "a five billion five hundred million dollars deal, or three billion pounds",
+                ),
+                ("My car cost $100k.", "My car cost one hundred thousand dollars."),
+                ("It costs US$1,250.", "It costs one thousand two hundred fifty dollars."),
+                ("The US $5 bill, and HK$50", "The US 5 dollars bill, and HK 50 dollars"),
+                ("1.5M views, 100K likes", "one million five hundred thousand views, one hundred thousand likes"),
+                ("a $10 T-shirt", "a 10 dollars T-shirt"),
+                ("A 4K screen, 24K gold, 5G and seat 12B", "A 4K screen, 24K gold, 5G and seat 12B"),
+                ("in 1080p at 1.5x", "in one thousand eighty p at one point five x"),
+            ],
+        );
+        check(
+            "vi",
+            &[
+                ("Họ gọi vốn được $5M.", "Họ gọi vốn được năm triệu đô la."),
+                ("Vé giá US$5.", "Vé giá năm đô la."),
+                ("Lương $100K một năm", "Lương một trăm nghìn đô la một năm"),
+                ("Video có 1.5M lượt xem", "Video có một triệu năm trăm nghìn lượt xem"),
+                ("Nhẫn vàng 24K", "Nhẫn vàng hai mươi tư K"),
+            ],
+        );
+        check("de", &[("Das kostet $5M.", "Das kostet fünf Millionen Dollar.")]);
+        check("ja", &[("約$5Mです", "約五百万ドルです")]);
     }
 
     #[test]
