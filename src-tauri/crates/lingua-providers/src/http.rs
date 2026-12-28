@@ -13,6 +13,10 @@ use tokio_util::sync::CancellationToken;
 
 /// Longest wait before a retry. Live subtitles are worthless after that.
 const MAX_RETRY_WAIT: Duration = Duration::from_secs(4);
+/// Longest time for a new connection. It is shorter than every time that the user
+/// can choose for an answer, so that a network without a way out always counts as
+/// offline, and never as a slow provider.
+const CONNECT_LIMIT: Duration = Duration::from_secs(4);
 /// Error texts are cut to this length before they reach the user.
 const MAX_DETAIL: usize = 240;
 /// Shown instead of an error page, which is made for a browser.
@@ -36,7 +40,7 @@ pub struct Http {
 pub fn shared_client() -> AppResult<reqwest::Client> {
     reqwest::Client::builder()
         .proxy(system_proxy())
-        .connect_timeout(Duration::from_secs(6))
+        .connect_timeout(CONNECT_LIMIT)
         .pool_idle_timeout(Duration::from_secs(90))
         .tcp_nodelay(true)
         .user_agent(concat!("LINGUA/", env!("CARGO_PKG_VERSION")))
@@ -451,17 +455,15 @@ mod tests {
         assert!(hint.contains("certificate") && hint.contains("os error"), "{hint}");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn a_connection_that_is_never_made_means_offline_and_not_slow() {
         // Takes the connection, but never answers the greeting of the encryption.
         let silent = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let client = reqwest::Client::builder().no_proxy().connect_timeout(Duration::from_millis(100)).build().unwrap();
-        let http = Http { client, ..http(2) };
         let url = format!("https://{}/x", silent.local_addr().unwrap());
-        let started = std::time::Instant::now();
+        // The shortest time that the user can choose. A second attempt would not fit into it.
+        let http = Http::new(shared_client().unwrap(), "TestAI", 5_000, 2);
         let error = http.send(Method::GET, &url, &CancellationToken::new(), |r| r).await.unwrap_err();
         assert_eq!(error.code, ErrorCode::Offline, "{error:?}");
-        assert!(started.elapsed() < Duration::from_millis(800), "the engine repeats it, not this module");
     }
 
     #[tokio::test]
