@@ -7,7 +7,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, string> = {
   toggle_dual_subtitles: "Ctrl+Shift+D",
   toggle_overlay: "Ctrl+Shift+H",
   cycle_mode: "Ctrl+Shift+M",
-  toggle_overlay_lock: "Ctrl+Shift+L",
+  toggle_overlay_lock: "Ctrl+Shift+K",
 };
 
 export const SHORTCUT_TEXTS: Record<ShortcutAction, { label: string; description: string }> = {
