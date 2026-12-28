@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { getBackend } from "@/stores/backend";
+import { forgetSession, getBackend } from "@/stores/backend";
 import { disconnect } from "@/stores/start";
 import { exampleLine, exampleStatus, readySetup, startApp } from "@/test/app";
 import { appError, defaultSettings } from "@/test/backend";
@@ -201,6 +201,9 @@ it("shows a dash until something is measured, and marks lines that were given up
   await act(() => backend.emit({ type: "status", status: exampleStatus("idle") }));
   expect(performance()).toHaveTextContent("Recognition335 ms");
   expect(performance()).not.toHaveTextContent("Processor");
+  // The numbers belong to a session that the user can delete.
+  act(() => forgetSession(null));
+  expect(screen.queryByLabelText("Performance")).not.toBeInTheDocument();
 });
 
 it("does not call a time the slowest when single lines took longer", async () => {
