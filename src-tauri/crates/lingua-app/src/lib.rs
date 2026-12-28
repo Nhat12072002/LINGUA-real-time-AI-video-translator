@@ -185,11 +185,13 @@ impl App {
         }
     }
 
-    /// Tells the main window what happened before it was there: messages from the start and running downloads.
+    /// Tells the main window what happened before it was there: messages from the start, and downloads that run or
+    /// were interrupted.
     pub fn catch_up(&self) {
         let news = std::mem::take(&mut *self.0.news.lock().unwrap_or_else(|e| e.into_inner()));
         news.into_iter().for_each(|notice| self.0.outbox.event(AppEvent::Notice { notice }));
-        for progress in self.0.desk.runtime.models().active() {
+        let models = self.0.desk.runtime.models();
+        for progress in models.active().into_iter().chain(models.interrupted()) {
             self.0.outbox.event(AppEvent::Download { progress });
         }
     }

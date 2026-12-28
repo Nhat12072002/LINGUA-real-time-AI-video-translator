@@ -218,6 +218,29 @@ impl ModelStore {
         self.queue().jobs.iter().map(|j| j.progress.clone()).collect()
     }
 
+    /// Downloads that ended before they were complete and that nobody has started again, also those of an earlier
+    /// run. Their files keep the space of the whole model.
+    pub fn interrupted(&self) -> Vec<DownloadProgress> {
+        let waiting = self.active();
+        let is_left = |entry: &&CatalogEntry| {
+            self.partial_folder(entry).exists()
+                && !self.is_complete(entry)
+                && !waiting.iter().any(|download| download.model_id == entry.id)
+        };
+        let describe = |entry: &CatalogEntry| DownloadProgress {
+            model_id: entry.id.into(),
+            state: DownloadState::Failed,
+            downloaded_bytes: 0,
+            total_bytes: entry.download_bytes(),
+            bytes_per_second: 0,
+            error: Some(
+                AppError::new(ErrorCode::DownloadFailed, "The download was interrupted.")
+                    .with_hint("Try again, and it goes on where it has stopped."),
+            ),
+        };
+        self.catalog.iter().filter(is_left).map(describe).collect()
+    }
+
     /// Removes a model and the remains of an interrupted download. Works on the disk, so do not call it from
     /// an async task directly.
     pub fn delete(&self, id: &str) -> AppResult<()> {
@@ -1298,7 +1321,12 @@ mod tests {
         let healthy = MockServer::start().await;
         serve(&healthy, "m", Ranges(body.clone())).await;
         let store = folder.store(&catalog(&healthy.uri()), rules());
-        assert_eq!(download(&store, "a").await.state, DownloadState::Installed);
+        let left = store.interrupted();
+        assert_eq!((left.len(), left[0].state, left[0].total_bytes), (1, DownloadState::Failed, 20_000));
+        let events = start(&store, &["a"]);
+        assert!(store.interrupted().is_empty(), "it goes on");
+        assert_eq!(finished(&store, &events).await.state, DownloadState::Installed);
+        assert!(store.interrupted().is_empty());
         assert_eq!(requested(&healthy).await, 11_000);
         assert_eq!(installed_bytes(&store, "a", "m"), body);
     }

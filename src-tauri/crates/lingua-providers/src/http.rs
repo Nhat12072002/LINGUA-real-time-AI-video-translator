@@ -235,7 +235,8 @@ impl Http {
         };
         let error = match status.as_u16() {
             // Google answers an invalid key with 400.
-            400 if reason.mentions(&["api key"]) => refused("rejected the API key."),
+            400 if reason.mentions(&["api key"]) && self.has_key => refused("rejected the API key."),
+            400 if reason.mentions(&["api key"]) => missing_key(name),
             401 if !self.has_key => missing_key(name),
             403 if !self.has_key => refused("refused access."),
             401 | 403 if used_up => no_credit(),
@@ -660,6 +661,7 @@ mod tests {
     fn a_server_without_a_key_is_not_said_to_reject_one() {
         let http = http(0).without_key();
         for (status, body, code, message) in [
+            (400, r#"{"error":"API key not valid"}"#, ErrorCode::MissingApiKey, "TestAI needs an API key."),
             (401, "", ErrorCode::MissingApiKey, "TestAI needs an API key."),
             (401, r#"{"error":"Invalid API key"}"#, ErrorCode::MissingApiKey, "TestAI needs an API key."),
             (403, "", ErrorCode::InvalidApiKey, "TestAI refused access."),

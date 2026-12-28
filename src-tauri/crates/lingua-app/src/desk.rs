@@ -105,6 +105,18 @@ impl Desk {
         own.map_or_else(|| self.chosen(settings, &settings.dubbing.service.connection_id, ServiceKind::Speech), Ok)
     }
 
+    /// The voice of this computer that the user has chosen for the target language, else a favourite. Without both
+    /// the automatic choice decides.
+    fn chosen_voice(&self, settings: &Settings) -> Option<String> {
+        let language = &settings.translation.target_language;
+        if let Some(voice) = settings.dubbing.voices.get(language) {
+            return Some(voice.voice_id.clone());
+        }
+        let favorites = self.store.favorite_voices().unwrap_or_default();
+        let here = favorites.iter().filter(|v| v.connection_id == LOCAL_CONNECTION_ID).map(|v| v.voice_id.as_str());
+        self.runtime.favorite_voice(here, language, settings.recognition.latency_mode).map(str::to_owned)
+    }
+
     /// The voices of one connection.
     pub fn voices(&self, settings: &Settings, account: &Account) -> AppResult<(Listed, ActiveService)> {
         let connection = &account.connection;
@@ -112,8 +124,8 @@ impl Desk {
         let model = choice.model.as_deref().filter(|_| choice.connection_id == connection.id);
         let Service { worker, info } = if connection.kind == ProviderKind::Local {
             let target = &settings.translation.target_language;
-            let chosen = settings.dubbing.voices.get(target).map(|v| v.voice_id.as_str());
-            let local = self.runtime.voices(chosen, target, settings.recognition.latency_mode);
+            let chosen = self.chosen_voice(settings);
+            let local = self.runtime.voices(chosen.as_deref(), target, settings.recognition.latency_mode);
             Service { worker: local.worker, info: here(connection, local.model) }
         } else {
             self.remote(account, ServiceKind::Speech, model, &[], |p, config, model| p.synthesizer(config, model))?
@@ -174,7 +186,7 @@ impl Desk {
             }
             ServiceKind::Speech => {
                 let language = &settings.translation.target_language;
-                let is_automatic = is_local && !settings.dubbing.voices.contains_key(language);
+                let is_automatic = is_local && self.chosen_voice(settings).is_none();
                 let is_wanted = is_automatic && settings.recognition.latency_mode.prefers_fast_voices();
                 is_wanted.then(|| self.runtime.missing_fast_voice(language)).flatten().into_iter().collect()
             }

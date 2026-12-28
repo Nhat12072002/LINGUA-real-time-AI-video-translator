@@ -204,6 +204,16 @@ impl LocalRuntime {
         Local { worker, model: model.map_or(NAME, |m| name_of(m.id)).into() }
     }
 
+    /// The one of these voices that speaks when the user has chosen none for the language.
+    pub fn favorite_voice<'a>(
+        &self,
+        favorites: impl Iterator<Item = &'a str>,
+        language: &str,
+        mode: LatencyMode,
+    ) -> Option<&'a str> {
+        favorite_voice(&|id| self.models.is_installed(id), favorites, language, mode)
+    }
+
     pub fn voice_detector(&self, threshold: f32) -> AppResult<Box<dyn VoiceDetector>> {
         Ok(Box::new(SileroDetector::new(threshold)?))
     }
@@ -464,6 +474,24 @@ fn speaking_model(
     chosen.or_else(fast).or_else(|| speech::MODELS.iter().find(can_speak))
 }
 
+/// `pick_voice` in the engine follows the same rule: a quick voice first, unless accuracy counts most, and then the
+/// order of the list.
+fn favorite_voice<'a>(
+    installed: &dyn Fn(&str) -> bool,
+    favorites: impl Iterator<Item = &'a str>,
+    language: &str,
+    mode: LatencyMode,
+) -> Option<&'a str> {
+    let can_speak = |m: &&'static speech::Model| installed(m.id) && m.speaks(language);
+    let is_slow =
+        |m: &speech::Model| mode.prefers_fast_voices() && !speech::fast_models(language).any(|f| f.id == m.id);
+    let place = |m: &speech::Model| speech::MODELS.iter().position(|other| other.id == m.id);
+    favorites
+        .filter_map(|voice_id| Some((voice_id, speech::Model::of_voice(voice_id).filter(can_speak)?)))
+        .min_by_key(|(_, model)| (is_slow(model), place(model)))
+        .map(|(voice_id, _)| voice_id)
+}
+
 /// `None` is the automatic choice.
 fn chosen_translator(id: Option<&str>) -> AppResult<Option<&'static str>> {
     match id {
@@ -629,6 +657,21 @@ mod tests {
         let kerstin = |id: &str| id == "piper-de-kerstin";
         assert!(missing_fast_voice(&|_| false, "de").is_some() && missing_fast_voice(&kerstin, "de").is_none());
         assert_eq!(missing_fast_voice(&|_| false, "ja"), None, "there is none");
+    }
+
+    #[test]
+    fn a_favourite_speaks_and_a_quick_one_first() {
+        use LatencyMode::{Accuracy, Balanced};
+        let (calm, quick, german) = ("supertonic-3/F1", "piper-vi-vais1000/vais1000", "piper-de-thorsten/thorsten");
+        let favorite = |installed: &[&str], voices: &[&'static str], language: &str, mode: LatencyMode| {
+            favorite_voice(&|id| installed.contains(&id), voices.iter().copied(), language, mode)
+        };
+        let both = ["supertonic-3", "piper-vi-vais1000"];
+        assert_eq!(favorite(&both, &[calm, quick], "vi", Balanced), Some(quick));
+        assert_eq!(favorite(&both, &[quick, calm], "vi", Accuracy), Some(calm));
+        assert_eq!(favorite(&both, &[calm, quick], "ja", Balanced), Some(calm));
+        assert_eq!(favorite(&both, &[german, "nobody"], "vi", Balanced), None);
+        assert_eq!(favorite(&["supertonic-3"], &[quick], "vi", Balanced), None, "its model is not there");
     }
 
     #[test]
