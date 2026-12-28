@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import type { OutputFeatures, SpeakerProfile, TranscriptSegment } from "@/types";
-import { endSession, linesAt, newSchedule, putSegment, readingTimeMs, removeSegment, type Schedule } from "./schedule";
+import {
+  endSession,
+  leave,
+  linesAt,
+  newSchedule,
+  putSegment,
+  readingTimeMs,
+  removeSegment,
+  type Schedule,
+} from "./schedule";
 import { segment, speaking, translated, writing } from "./testSegment";
 
 const DUAL: OutputFeatures = { originalSubtitles: true, translatedSubtitles: true, voice: false };
@@ -15,6 +24,11 @@ function play(...events: [time: number, segment: TranscriptSegment][]): Schedule
 
 function look(schedule: Schedule, features: OutputFeatures, now: number, timing = {}, speakers: SpeakerProfile[] = []) {
   return linesAt(schedule, features, { delayMs: 0, holdMs: 5000, ...timing }, speakers, now);
+}
+
+/** Looks at these moments like the window does, which remembers what has left. */
+function watch(schedule: Schedule, features: OutputFeatures, moments: number[], timing = {}): Schedule {
+  return moments.reduce((before, now) => leave(before, look(before, features, now, timing).leaving), schedule);
 }
 
 /** The visible texts, translation before original. A star marks a missing translation. */
@@ -55,7 +69,8 @@ describe("which texts are shown", () => {
   });
 
   it("shows nothing in voice mode", () => {
-    expect(look(play([0, translated(1)], [0, speaking(2, "x")]), VOICE, 0)).toEqual({ lines: [], next: null });
+    const schedule = play([0, translated(1)], [0, speaking(2, "x")]);
+    expect(look(schedule, VOICE, 0)).toEqual({ lines: [], next: null, leaving: [] });
   });
 
   it("follows the settings while a line is visible", () => {
@@ -151,7 +166,7 @@ describe("the order of the lines", () => {
 describe("how long a line stays", () => {
   it("appears after the delay", () => {
     const schedule = play([1000, translated(1)]);
-    expect(look(schedule, DUAL, 1000, { delayMs: 700 })).toEqual({ lines: [], next: 1700 });
+    expect(look(schedule, DUAL, 1000, { delayMs: 700 })).toEqual({ lines: [], next: 1700, leaving: [] });
     expect(shown(schedule, DUAL, 1700, { delayMs: 700 })).toHaveLength(1);
   });
 
@@ -159,7 +174,7 @@ describe("how long a line stays", () => {
     const schedule = play([1000, translated(1)]);
     expect(look(schedule, DUAL, 1000).next).toBe(6000);
     expect(shown(schedule, DUAL, 5999)).toHaveLength(1);
-    expect(look(schedule, DUAL, 6000)).toEqual({ lines: [], next: null });
+    expect(look(schedule, DUAL, 6000)).toEqual({ lines: [], next: null, leaving: ["line-1"] });
   });
 
   it("counts from the moment the translation arrived", () => {
@@ -208,6 +223,20 @@ describe("how long a line stays", () => {
     expect(shown(schedule, features, 30_000, timing)).toEqual([]);
   });
 
+  it("does not come back when the line that took its place was only a noise", () => {
+    const schedule = play([0, translated(1)], [1000, speaking(2, "Hm")]);
+    const after = removeSegment(watch(schedule, DUAL, [1000, 1200]), "line-2");
+    expect(shown(after, DUAL, 2000)).toEqual([]);
+  });
+
+  it("does not come back for the delay of a translation that nobody waited for any more", () => {
+    const timing = { delayMs: 3000 };
+    const schedule = play([0, translated(1)], [4000, speaking(2, "Then")], [5000, segment(2)]);
+    const late = putSegment(watch(schedule, TRANSLATION, [11_000], timing), translated(2), 20_000);
+    expect(shown(late, TRANSLATION, 20_000, timing)).toEqual([]);
+    expect(shown(late, TRANSLATION, 23_000, timing)).toEqual(["Bản dịch 2"]);
+  });
+
   it("is not kept by one line after the other when none of them gets a translation", () => {
     const schedule = play(
       [0, translated(1)],
@@ -231,8 +260,9 @@ describe("how long a line stays", () => {
   it("does not wait for ever for a translation, but shows it when it comes", () => {
     const schedule = play([0, segment(1)]);
     expect(look(schedule, DUAL, 0).next).toBe(6000);
-    expect(shown(schedule, DUAL, 6000)).toEqual([]);
-    expect(shown(putSegment(schedule, translated(1), 9000), DUAL, 9000)).toEqual(["Bản dịch 1 / Original 1"]);
+    const after = watch(schedule, DUAL, [6000]);
+    expect(shown(after, DUAL, 6000)).toEqual([]);
+    expect(shown(putSegment(after, translated(1), 9000), DUAL, 9000)).toEqual(["Bản dịch 1 / Original 1"]);
   });
 
   it("does not come back when an old line changes", () => {

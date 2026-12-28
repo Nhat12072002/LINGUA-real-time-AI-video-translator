@@ -151,7 +151,7 @@ describe("how long a line is on the screen", () => {
   const first = [says(0, speaking(1, "Original 1")), says(2, segment(1)), says(3, translated(1))];
   const second = [says(30, speaking(2, "Original 2")), says(32, segment(2)), says(33, translated(2))];
   const untranslated = second.slice(0, 2);
-  const noise = [says(30, speaking(2, "Original 2")), gone(31, "line-2")];
+  const noise = (second: number) => [says(second, speaking(2, "Original 2")), gone(second + 1, "line-2")];
 
   const original = { originalSubtitles: true, translatedSubtitles: false };
   const translation = { originalSubtitles: false, translatedSubtitles: true };
@@ -206,10 +206,19 @@ describe("how long a line is on the screen", () => {
   });
 
   it.each([
-    ["the original", original, ["1 from 0", "1 until 7", "2 from 30", "2 until 31"]],
-    ["the translation", translation, ["1 from 3", "1 until 8"]],
-  ])("does not bring a line back for a noise when it shows %s", async (_, languages, expected) => {
-    expect(await watch(languages, 0, [...first, ...noise])).toEqual(expected);
+    ["a pause", "the original", original, 30, ["1 from 0", "1 until 7", "2 from 30", "2 until 31"]],
+    ["a pause", "the translation", translation, 30, ["1 from 3", "1 until 8"]],
+    ["a moment", "the original", original, 5, ["1 from 0", "2 from 5", "1 until 5", "2 until 6"]],
+    ["a moment", "the translation", translation, 5, ["1 from 3", "1 until 8"]],
+    ["a moment", "both languages", both, 5, ["1 from 0", "2 from 5", "1 until 5", "2 until 6"]],
+  ])("does not bring a line back for a noise after %s when it shows %s", async (_, __, languages, second, expected) => {
+    expect(await watch(languages, 0, [...first, ...noise(second)])).toEqual(expected);
+  });
+
+  it("does not bring a line back when the next translation comes very late, with a delay", async () => {
+    const late = [says(9, speaking(2, "Original 2")), says(10, segment(2)), says(20, translated(2))];
+    const expected = ["1 from 5", "1 until 16", "2 from 22", "2 until 27"];
+    expect(await watch(translation, 2, [...first, ...late])).toEqual(expected);
   });
 });
 

@@ -25,6 +25,8 @@ interface Entry {
   readonly writtenAt: number | null;
   /** The whole translation was there, or it was clear that there will be none. */
   readonly translatedAt: number | null;
+  /** Its time on the screen has run out. */
+  readonly hasLeft: boolean;
 }
 
 export interface Moment {
@@ -32,6 +34,8 @@ export interface Moment {
   lines: SubtitleLine[];
   /** When the answer changes without a new event. `null` means it does not. */
   next: number | null;
+  /** The lines whose time has run out since the last look. They are for `leave`. */
+  leaving: string[];
 }
 
 /** Nobody waits longer than this for a translation. It is still shown when it arrives later. */
@@ -55,6 +59,8 @@ export function putSegment(schedule: Schedule, segment: TranscriptSegment, now: 
     endedAt: known?.endedAt ?? (segment.transcriptionStatus === "partial" ? null : now),
     writtenAt: known?.writtenAt ?? (isTranslationSettled(segment) || hasText(segment.translatedText) ? now : null),
     translatedAt: known?.translatedAt ?? (isTranslationSettled(segment) ? now : null),
+    // Only a translation that comes after it has left brings a line back.
+    hasLeft: known?.hasLeft === true && (known.translatedAt !== null || !hasText(segment.translatedText)),
   };
   const entries = [...schedule.entries.filter((other) => other !== known), entry].sort(
     (a, b) => a.segment.sequence - b.segment.sequence,
@@ -73,6 +79,15 @@ export function endSession(schedule: Schedule, now: number): Schedule {
   return { ...schedule, entries: schedule.entries.map((entry) => ({ ...entry, endedAt: entry.endedAt ?? now })) };
 }
 
+/** From now on these lines stay away, whatever becomes of the lines after them. */
+export function leave(schedule: Schedule, ids: readonly string[]): Schedule {
+  if (ids.length === 0) return schedule;
+  const entries = schedule.entries.map((entry) =>
+    ids.includes(entry.segment.id) ? { ...entry, hasLeft: true } : entry,
+  );
+  return { ...schedule, entries };
+}
+
 export function linesAt(
   schedule: Schedule,
   features: OutputFeatures,
@@ -81,6 +96,7 @@ export function linesAt(
   now: number,
 ): Moment {
   const lines: SubtitleLine[] = [];
+  const leaving: string[] = [];
   let next: number | null = null;
   const lookAgainAt = (time: number) => {
     if (time > now && time !== Infinity) next = Math.min(next ?? Infinity, time);
@@ -90,6 +106,10 @@ export function linesAt(
   let comingSince = Infinity;
 
   for (const entry of schedule.entries.toReversed()) {
+    if (entry.hasLeft) {
+      laterIsVisible = true;
+      continue;
+    }
     const line = toLine(entry, features, speakers);
     const readyAt = features.originalSubtitles ? (entry.heardAt ?? entry.writtenAt) : entry.writtenAt;
     if (!line || readyAt === null) {
@@ -124,10 +144,12 @@ export function linesAt(
     if (now < leavesAt) {
       lines.unshift(line);
       lookAgainAt(leavesAt);
+    } else {
+      leaving.push(entry.segment.id);
     }
     laterIsVisible = true;
   }
-  return { lines, next };
+  return { lines, next, leaving };
 }
 
 const hasText = (text: string | null): text is string => text !== null && text.trim() !== "";

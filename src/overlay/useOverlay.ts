@@ -3,7 +3,6 @@ import { listen } from "@/lib/events";
 import { ipc } from "@/lib/ipc";
 import type { AppEvent, Settings } from "@/types";
 import { sampleLine } from "./samples";
-import { linesAt } from "./schedule";
 import { initialState, reduce } from "./state";
 
 /**
@@ -28,8 +27,7 @@ export function useOverlay() {
     return () => void listener.then((stop) => stop());
   }, []);
 
-  const { settings, running, ended, speakers, schedule, now } = state;
-  const moment = settings && linesAt(schedule, settings.features, settings.subtitles, speakers, now);
+  const { settings, running, ended, now, moment } = state;
   const end = ended ? ended.at + (ended.error ? FAILURE_MS : ENDING_MS) : 0;
   const endingUntil = now < end ? end : null;
   const next = Math.min(moment?.next ?? Infinity, endingUntil ?? Infinity);

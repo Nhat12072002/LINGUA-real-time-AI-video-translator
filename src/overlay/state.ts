@@ -1,6 +1,15 @@
 /** What the overlay knows, and how the events of the backend change it. */
 import type { AppError, AppEvent, Bootstrap, EngineStatus, Settings, SpeakerProfile } from "@/types";
-import { endSession, newSchedule, putSegment, removeSegment, type Schedule } from "./schedule";
+import {
+  endSession,
+  leave,
+  linesAt,
+  type Moment,
+  newSchedule,
+  putSegment,
+  removeSegment,
+  type Schedule,
+} from "./schedule";
 
 export interface OverlayState {
   /** `null` until the backend answers. Nothing is drawn before that. */
@@ -15,6 +24,8 @@ export interface OverlayState {
   schedule: Schedule;
   /** The moment for which the lines are drawn. */
   now: number;
+  /** What is on the screen at that moment. */
+  moment: Moment | null;
 }
 
 /** `now` is part of the action, so that the reducer stays pure. */
@@ -31,9 +42,23 @@ export const initialState: OverlayState = {
   speakers: [],
   schedule: newSchedule(null),
   now: 0,
+  moment: null,
 };
 
 export function reduce(state: OverlayState, action: OverlayAction): OverlayState {
+  const changed = change(state, action);
+  return changed === state ? state : look(changed);
+}
+
+/** Decides what is on the screen, and remembers what has left it. */
+function look(state: OverlayState): OverlayState {
+  const { settings, schedule, speakers, now } = state;
+  if (!settings) return state;
+  const moment = linesAt(schedule, settings.features, settings.subtitles, speakers, now);
+  return { ...state, moment, schedule: leave(schedule, moment.leaving) };
+}
+
+function change(state: OverlayState, action: OverlayAction): OverlayState {
   switch (action.type) {
     case "loaded":
       return load(state, action.bootstrap, action.now);
