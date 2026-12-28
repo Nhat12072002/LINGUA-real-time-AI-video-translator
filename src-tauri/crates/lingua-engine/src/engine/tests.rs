@@ -5,8 +5,8 @@ use crate::testing::{Dialogue, Fakes, Take, Take::*, eventually, problem};
 use lingua_audio::playback::PlayerEvent;
 use lingua_audio::volume::VolumeTarget;
 use lingua_types::{
-    CaptureSource, ErrorCode, LanguageGuess, LatencyMode, LocalModelKind, OriginalAudio, OutputFeatures, PreviewState,
-    TranscriptionStatus, TranslationStatus, VoiceRef, VoiceStatus,
+    CaptureSource, ErrorCode, LanguageGuess, LatencyMode, LocalModelKind, OperatingMode, OriginalAudio, OutputFeatures,
+    PreviewState, TranscriptionStatus, TranslationStatus, VoiceRef, VoiceStatus,
 };
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -813,12 +813,69 @@ async fn lines_are_spoken_in_order_and_the_original_is_turned_down() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_voice_that_fails_does_not_stop_the_others() {
-    let (engine, fakes) = engine(&[LINE, LINE].concat(), settings(true));
-    fakes.script.voices.lock().unwrap().push_back(problem(ErrorCode::ProviderFailed));
-    engine.start().await.unwrap();
-    eventually("the second line is spoken", || fakes.sound.played.lock().unwrap().len() == 1).await;
-    let lines = engine.segments();
-    assert_eq!((lines[0].voice_status, lines[0].translation_status), (VoiceStatus::Failed, TranslationStatus::Done));
+    // The provider can also have lost the voice of the first speaker for good.
+    for code in [ErrorCode::ProviderFailed, ErrorCode::NotFound] {
+        let (engine, fakes) = engine(&[LINE, LINE].concat(), settings(true));
+        fakes.script.voices.lock().unwrap().push_back(problem(code));
+        engine.start().await.unwrap();
+        eventually("the second line is spoken", || fakes.sound.played.lock().unwrap().len() == 1).await;
+        let line = engine.segments().remove(0);
+        assert_eq!((line.voice_status, line.translation_status), (VoiceStatus::Failed, TranslationStatus::Done));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn subtitles_do_not_depend_on_the_voice() {
+    let (engine, fakes) = engine(&[&LINE[..], &[Gate], &LINE[..]].concat(), settings(true));
+    let refuse = |code: Option<ErrorCode>| *fakes.script.refuse_voices.lock().unwrap() = code.map(problem);
+    refuse(Some(ErrorCode::Offline));
+    let status = engine.start().await.unwrap();
+    assert_eq!((status.state, status.speech), (EngineState::Listening, None));
+    eventually("a line without a voice", || done(&engine, 1)).await;
+    let attempts = || fakes.script.listed.load(Ordering::Relaxed);
+    eventually("the voice is tried again", || attempts() > 3).await;
+
+    // The connection is back.
+    refuse(None);
+    eventually("there is a voice", || engine.status().speech.is_some()).await;
+    fakes.sound.go_on();
+    eventually("the next line is spoken", || fakes.sound.played.lock().unwrap().len() == 1).await;
+    let titles: Vec<_> = fakes.recorder.notices().into_iter().map(|n| n.title).collect();
+    assert_eq!(titles, ["The voice is not available"], "once is enough");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn subtitles_do_not_wait_for_an_online_voice_that_hangs() {
+    let mut s = settings(true);
+    s.dubbing.service.connection_id = "cloud".into();
+    let (engine, fakes) = engine(&LINE, s);
+    fakes.script.hold_voices.store(true, Ordering::Relaxed);
+    let status = tokio::time::timeout(Duration::from_secs(20), engine.start()).await.unwrap().unwrap();
+    assert_eq!((status.state, status.speech), (EngineState::Listening, None));
+    eventually("a line without a voice", || done(&engine, 1)).await;
+    fakes.script.hold_voices.store(false, Ordering::Relaxed);
+    eventually("the voice comes later", || engine.status().speech.is_some()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_voice_that_the_user_has_to_repair_is_not_tried_again() {
+    for has_other_key in [true, false] {
+        let mut s = settings(true);
+        let (engine, fakes) = engine(&[], s.clone());
+        *fakes.script.refuse_voices.lock().unwrap() = Some(problem(ErrorCode::InvalidApiKey));
+        engine.start().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert_eq!(fakes.script.listed.load(Ordering::Relaxed), 1);
+        *fakes.script.refuse_voices.lock().unwrap() = None;
+        if has_other_key {
+            engine.renew(Renewal::Connection("local".into()));
+        } else {
+            let voice = VoiceRef { connection_id: "local".into(), voice_id: "cleo".into() };
+            s.dubbing.voices.insert("vi".into(), voice);
+            engine.apply(&s);
+        }
+        eventually("there is a voice", || engine.status().speech.is_some()).await;
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1064,7 +1121,9 @@ async fn a_start_that_fails_says_why() {
     assert_eq!(engine.start().await.unwrap_err().code, ErrorCode::NoAudioDevice);
     assert_eq!(engine.status().state, EngineState::Failed);
 
+    // Without subtitles, everything depends on the voice.
     let mut s = settings(true);
+    s.features = OutputFeatures::preset(OperatingMode::VoiceDubbing);
     s.translation.target_language = "ko".into();
     engine.apply(&s);
     let error = engine.start().await.unwrap_err();
@@ -1073,6 +1132,16 @@ async fn a_start_that_fails_says_why() {
         (ErrorCode::UnsupportedLanguage, "Voice has no voice for Korean.")
     );
     eventually("the device is released", || fakes.sound.running.load(Ordering::Relaxed) == 0).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_does_not_depend_on_who_tells_speakers_apart() {
+    let (engine, fakes) = engine(&LINE, settings(false));
+    *fakes.script.refuse_identifier.lock().unwrap() = Some(problem(ErrorCode::ModelLoadFailed));
+    engine.start().await.unwrap();
+    eventually("a translated line", || done(&engine, 1)).await;
+    let titles: Vec<_> = fakes.recorder.notices().into_iter().map(|n| n.title).collect();
+    assert_eq!(titles, ["Speakers cannot be told apart"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

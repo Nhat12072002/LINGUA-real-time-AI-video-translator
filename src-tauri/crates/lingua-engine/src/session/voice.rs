@@ -38,7 +38,8 @@ pub(crate) struct Voice {
     voices: Mutex<Arc<[lingua_types::Voice]>>,
     language: String,
     slots: Semaphore,
-    breaker: Breaker,
+    /// One for each voice. When the provider has lost one of them, the others can still speak.
+    breakers: Mutex<HashMap<String, Arc<Breaker>>>,
     messages: mpsc::UnboundedSender<Message>,
     cancel: CancellationToken,
     /// The chosen playback device cannot be used, so the default one plays.
@@ -111,7 +112,7 @@ impl Voice {
             service,
             voices: Mutex::new(voices.into()),
             language,
-            breaker: Breaker::default(),
+            breakers: Mutex::default(),
             messages: messages.clone(),
             cancel: session.cancel.child_token(),
             is_replaced: AtomicBool::new(false),
@@ -229,6 +230,11 @@ impl Voice {
         Some((request, line.id.clone(), line.end_ms))
     }
 
+    fn breaker(&self, voice_id: &str) -> Arc<Breaker> {
+        let mut breakers = self.breakers.lock().unwrap_or_else(|e| e.into_inner());
+        breakers.entry(voice_id.to_owned()).or_default().clone()
+    }
+
     /// Generates the voice of one line and passes the audio on as it arrives.
     async fn generate(&self, session: &Session, sequence: i64, cancel: &CancellationToken) -> AppResult<()> {
         let _permit = self.slots.acquire().await.map_err(|_| AppError::cancelled())?;
@@ -245,8 +251,9 @@ impl Voice {
         });
         let _busy = session.board.busy(Work::GeneratingVoice);
         let started = Instant::now();
+        let breaker = self.breaker(&request.voice_id);
         let mut stream = session
-            .patiently(&self.breaker, self.service.info.is_local, line_end_ms, || {
+            .patiently(&breaker, self.service.info.is_local, line_end_ms, || {
                 let (worker, request, cancel) = (self.service.worker.clone(), request.clone(), cancel.clone());
                 async move { worker.synthesize(&request, &cancel).await }
             })

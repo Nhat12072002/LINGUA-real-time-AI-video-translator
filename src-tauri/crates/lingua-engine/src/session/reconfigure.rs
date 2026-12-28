@@ -8,7 +8,7 @@ use lingua_types::{
     ActiveService, AppResult, CaptureSource, LOCAL_CONNECTION_ID, LocalModelKind, NoticeLevel, Settings,
 };
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::sync::oneshot;
 
 /// How often LINGUA looks which devices are there.
@@ -16,6 +16,8 @@ const LOOK: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 1_000 }
 /// LINGUA returns to a device after it was there so many times in a row. Following one that comes and
 /// goes would tear the dialogue apart.
 const STEADY: u32 = 5;
+/// Pause before a service is opened again that could not be reached.
+const PAUSE: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 5_000 });
 
 /// Something has changed that the settings do not show.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +45,7 @@ pub(super) async fn run(session: Arc<Session>, mut active: Arc<Settings>) {
     let mut changes = session.settings.subscribe();
     let mut news = session.renewals.subscribe();
     let mut seen = 0;
+    let mut tried = Instant::now();
     loop {
         let wanted = changes.borrow_and_update().clone();
         let mut renewals = vec![];
@@ -65,15 +68,32 @@ pub(super) async fn run(session: Arc<Session>, mut active: Arc<Settings>) {
             _ = work => {}
         }
         active = wanted;
+        let look = async {
+            tokio::time::sleep(LOOK).await;
+            if tried.elapsed() > PAUSE {
+                try_again(&session, &active).await;
+                tried = Instant::now();
+            }
+        };
         let changed = tokio::select! {
             _ = session.hush.cancelled() => return,
             changed = changes.changed() => changed,
             changed = news.changed() => changed,
-            _ = tokio::time::sleep(LOOK) => Ok(()),
+            () = look => Ok(()),
         };
         if changed.is_err() {
             return;
         }
+    }
+}
+
+/// Opens what could not be reached when it was needed. Meanwhile everything else has gone on without it.
+async fn try_again(session: &Arc<Session>, settings: &Settings) {
+    if matches!(session.translation(), Slot::Broken(error) if error.retryable) {
+        change_translation(session, settings).await;
+    }
+    if matches!(session.voice(), Slot::Broken(error) if error.retryable) {
+        change_voice(session, settings).await;
     }
 }
 
@@ -229,27 +249,7 @@ async fn change_voice(session: &Arc<Session>, settings: &Settings) {
         return;
     }
     let opened = async { Voice::open(session, session.ports.services.synthesizer(settings)?).await };
-    match opened.await {
-        Ok(voice) => {
-            {
-                let mut stages = session.stages_mut();
-                // The user may have changed their mind while it was loading.
-                if !voice.is_wanted(&session.settings()) {
-                    return voice.silence();
-                }
-                stages.voice = Slot::On(voice.clone());
-                session.board.update(|s| s.speech = Some(voice.service.info.clone()));
-            }
-            let mut book = session.book();
-            if voice.cast(&mut book.speakers, settings) {
-                session.publish_speakers(&book);
-            }
-        }
-        Err(error) => {
-            session.board.problem("The voice is not available", &error);
-            session.stages_mut().voice = Slot::Broken(error);
-        }
-    }
+    session.put_voice(opened.await);
 }
 
 /// The user chose another voice, or switched the automatic choice.

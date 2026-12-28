@@ -30,8 +30,9 @@ use crate::speakers::SpeakerTracker;
 use lingua_audio::capture::{CaptureControl, CaptureStream};
 use lingua_providers::{Live, SpeakerIdentifier, SpeechRecognizer};
 use lingua_types::{
-    AppError, AppEvent, AppResult, CaptureInfo, CaptureSource, EngineState, ErrorCode, GlossaryEntry, PreviewState,
-    SegmentLatency, Settings, SpeakerProfile, TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceStatus,
+    AppError, AppEvent, AppResult, CaptureInfo, CaptureSource, EngineState, ErrorCode, GlossaryEntry, OperatingMode,
+    PreviewState, SegmentLatency, Settings, SpeakerProfile, TranscriptSegment, TranscriptionStatus, TranslationStatus,
+    VoiceStatus,
 };
 pub use reconfigure::Renewal;
 use sketch::Sketch;
@@ -52,6 +53,8 @@ const RETRY: Duration = Duration::from_millis(1_500);
 /// After an error that needs the user, for example a wrong key, the provider is
 /// left alone for this long.
 const PAUSE_AFTER_REFUSAL: Duration = Duration::from_secs(30);
+/// Subtitles that are about to start wait this long for an online voice.
+const VOICE_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 10_000 });
 /// Older lines are forgotten. They are still in the database.
 const MAX_LINES: usize = 5_000;
 /// What LINGUA plays echoes in the room for a moment.
@@ -272,13 +275,15 @@ impl Session {
         let recognizer = services.recognizer(&settings)?;
         let detector = services.voice_detector(&settings)?;
         let translator = wants_translation(&settings).then(|| services.translator(&settings)).transpose()?;
-        let synthesizer = settings.features.voice.then(|| services.synthesizer(&settings)).transpose()?;
+        let synthesizer = settings.features.voice.then(|| services.synthesizer(&settings));
+        let speech = synthesizer.as_ref().and_then(|s| s.as_ref().ok()).map(|s| s.info.clone());
+        let needs_voice = settings.features.mode() == OperatingMode::VoiceDubbing;
         let identifier =
             settings.recognition.identify_speakers.then(|| services.speaker_identifier(&settings)).flatten();
         board.update(|s| {
             s.recognition = Some(recognizer.info.clone());
             s.translation = translator.as_ref().map(|t| t.info.clone());
-            s.speech = synthesizer.as_ref().map(|t| t.info.clone());
+            s.speech = speech.clone();
         });
 
         let name = |info: Option<&lingua_types::ActiveService>| info.map(|i| i.name.clone());
@@ -292,7 +297,7 @@ impl Session {
             features: settings.features,
             recognition_name: name(Some(&recognizer.info)),
             translation_name: name(translator.as_ref().map(|t| &t.info)),
-            speech_name: name(synthesizer.as_ref().map(|t| &t.info)),
+            speech_name: name(speech.as_ref()),
             started_at: unix_ms(),
             ended_at: None,
             duration_ms: 0,
@@ -342,16 +347,39 @@ impl Session {
         let (stream, (), (), translation, sketch, voice) = tokio::try_join!(
             session.open_capture(),
             recognizer.worker.prepare(),
-            async { if let Some(i) = identifier { i.prepare().await } else { Ok(()) } },
+            async {
+                if let Some(identifier) = identifier
+                    && let Err(error) = identifier.prepare().await
+                {
+                    session.board.problem("Speakers cannot be told apart", &error);
+                }
+                Ok(())
+            },
             optional(translator, Translation::open),
             async { Ok(Sketch::open(quick).await) },
-            optional(synthesizer, |s| Voice::open(&session, s)),
+            async {
+                let Some(service) = synthesizer else { return Ok(None) };
+                if needs_voice {
+                    return Voice::open(&session, service?).await.map(|voice| Some(Ok(voice)));
+                }
+                // The subtitles do not depend on it.
+                let opened = async {
+                    let service = service?;
+                    let limit = if service.info.is_local { Duration::MAX } else { VOICE_LIMIT };
+                    let message = format!("{} did not answer in time.", service.info.name);
+                    let late = AppError::new(ErrorCode::Timeout, message).with_hint("LINGUA tries again by itself.");
+                    tokio::time::timeout(limit, Voice::open(&session, service)).await.unwrap_or(Err(late))
+                };
+                Ok(Some(opened.await))
+            },
         )?;
         {
             let mut stages = session.stages_mut();
             stages.translation = translation.map_or(Slot::Off, Slot::On);
             stages.sketch = sketch;
-            stages.voice = voice.map_or(Slot::Off, Slot::On);
+        }
+        if let Some(voice) = voice {
+            session.put_voice(voice);
         }
         let live = recognizer.worker.listen().await?;
         guard.disarm();
@@ -452,6 +480,34 @@ impl Session {
             voice.silence();
             stages.voice = Slot::Off;
             self.board.update(|s| s.speech = None);
+        }
+    }
+
+    /// Lets the voice speak that was opened. When there is none, the user learns why.
+    fn put_voice(&self, opened: AppResult<Arc<Voice>>) {
+        let settings = self.settings();
+        match opened {
+            Ok(voice) => {
+                {
+                    let mut stages = self.stages_mut();
+                    // The user may have changed their mind while it was loading.
+                    if !voice.is_wanted(&settings) {
+                        return voice.silence();
+                    }
+                    stages.voice = Slot::On(voice.clone());
+                    self.board.update(|s| s.speech = Some(voice.service.info.clone()));
+                }
+                let mut book = self.book();
+                if voice.cast(&mut book.speakers, &settings) {
+                    self.publish_speakers(&book);
+                }
+            }
+            Err(error) if settings.features.voice => {
+                self.board.update(|s| s.speech = None);
+                self.board.problem("The voice is not available", &error);
+                self.stages_mut().voice = Slot::Broken(error);
+            }
+            Err(_) => {}
         }
     }
 

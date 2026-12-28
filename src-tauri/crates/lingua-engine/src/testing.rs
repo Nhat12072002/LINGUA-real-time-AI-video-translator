@@ -376,6 +376,10 @@ pub struct Script {
     pub has_new_voice: AtomicBool,
     /// The list of voices arrives only when this is not set any more.
     pub hold_voices: AtomicBool,
+    /// As long as this is set, there is no list of voices.
+    pub refuse_voices: Mutex<Option<AppError>>,
+    /// How often somebody asked for the list of voices.
+    pub listed: AtomicUsize,
     /// Every service is online. Without it only those are that do not belong to the connection "local".
     pub is_cloud: AtomicBool,
     /// Translations wait as long as this is set.
@@ -391,6 +395,7 @@ pub struct Script {
     pub prints: AtomicUsize,
     pub refuse_recognizer: Mutex<Option<AppError>>,
     pub refuse_translator: Mutex<Option<AppError>>,
+    pub refuse_identifier: Mutex<Option<AppError>>,
     pub released: AtomicUsize,
 }
 
@@ -568,6 +573,9 @@ impl SpeechRecognizer for Worker {
 
 #[async_trait]
 impl SpeakerIdentifier for Worker {
+    async fn prepare(&self) -> AppResult<()> {
+        lock(&self.0.refuse_identifier).take().map_or(Ok(()), Err)
+    }
     /// Two people who take turns.
     async fn voice_print(&self, _: Arc<[f32]>) -> AppResult<Option<Vec<f32>>> {
         let speaker = self.0.prints.fetch_add(1, Ordering::Relaxed) % 2;
@@ -650,8 +658,12 @@ impl SpeechSynthesizer for Worker {
             license: None,
             favorite: false,
         };
+        self.0.listed.fetch_add(1, Ordering::Relaxed);
         while self.0.hold_voices.load(Ordering::Relaxed) {
             tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        if let Some(error) = &*lock(&self.0.refuse_voices) {
+            return Err(error.clone());
         }
         if self.0.no_voices.load(Ordering::Relaxed) {
             return Ok(vec![]);
