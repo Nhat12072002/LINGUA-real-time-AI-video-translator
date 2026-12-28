@@ -160,3 +160,10 @@ it("says which service needs attention", async () => {
   // The voice is switched off, so its missing model is no problem.
   expect(screen.getByRole("button", { name: "Voice: Switched off" })).toBeVisible();
 });
+
+it("does not call a voice ready that the session has to go on without", async () => {
+  const features = { originalSubtitles: true, translatedSubtitles: true, voice: true };
+  await startApp({ state: { status: exampleStatus("listening", { features }) } });
+  render(<App />);
+  expect(await screen.findByRole("button", { name: "Voice: Not available at the moment" })).toBeVisible();
+});
