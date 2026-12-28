@@ -196,6 +196,21 @@ it("downloads what is missing in the background and offers the start on every st
   expect(getBackend().settings.general.setupDone).toBe(true);
 });
 
+it("promises a start soon only while everything that is needed is on its way", async () => {
+  const { report } = await open();
+  await userEvent.click(button(/^Good to know/));
+  await report("speakers", "downloading", 0.5);
+  await report("heard", "downloading", 0.5);
+  expect(await heading("Something is still missing")).toBeInTheDocument();
+  expect(button(/^Where it works/)).toHaveTextContent("Needs a download");
+  await report("translated", "queued");
+  expect(await heading("Almost ready")).toBeInTheDocument();
+  expect(button(/^Where it works/)).toHaveTextContent("Downloading");
+  await report("translated", "failed", 0.5);
+  expect(await heading("Something is still missing")).toBeInTheDocument();
+  expect(button(/^Where it works/)).toHaveTextContent("Needs a download");
+});
+
 it("keeps every choice when the user goes back, and tells which step is open", async () => {
   await open({ installed: ["heard", "translated", "speakers"] });
   await userEvent.click(button(/^Voice/));
