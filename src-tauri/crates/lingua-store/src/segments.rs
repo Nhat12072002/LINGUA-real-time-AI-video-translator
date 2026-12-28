@@ -1,7 +1,7 @@
 //! Lines of the transcript and the people who say them.
 
 use crate::Store;
-use crate::db::{DbResult, Failure, Json, Name, invalid, now_ms};
+use crate::db::{DbResult, Failure, Json, Name, now_ms};
 use crate::text;
 use lingua_types::{AppResult, SegmentLatency, SpeakerProfile, TranscriptSegment, TranscriptionStatus};
 use rusqlite::{Connection, Row, named_params};
@@ -125,12 +125,6 @@ fn save(db: &Connection, segment: &TranscriptSegment) -> DbResult<()> {
     Ok(())
 }
 
-fn load_speaker(db: &Connection, id: &str) -> DbResult<SpeakerProfile> {
-    db.prepare_cached("SELECT * FROM speakers WHERE id = ?1")?
-        .query_row([id], speaker)
-        .map_err(|e| Failure::from(e).or_not_found("speaker"))
-}
-
 impl Store {
     /// Adds or updates a line. A revision older than the stored one is ignored, and so
     /// is a line that is still being spoken. `NotFound` when the session was deleted.
@@ -160,13 +154,6 @@ impl Store {
         })
     }
 
-    pub fn delete_segment(&self, id: &str) -> AppResult<()> {
-        self.erase(|tx| {
-            tx.prepare_cached("DELETE FROM segments WHERE id = ?1")?.execute([id])?;
-            Ok(())
-        })
-    }
-
     pub fn save_speaker(&self, speaker: &SpeakerProfile) -> AppResult<()> {
         self.write(|tx| {
             tx.prepare_cached(
@@ -191,36 +178,17 @@ impl Store {
     }
 
     pub fn speaker(&self, id: &str) -> AppResult<SpeakerProfile> {
-        self.read(|db| load_speaker(db, id))
+        self.read(|db| {
+            db.prepare_cached("SELECT * FROM speakers WHERE id = ?1")?
+                .query_row([id], speaker)
+                .map_err(|e| Failure::from(e).or_not_found("speaker"))
+        })
     }
 
     /// Fine when there is no such speaker.
     pub fn delete_speaker(&self, id: &str) -> AppResult<()> {
         self.write(|tx| {
             tx.prepare_cached("DELETE FROM speakers WHERE id = ?1")?.execute([id])?;
-            Ok(())
-        })
-    }
-
-    /// Gives all lines and the speaking time of `gone` to `kept` and deletes `gone`.
-    /// The moved lines get a new revision, like after every change.
-    pub fn merge_speakers(&self, gone: &str, kept: &str) -> AppResult<()> {
-        self.write(|tx| {
-            let (from, to) = (load_speaker(tx, gone)?, load_speaker(tx, kept)?);
-            if from.id == to.id {
-                return Err(invalid("A speaker cannot be merged with itself."));
-            }
-            if from.session_id != to.session_id {
-                return Err(invalid("Only speakers of the same session can be merged."));
-            }
-            tx.prepare_cached(
-                "UPDATE segments SET speaker_id = ?2, revision = revision + 1, updated_at = ?4
-                 WHERE session_id = ?3 AND speaker_id = ?1",
-            )?
-            .execute((gone, kept, &from.session_id, now_ms()))?;
-            tx.prepare_cached("UPDATE speakers SET speech_ms = speech_ms + ?2 WHERE id = ?1")?
-                .execute((kept, from.speech_ms))?;
-            tx.prepare_cached("DELETE FROM speakers WHERE id = ?1")?.execute([gone])?;
             Ok(())
         })
     }
@@ -328,36 +296,5 @@ mod tests {
         store.save_speaker(&named).unwrap();
         assert_eq!(store.session("s").unwrap().speakers, [named.clone(), speaker("s", 2)]);
         assert_eq!(store.speaker(&named.id).unwrap(), named);
-    }
-
-    #[test]
-    fn merging_moves_the_lines_and_the_speaking_time() {
-        let store = store_with(&["s"]);
-        let said_by = |n: i64, by: u32| TranscriptSegment { speaker_id: Some(speaker("s", by).id), ..line("s", n) };
-        for n in 1..=3 {
-            store.save_speaker(&speaker("s", n)).unwrap();
-            store.save_segment(&said_by(n.into(), n)).unwrap();
-        }
-        store.merge_speakers(&speaker("s", 2).id, &speaker("s", 1).id).unwrap();
-
-        let detail = store.session("s").unwrap();
-        assert_eq!(detail.speakers, [SpeakerProfile { speech_ms: 2_000, ..speaker("s", 1) }, speaker("s", 3)]);
-        assert_eq!(detail.segments[0], said_by(1, 1));
-        assert_eq!(detail.segments[1].speaker_id, Some(speaker("s", 1).id));
-        assert_eq!(detail.segments[1].revision, said_by(2, 1).revision + 1);
-        assert_eq!(detail.segments[2], said_by(3, 3));
-    }
-
-    #[test]
-    fn merging_what_does_not_belong_together_changes_nothing() {
-        let store = store_with(&["s", "t"]);
-        for id in ["s", "t"] {
-            store.save_speaker(&speaker(id, 1)).unwrap();
-        }
-        let (s, t) = (speaker("s", 1).id, speaker("t", 1).id);
-        assert_eq!(store.merge_speakers(&s, &s).unwrap_err().code, ErrorCode::InvalidInput);
-        assert_eq!(store.merge_speakers(&s, &t).unwrap_err().code, ErrorCode::InvalidInput);
-        assert_eq!(store.merge_speakers(&s, "x").unwrap_err().code, ErrorCode::NotFound);
-        assert!(store.speaker(&s).is_ok() && store.speaker(&t).is_ok());
     }
 }

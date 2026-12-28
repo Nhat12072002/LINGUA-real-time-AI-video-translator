@@ -196,7 +196,7 @@ LINGUA measures its own delays while it runs and shows them. It never displays a
 - **The microphone stays off** unless you select it as the source.
 - **Cloud services are your choice.** Before you select one, LINGUA says what is sent to whom. With "Local only", every connection that leaves the computer is refused.
 - **API keys live in the Windows Credential Manager.** They are never written to a file, a log or the database, and the interface never gets them back. A key goes only to the address you entered it for.
-- **Transcripts stay on this computer** in a local database. You can delete a line, a session or everything, or switch the history off. Deleted text is overwritten.
+- **Transcripts stay on this computer** in a local database. You can delete a session or everything, or switch the history off. Deleted text is overwritten.
 - **No telemetry.** LINGUA contacts only the providers that you configure, and the servers that keep the models when you download one: Hugging Face, GitHub, and the public store of Mozilla at Google.
 
 | What | Where |
