@@ -94,10 +94,13 @@ it("asks again when a connection changes, but not after every check of it", asyn
   await waitFor(() => expect(backend.argsOf("list_voices")).toEqual([{ refresh: false }, { refresh: false }]));
 });
 
-it("asks the providers themselves when another model speaks", async () => {
+it("reads the voices of another model, and then checks whether LINGUA can speak", async () => {
   const { backend } = await open();
+  const asked = () => backend.calls.map(({ command }) => command).filter((name) => /^(list_voices|setup_status)$/.test(name));
   await act(() => updateSection("dubbing", { service: { connectionId: "cloud", model: "turbo" } }));
-  await waitFor(() => expect(backend.argsOf("list_voices")).toEqual([{ refresh: false }, { refresh: true }]));
+  // The other providers have the same voices as before, so nobody is asked again without need.
+  await waitFor(() => expect(backend.argsOf("list_voices")).toEqual([{ refresh: false }, { refresh: false }]));
+  await waitFor(() => expect(asked().at(-1)).toBe("setup_status"));
 });
 
 it("reads the list again after a model was deleted, but not when nobody needs it", async () => {
