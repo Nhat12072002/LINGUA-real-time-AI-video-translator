@@ -42,12 +42,18 @@ fn is_own_page(url: &Url) -> bool {
     host == "tauri.localhost" || (cfg!(debug_assertions) && host == "localhost")
 }
 
-pub fn open(handle: &AppHandle) -> tauri::Result<WebviewWindow> {
+/// Opens the window. It appears when its page is ready.
+pub fn open(handle: &AppHandle) -> tauri::Result<()> {
+    build(handle, |window| window.visible(false)).map(drop)
+}
+
+/// `look` says how the window appears.
+fn build(handle: &AppHandle, look: impl FnOnce(Builder) -> Builder) -> tauri::Result<WebviewWindow> {
     let theme = handle.state::<App>().settings().general.theme;
     // The same colours as in `src/styles/tokens.css`. They are visible until the page has drawn itself.
     let background = if theme == Theme::Light { Color(247, 248, 251, 255) } else { Color(11, 13, 18, 255) };
     let builder = WebviewWindowBuilder::new(handle, MAIN, WebviewUrl::App("index.html".into()));
-    let window = prepare(handle, builder)
+    let builder = prepare(handle, builder)
         .title("LINGUA")
         .inner_size(SIZE.0, SIZE.1)
         .min_inner_size(SMALLEST.0, SMALLEST.1)
@@ -55,13 +61,12 @@ pub fn open(handle: &AppHandle) -> tauri::Result<WebviewWindow> {
         .center()
         .decorations(false)
         .background_color(background)
-        .visible(false)
         .on_page_load(|window, page| {
             if page.event() == PageLoadEvent::Finished && !WAS_SHOWN.load(Ordering::Relaxed) {
                 show(window.app_handle());
             }
-        })
-        .build()?;
+        });
+    let window = look(builder).build()?;
     let (app, native) = (handle.clone(), native::Handle::from(window.hwnd()?));
     handle.run_on_main_thread(move || {
         native::on_new_taskbar_button(native, move || {
@@ -103,14 +108,13 @@ fn repair(handle: &AppHandle, damage: Damage) {
     }
 }
 
-/// The new window is visible and in front when the old one was.
+/// The new window is visible and in front when the old one was. Otherwise the film keeps the keyboard.
 fn replace(old: &WebviewWindow) -> tauri::Result<()> {
     let (was_visible, was_in_front) = (old.is_visible()?, native::foreground().is_own());
     recovery::remove(old)?;
-    let new = open(old.app_handle())?;
-    if was_visible {
-        new.show()?;
-    }
+    let new = build(old.app_handle(), |window| window.visible(was_visible).focused(was_in_front))?;
+    // Its button in the task bar may have come before anybody watched for it.
+    tray::mark_taskbar_button(old.app_handle());
     if was_in_front {
         new.set_focus()?;
     }
