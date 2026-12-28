@@ -955,10 +955,11 @@ async fn stop_silences_at_once_and_finishes_the_text() {
     let (engine, fakes) = engine(&[LINE, [Speech(1_600), Silence(0)]].concat(), settings(true));
     fakes.script.translation_ms.store(300, Ordering::Relaxed);
     engine.start().await.unwrap();
-    // The second line has to be open as well. A busy computer hears it only later.
+    // The second line has to be open as well, and longer than a noise. A busy computer hears it only later.
+    // The meters are updated every 64 ms.
     eventually("the first line is spoken while somebody says the second one", || {
         let speaks = |l: &TranscriptSegment| matches!(l.voice_status, VoiceStatus::Playing | VoiceStatus::Played);
-        engine.segments().first().is_some_and(speaks) && fakes.recorder.activity().hearing_speech
+        engine.segments().first().is_some_and(speaks) && fakes.recorder.levels.load(Ordering::Relaxed) >= 50
     })
     .await;
     let started = Instant::now();
