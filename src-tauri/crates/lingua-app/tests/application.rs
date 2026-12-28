@@ -435,6 +435,36 @@ async fn a_line_that_is_given_to_somebody_else_is_heard_with_another_voice() {
     app.close().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_that_is_corrected_while_its_voice_is_made_does_not_keep_the_old_words() {
+    let (computer, server) = (Computer::new(vec![]), MockServer::start().await);
+    let sound = ResponseTemplate::new(200).set_body_raw([0u8, 64].repeat(12_000), "audio/pcm");
+    answer(&server, "POST", "/v1/audio/speech", sound.set_delay(Duration::from_millis(500))).await;
+    remember_a_line(&computer);
+    let app = computer.open();
+    use_server(&app, &server, true).await;
+    let ordered = async |words: &str| {
+        let requests = server.received_requests().await.unwrap();
+        let of_line = requests.iter().filter(|r| r.url.path() == "/v1/audio/speech");
+        of_line.filter(|r| String::from_utf8_lossy(&r.body).contains(words)).count()
+    };
+    let play = |app: App| tokio::spawn(async move { app.speak_segment("line".into(), false).await });
+
+    let first = play(app.clone());
+    while ordered("Tàu đến muộn.").await == 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let patch = SegmentPatch { translated_text: Some("Con tàu đến trễ.".into()), ..Default::default() };
+    app.update_segment("line".into(), patch).await.unwrap();
+    first.await.unwrap().unwrap();
+    let is_end = |e: &AppEvent| matches!(e, AppEvent::VoicePreview { state: PreviewState::Stopped, .. });
+    eventually("the voice ends", || computer.screen.0.lock().unwrap().iter().any(is_end)).await;
+
+    play(app.clone()).await.unwrap().unwrap();
+    assert_eq!((ordered("Tàu đến muộn.").await, ordered("Con tàu đến trễ.").await), (1, 1));
+    app.close().await;
+}
+
 /// Somebody who really speaks, because the voice detector is the real one.
 fn speech() -> Option<Vec<f32>> {
     let models = PathBuf::from(std::env::var_os("LINGUA_TEST_MODELS")?);
