@@ -155,6 +155,8 @@ A thread of its own writes the history (`lingua-app/src/journal.rs`), so the eng
 
 After a crash, the next start completes the session that was left open. It ends with its last line and gets a title, and a line that was not translated yet can be translated again.
 
+A damaged database must not keep LINGUA from starting. The start therefore reads every table that it cannot do without. When one of them is damaged, the file moves aside as `lingua.db.damaged-…`, a new one takes its place, and LINGUA says so.
+
 The voices of an online provider are remembered for a week. Another model has other voices, which speak other languages, so the list counts only for the model that it was fetched for.
 
 ## Windows and IPC

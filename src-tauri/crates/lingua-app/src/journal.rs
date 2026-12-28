@@ -323,9 +323,14 @@ impl Backlog {
     }
 }
 
+/// Gives the sessions that a crash left open the end that they have missed.
+pub(crate) fn complete_crashed(store: &Store) -> AppResult<()> {
+    store.close_unfinished_sessions()?.iter().try_for_each(|session| complete(store, session))
+}
+
 /// Stores the end of a session. It gets a title from its first words, if the user has not given it
 /// one. A session in which nobody spoke goes, because there is nothing to look up later.
-pub(crate) fn complete(store: &Store, session: &Session) -> AppResult<()> {
+fn complete(store: &Store, session: &Session) -> AppResult<()> {
     let stored = store.session(&session.id)?;
     if stored.segments.is_empty() {
         return store.delete_session(&session.id);

@@ -119,10 +119,9 @@ impl App {
                 ..Notice::new(NoticeLevel::Warning, "LINGUA started with a new database")
             });
         }
-        for session in store.close_unfinished_sessions()? {
-            if let Err(error) = journal::complete(&store, &session) {
-                tracing::warn!(code = ?error.code, "a session that a crash left open keeps the name of its source");
-            }
+        // LINGUA can work without them.
+        if let Err(error) = journal::complete_crashed(&store) {
+            tracing::warn!(code = ?error.code, "the sessions that a crash left open could not be completed");
         }
         let (accounts, problem) = connections::load(&store, keys.as_ref())?;
         news.extend(problem.map(|error| Notice::from_error("A stored key could not be read", &error)));
