@@ -1336,6 +1336,22 @@ async fn the_audio_source_can_change_while_listening() {
     assert_eq!(fakes.sound.running.load(Ordering::Relaxed), 1, "the old capture still runs");
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_microphone_that_cannot_be_opened_changes_nothing() {
+    let (engine, fakes) = engine(&[&[Gate], &LINE[..]].concat(), settings(false));
+    engine.start().await.unwrap();
+    *fakes.sound.refuse.lock().unwrap() = Some(problem(ErrorCode::NoAudioDevice));
+    let mut s = settings(false);
+    s.audio.source = CaptureSource::Microphone { device_id: None };
+    engine.apply(&s);
+    eventually("the reason", || !fakes.recorder.notices().is_empty()).await;
+    assert_eq!(fakes.recorder.notices()[0].title, "The audio source was not changed");
+    // All applications are still the source, and what LINGUA plays is never a part of that.
+    engine.sample(PreviewState::Playing);
+    fakes.sound.go_on();
+    eventually("a translated line", || done(&engine, 1)).await;
+}
+
 fn device(id: &str) -> CaptureSource {
     CaptureSource::Device { device_id: id.into() }
 }
