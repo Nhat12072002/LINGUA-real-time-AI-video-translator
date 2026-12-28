@@ -113,7 +113,7 @@ impl Desk {
         let Service { worker, info } = if connection.kind == ProviderKind::Local {
             let target = &settings.translation.target_language;
             let chosen = settings.dubbing.voices.get(target).map(|v| v.voice_id.as_str());
-            let local = self.runtime.voices(chosen, target);
+            let local = self.runtime.voices(chosen, target, settings.recognition.latency_mode);
             Service { worker: local.worker, info: here(connection, local.model) }
         } else {
             self.remote(account, ServiceKind::Speech, model, &[], |p, config, model| p.synthesizer(config, model))?

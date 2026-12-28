@@ -195,12 +195,12 @@ impl LocalRuntime {
     }
 
     /// All local voices. The ones that are not installed say so in [`lingua_types::Voice::installed`].
-    /// `voice_id` is the choice of the user for this language.
-    pub fn voices(&self, voice_id: Option<&str>, language: &str) -> Local<dyn SpeechSynthesizer> {
+    /// `voice_id` is the choice of the user for this language. Without one the `mode` decides, too.
+    pub fn voices(&self, voice_id: Option<&str>, language: &str, mode: LatencyMode) -> Local<dyn SpeechSynthesizer> {
         let mut kept = self.kept();
         let threads = kept.threads;
         let worker = kept.voices.get_or_insert_with(|| Arc::new(LocalVoices::new(self.models.root(), threads))).clone();
-        let model = speaking_model(&|id| self.models.is_installed(id), voice_id, language);
+        let model = speaking_model(&|id| self.models.is_installed(id), voice_id, language, mode);
         Local { worker, model: model.map_or(NAME, |m| name_of(m.id)).into() }
     }
 
@@ -446,19 +446,22 @@ fn speech_obstacle(
 }
 
 fn missing_fast_voice(installed: &dyn Fn(&str) -> bool, language: &str) -> Option<&'static str> {
-    let is_there = speech::fast_models(language).any(installed);
-    speech::fast_models(language).next().filter(|_| !is_there)
+    let is_there = speech::fast_models(language).any(|m| installed(m.id));
+    speech::fast_models(language).next().filter(|_| !is_there).map(|m| m.id)
 }
 
-/// The model that speaks this language. That is the one of the chosen voice, as long as it can.
+/// The model that speaks this language. That is the one of the chosen voice, as long as it can. The automatic choice
+/// prefers a voice that speaks nearly at once, unless accuracy comes first.
 fn speaking_model(
     installed: &dyn Fn(&str) -> bool,
     voice_id: Option<&str>,
     language: &str,
+    mode: LatencyMode,
 ) -> Option<&'static speech::Model> {
     let can_speak = |m: &&'static speech::Model| installed(m.id) && m.speaks(language);
     let chosen = voice_id.and_then(speech::Model::of_voice).filter(can_speak);
-    chosen.or_else(|| speech::MODELS.iter().find(can_speak))
+    let fast = || speech::fast_models(language).find(|m| mode.prefers_fast_voices() && installed(m.id));
+    chosen.or_else(fast).or_else(|| speech::MODELS.iter().find(can_speak))
 }
 
 /// `None` is the automatic choice.
@@ -687,12 +690,18 @@ mod tests {
 
     #[test]
     fn the_model_of_the_chosen_voice_speaks() {
-        let speaks = |have: &[&str], voice_id, language| {
-            speaking_model(&|id| have.contains(&id), voice_id, language).map_or("", |m| m.id)
+        let speaks_in = |mode, have: &[&str], voice_id, language| {
+            speaking_model(&|id| have.contains(&id), voice_id, language, mode).map_or("", |m| m.id)
         };
+        let speaks = |have: &[&str], voice_id, language| speaks_in(LatencyMode::Accuracy, have, voice_id, language);
         let (both, piper) = (["supertonic-3", "piper-vi-vais1000"], Some("piper-vi-vais1000/vais1000"));
         assert_eq!(speaks(&both, piper, "vi"), "piper-vi-vais1000");
         assert_eq!(speaks(&both, None, "vi"), "supertonic-3");
+        for mode in [LatencyMode::LowLatency, LatencyMode::Balanced] {
+            assert_eq!(speaks_in(mode, &both, None, "vi"), "piper-vi-vais1000", "it speaks nearly at once");
+            assert_eq!(speaks_in(mode, &["supertonic-3"], None, "vi"), "supertonic-3");
+            assert_eq!(speaks_in(mode, &both, Some("supertonic-3/F1"), "vi"), "supertonic-3", "the user has chosen it");
+        }
         assert_eq!(speaks(&both, piper, "en"), "supertonic-3", "the chosen voice speaks only Vietnamese");
         assert_eq!(speaks(&["supertonic-3"], piper, "vi"), "supertonic-3");
         assert_eq!(speaks(&["supertonic-3", "paradee-zh"], None, "zh-Hans"), "paradee-zh");
@@ -716,14 +725,14 @@ mod tests {
 
     #[tokio::test]
     async fn local_voices_are_listed_before_they_are_installed() {
-        let voices = runtime().voices(None, "vi").worker.voices().await.unwrap();
+        let voices = runtime().voices(None, "vi", LatencyMode::Balanced).worker.voices().await.unwrap();
         assert!(!voices.is_empty() && voices.iter().all(|v| !v.installed && v.model_id.is_some()));
     }
 
     #[test]
     fn a_service_is_created_once() {
         let runtime = runtime();
-        let voices = || runtime.voices(None, "vi").worker;
+        let voices = || runtime.voices(None, "vi", LatencyMode::Balanced).worker;
         let first = voices();
         assert!(Arc::ptr_eq(&first, &voices()));
         runtime.set_threads(None);
