@@ -195,12 +195,13 @@ impl LocalRuntime {
     }
 
     /// All local voices. The ones that are not installed say so in [`lingua_types::Voice::installed`].
-    pub fn voices(&self) -> Local<dyn SpeechSynthesizer> {
+    /// `voice_id` is the choice of the user for this language.
+    pub fn voices(&self, voice_id: Option<&str>, language: &str) -> Local<dyn SpeechSynthesizer> {
         let mut kept = self.kept();
         let threads = kept.threads;
         let worker = kept.voices.get_or_insert_with(|| Arc::new(LocalVoices::new(self.models.root(), threads))).clone();
-        let installed = CATALOG.iter().find(|e| e.kind == LocalModelKind::Voice && self.models.is_installed(e.id));
-        Local { worker, model: installed.map_or(NAME, |e| e.name).into() }
+        let model = speaking_model(&|id| self.models.is_installed(id), voice_id, language);
+        Local { worker, model: model.map_or(NAME, |m| name_of(m.id)).into() }
     }
 
     pub fn voice_detector(&self, threshold: f32) -> AppResult<Box<dyn VoiceDetector>> {
@@ -439,6 +440,17 @@ fn speech_obstacle(
     })
 }
 
+/// The model that speaks this language. That is the one of the chosen voice, as long as it can.
+fn speaking_model(
+    installed: &dyn Fn(&str) -> bool,
+    voice_id: Option<&str>,
+    language: &str,
+) -> Option<&'static speech::Model> {
+    let can_speak = |m: &&'static speech::Model| installed(m.id) && m.speaks(language);
+    let chosen = voice_id.and_then(speech::Model::of_voice).filter(can_speak);
+    chosen.or_else(|| speech::MODELS.iter().find(can_speak))
+}
+
 /// `None` is the automatic choice.
 fn chosen_translator(id: Option<&str>) -> AppResult<Option<&'static str>> {
     match id {
@@ -653,6 +665,20 @@ mod tests {
     }
 
     #[test]
+    fn the_model_of_the_chosen_voice_speaks() {
+        let speaks = |have: &[&str], voice_id, language| {
+            speaking_model(&|id| have.contains(&id), voice_id, language).map_or("", |m| m.id)
+        };
+        let (both, piper) = (["supertonic-3", "piper-vi-vais1000"], Some("piper-vi-vais1000/vais1000"));
+        assert_eq!(speaks(&both, piper, "vi"), "piper-vi-vais1000");
+        assert_eq!(speaks(&both, None, "vi"), "supertonic-3");
+        assert_eq!(speaks(&both, piper, "en"), "supertonic-3", "the chosen voice speaks only Vietnamese");
+        assert_eq!(speaks(&["supertonic-3"], piper, "vi"), "supertonic-3");
+        assert_eq!(speaks(&["supertonic-3", "paradee-zh"], None, "zh-Hans"), "paradee-zh");
+        assert_eq!(speaks(&both, None, "th"), "");
+    }
+
+    #[test]
     fn the_description_matches_the_models() {
         let descriptor = descriptor();
         let languages = |job| {
@@ -669,18 +695,19 @@ mod tests {
 
     #[tokio::test]
     async fn local_voices_are_listed_before_they_are_installed() {
-        let voices = runtime().voices().worker.voices().await.unwrap();
+        let voices = runtime().voices(None, "vi").worker.voices().await.unwrap();
         assert!(!voices.is_empty() && voices.iter().all(|v| !v.installed && v.model_id.is_some()));
     }
 
     #[test]
     fn a_service_is_created_once() {
         let runtime = runtime();
-        let first = runtime.voices().worker;
-        assert!(Arc::ptr_eq(&first, &runtime.voices().worker));
+        let voices = || runtime.voices(None, "vi").worker;
+        let first = voices();
+        assert!(Arc::ptr_eq(&first, &voices()));
         runtime.set_threads(None);
-        assert!(Arc::ptr_eq(&first, &runtime.voices().worker));
+        assert!(Arc::ptr_eq(&first, &voices()));
         runtime.set_threads(Some(1));
-        assert!(!Arc::ptr_eq(&first, &runtime.voices().worker));
+        assert!(!Arc::ptr_eq(&first, &voices()));
     }
 }
