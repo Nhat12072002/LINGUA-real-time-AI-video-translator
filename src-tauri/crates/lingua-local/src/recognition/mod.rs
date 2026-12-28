@@ -113,7 +113,7 @@ impl RecognitionModel {
         );
         Err(match Self::best_for(code) {
             Some(other) => error.with_hint(format!(
-                "Use {} for this language. You can download it in Settings, under Models.",
+                "Use {} for this language. You can download it in Settings, under Advanced.",
                 other.name()
             )),
             None => error.with_hint("Use a cloud service for this language."),

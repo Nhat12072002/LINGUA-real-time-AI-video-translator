@@ -50,7 +50,7 @@ impl RecognitionModel {
         if let Some(file) = self.files().iter().find(|f| !present(f)) {
             tracing::error!(model = self.id(), file, "a model file is missing or empty");
             return Err(load_failed(format!("The speech recognition model {} is incomplete.", self.name()))
-                .with_hint("Delete the model in Settings, under Models, and download it again."));
+                .with_hint("Delete the model in Settings, under Advanced, and download it again."));
         }
         let engine: Result<Box<dyn Engine>> = match self {
             Self::Cohere => Cohere::load(folder, &Graph::new(threads)).map(|e| Box::new(e) as _),
@@ -60,7 +60,7 @@ impl RecognitionModel {
             tracing::error!(model = self.id(), reason = failure.0, "a model could not be loaded");
             load_failed(format!("The speech recognition model {} could not be loaded.", self.name())).with_hint(
                 "Close other programs to free memory. If that does not help, delete the model in Settings, \
-                 under Models, and download it again.",
+                 under Advanced, and download it again.",
             )
         })
     }

@@ -58,7 +58,7 @@ impl LiveModel {
             tracing::error!(reason = failure.0, "the model that writes along could not be loaded");
             AppError::new(ErrorCode::ModelLoadFailed, "The model for instant text could not be loaded.").with_hint(
                 "Close other programs to free memory. If that does not help, delete the model in Settings, \
-                 under Speech Recognition, and download it again.",
+                 under Advanced, and download it again.",
             )
         })
     }

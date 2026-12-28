@@ -94,7 +94,7 @@ impl Translator for LocalTranslator {
 fn not_loaded(Failure(reason): Failure) -> AppError {
     tracing::error!(reason, "the translation model could not be loaded");
     AppError::new(ErrorCode::ModelLoadFailed, "The translation model could not be loaded.").with_hint(
-        "Close other programs if the memory is full. Otherwise delete the model in Settings, under Models, and \
+        "Close other programs if the memory is full. Otherwise delete the model in Settings, under Advanced, and \
          download it again.",
     )
 }

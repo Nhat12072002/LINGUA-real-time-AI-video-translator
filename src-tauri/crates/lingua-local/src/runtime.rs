@@ -446,7 +446,7 @@ fn chosen_translator(id: Option<&str>) -> AppResult<Option<&'static str>> {
         Some(TRANSLATION_MODEL) => Ok(Some(TRANSLATION_MODEL)),
         Some(QUICK) => Ok(Some(QUICK)),
         Some(_) => Err(AppError::new(ErrorCode::NotFound, "The selected translation model does not exist any more.")
-            .with_hint("Choose another model in Settings, under Translation.")),
+            .with_hint("Choose another model in Settings, under Translation providers.")),
     }
 }
 

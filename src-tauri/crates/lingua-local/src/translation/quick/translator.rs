@@ -104,7 +104,7 @@ fn load(folder: &Path, direction: Direction) -> AppResult<Student> {
     let student = Student::open(folder, &name).map_err(|error| {
         tracing::error!(%error, name, "a model of the quick translation could not be loaded");
         AppError::new(ErrorCode::ModelLoadFailed, "The quick translation could not be loaded.")
-            .with_hint("Delete the model in Settings, under Models, and download it again.")
+            .with_hint("Delete the model in Settings, under Advanced, and download it again.")
     })?;
     tracing::info!(name, took_ms = started.elapsed().as_millis() as u64, "loaded a model of the quick translation");
     Ok(student)

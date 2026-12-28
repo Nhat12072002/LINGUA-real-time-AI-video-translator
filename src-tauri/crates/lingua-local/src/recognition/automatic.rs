@@ -58,7 +58,7 @@ impl AutomaticRecognizer {
 fn not_installed(message: impl Into<String>, download: Option<RecognitionModel>) -> AppError {
     let error = AppError::new(ErrorCode::ModelNotInstalled, message);
     match download {
-        Some(model) => error.with_hint(format!("Download {} in Settings, under Models.", model.name())),
+        Some(model) => error.with_hint(format!("Download {} in Settings, under Advanced.", model.name())),
         None => error.with_hint("Use a cloud service for this language."),
     }
 }
