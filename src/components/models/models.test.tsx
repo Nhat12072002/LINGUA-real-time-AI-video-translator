@@ -55,11 +55,7 @@ const progress = (modelId: string, state: DownloadProgress["state"], part = 0): 
  * The list changes like in the real backend: a finished download is installed, a deleted model is not.
  * Every voice model has one voice. `extras` are models that LINGUA works without.
  */
-async function open(
-  ui: React.ReactNode,
-  first: LocalModel[],
-  { extras = [], state }: { extras?: string[]; state?: Partial<Bootstrap> } = {},
-) {
+async function open(ui: React.ReactNode, first: LocalModel[], extras: string[] = [], state?: Partial<Bootstrap>) {
   let models = first;
   const install = (id: string, installed: boolean) =>
     (models = models.map((entry) => (entry.id === id ? { ...entry, installed } : entry)));
@@ -233,7 +229,7 @@ it.each<[string, Situation, string]>([
   Object.assign(settings.recognition, { service, livePreview, latencyMode: mode, sourceLanguage: spoken });
   Object.assign(settings.translation, { service, targetLanguage: target });
   const connections = [testConnection("local", "local"), testConnection("cloud", "open_ai", { name: "OpenAI" })];
-  await open(<LocalModels />, have, { state: { settings, connections } });
+  await open(<LocalModels />, have, [], { settings, connections });
   await userEvent.click(button(`Delete ${have[0]!.name}`));
   expect(screen.getByRole("alertdialog")).toHaveTextContent(says);
 });
@@ -255,7 +251,7 @@ it.each([
   const settings = defaultSettings();
   settings.recognition.sourceLanguage = spoken;
   settings.translation.targetLanguage = target;
-  await open(<LocalModels />, [model("words", "instant_text")], { state: { settings } });
+  await open(<LocalModels />, [model("words", "instant_text")], [], { settings });
   expect(screen.queryAllByText("Does not know Thai")).toHaveLength(warnings);
 });
 
@@ -339,7 +335,7 @@ it("lists the quick packs by language, and the ones for the chosen languages fir
 
 it("offers with one click what makes LINGUA faster, and says when it is there", async () => {
   const models = [model("words", "instant_text"), pack("vi"), pack("ja"), model("s", "speaker_identification")];
-  const { backend, report } = await open(<SpeedOffer />, models, { extras: models.map(({ id }) => id) });
+  const { backend, report } = await open(<SpeedOffer />, models, models.map(({ id }) => id));
   expect(screen.getByRole("region")).toHaveTextContent("LINGUA can be faster. Two helpers write and translate");
   await userEvent.click(button("Download 580 MB"));
   expect(backend.argsOf("download_models")).toEqual([{ ids: ["words", "quick-vi", "quick-ja"] }]);
@@ -352,7 +348,7 @@ it("offers with one click what makes LINGUA faster, and says when it is there", 
 });
 
 it("does not offer the same again after a no", async () => {
-  const { unmount } = await open(<SpeedOffer />, [pack("vi")], { extras: ["quick-vi"] });
+  const { unmount } = await open(<SpeedOffer />, [pack("vi")], ["quick-vi"]);
   await userEvent.click(button("No, thanks"));
   expect(screen.queryByRole("region")).not.toBeInTheDocument();
   unmount();
