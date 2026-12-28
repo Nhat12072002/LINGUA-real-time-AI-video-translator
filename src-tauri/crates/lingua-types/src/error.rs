@@ -88,6 +88,14 @@ impl AppError {
         self
     }
 
+    /// Message and hint in one text, for places that show only one.
+    pub fn full_text(&self) -> String {
+        match &self.hint {
+            Some(hint) => format!("{} {hint}", self.message),
+            None => self.message.clone(),
+        }
+    }
+
     pub fn internal(message: impl Into<String>) -> Self {
         Self::new(ErrorCode::Internal, message)
     }

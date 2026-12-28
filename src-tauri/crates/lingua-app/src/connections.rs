@@ -256,9 +256,11 @@ impl App {
             Some(e) if e.code == ErrorCode::MissingApiKey => ConnectionStatus::NeedsSetup,
             Some(_) => ConnectionStatus::Failed,
         };
-        connection.status_message = Some(test.message.clone());
+        // The windows show this until the next test, so it also has to say why.
+        let message = test.error.as_ref().map_or_else(|| test.message.clone(), AppError::full_text);
+        connection.status_message = Some(message.clone());
         connection.checked_at = Some(unix_ms());
-        let (id, status, message) = (connection.id.clone(), connection.status, test.message.clone());
+        let (id, status) = (connection.id.clone(), connection.status);
         let checked_at = unix_ms();
         let stored =
             self.with_store(move |store| store.set_connection_status(&id, status, Some(&message), checked_at)).await;

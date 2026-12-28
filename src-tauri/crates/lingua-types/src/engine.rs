@@ -152,11 +152,12 @@ impl Notice {
     }
 
     pub fn from_error(title: impl Into<String>, error: &AppError) -> Self {
-        let message = match &error.hint {
-            Some(hint) => format!("{} {hint}", error.message),
-            None => error.message.clone(),
-        };
-        Self { level: NoticeLevel::Error, title: title.into(), message: Some(message), code: Some(error.code) }
+        Self {
+            level: NoticeLevel::Error,
+            title: title.into(),
+            message: Some(error.full_text()),
+            code: Some(error.code),
+        }
     }
 }
 
