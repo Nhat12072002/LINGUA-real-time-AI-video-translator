@@ -615,6 +615,29 @@ async fn the_original_can_be_muted_or_left_alone() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn another_voice_setting_does_not_let_a_muted_original_through() {
+    let mut s = settings(true);
+    s.audio.original_audio = OriginalAudio::Mute;
+    let (engine, fakes) = engine(&[], s.clone());
+    let volumes = || fakes.sound.volumes.lock().unwrap().clone();
+    engine.start().await.unwrap();
+    eventually("the voice follows a slider that the user drags", || {
+        s.dubbing.tuning.volume *= 0.99;
+        engine.apply(&s);
+        volumes().len() > 5
+    })
+    .await;
+    assert!(volumes().ends_with(&[0.002; 3]), "{:?}", volumes());
+
+    s.audio.source = CaptureSource::Application { process_id: 7, executable: "vlc.exe".into(), name: "VLC".into() };
+    engine.apply(&s);
+    eventually("another source is muted instead", || volumes().ends_with(&[1.0, 0.002])).await;
+    s.audio.original_audio = OriginalAudio::Keep;
+    engine.apply(&s);
+    eventually("the original is back", || volumes().last() == Some(&1.0)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn stop_silences_at_once_and_finishes_the_text() {
     let (engine, fakes) = engine(&[LINE, [Speech(1_600), Silence(0)]].concat(), settings(true));
     fakes.script.translation_ms.store(300, Ordering::Relaxed);
