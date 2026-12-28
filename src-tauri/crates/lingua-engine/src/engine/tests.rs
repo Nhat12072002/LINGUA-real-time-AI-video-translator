@@ -1082,6 +1082,39 @@ async fn stop_during_loading_gives_up_the_start() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_last_session_stays_until_a_new_one_has_started() {
+    let (engine, fakes) = engine(&LINE, settings(true));
+    engine.start().await.unwrap();
+    eventually("a spoken line", || !fakes.sound.played.lock().unwrap().is_empty()).await;
+    engine.stop().await;
+    let id = engine.segments()[0].id.clone();
+    let has_voice = || engine.recordings().get(&id).is_some();
+    let correct = |text: &str| {
+        let patch = SegmentPatch { original_text: Some(text.into()), ..Default::default() };
+        engine.edit(&id, &patch).is_some_and(|line| line.original_text == text)
+    };
+
+    *fakes.script.refuse_recognizer.lock().unwrap() = Some(problem(ErrorCode::ModelNotInstalled));
+    engine.start().await.unwrap_err();
+    assert!(has_voice() && correct("After a failed start."));
+
+    fakes.script.loading_ms.store(60_000, Ordering::Relaxed);
+    let start = tokio::spawn({
+        let engine = engine.clone();
+        async move { engine.start().await }
+    });
+    eventually("a start", || engine.status().state == EngineState::Starting).await;
+    assert!(correct("During a start."));
+    engine.stop().await;
+    start.await.unwrap().unwrap();
+    assert!(correct("After a cancelled start."));
+
+    fakes.script.loading_ms.store(0, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    assert!(engine.segments().is_empty() && !has_voice());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_change_during_the_start_is_not_lost() {
     let (engine, fakes) = engine(&[], settings(false));
     fakes.script.loading_ms.store(100, Ordering::Relaxed);

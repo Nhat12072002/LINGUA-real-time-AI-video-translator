@@ -92,11 +92,8 @@ impl Engine {
                 return Ok(self.status());
             }
             state.starting = Some(Start { cancel: cancel.clone(), renewals: vec![] });
-            // The lines of the last session make room for the new ones.
-            state.session = None;
             (state.settings.clone(), state.glossary.clone())
         };
-        self.0.recordings.clear();
         self.0.board.reset();
         self.0.board.update(|s| {
             *s = EngineStatus {
@@ -118,6 +115,8 @@ impl Engine {
         let renewals = state.starting.take().map(|start| start.renewals).unwrap_or_default();
         match opened {
             Ok(session) => {
+                // The lines of the last session make room for the new ones. Until here the user still sees them.
+                self.0.recordings.clear();
                 state.session = Some(session.clone());
                 state.running = Some(priority);
                 // Changes that were made while the models loaded.
