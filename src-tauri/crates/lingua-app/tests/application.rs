@@ -224,6 +224,13 @@ async fn a_server() -> MockServer {
     server
 }
 
+/// Waits until the server has been asked for something.
+async fn was_asked(server: &MockServer, at: &str) {
+    while !server.received_requests().await.unwrap().iter().any(|r| r.url.path() == at) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn settings_and_accounts_are_there_again_after_a_restart() {
     let (computer, server) = (Computer::new(vec![]), a_server().await);
@@ -592,8 +599,17 @@ async fn the_rest_of_a_download_can_be_removed_during_a_session() {
     let rest = app.paths().models().join("campplus.partial");
     std::fs::create_dir_all(&rest).unwrap();
     app.start_session().await.unwrap();
+    // Nobody works with it, so whatever is being spoken goes on.
+    let sound = ResponseTemplate::new(200).set_body_raw([0u8, 64].repeat(12_000), "audio/pcm");
+    let sound = Mock::given(method("POST")).respond_with(sound.set_delay(Duration::from_millis(500)));
+    sound.with_priority(1).mount(&server).await;
+    let (listener, voice) = (app.clone(), app.settings().dubbing.voices["vi"].clone());
+    let sample = tokio::spawn(async move { listener.preview_voice(voice, "vi".into(), None).await });
+    was_asked(&server, "/v1/audio/speech").await;
     app.delete_model("campplus".into()).await.unwrap();
     assert!(!rest.exists());
+    sample.await.unwrap().unwrap();
+    eventually("the sample is heard", || computer.sound.played.load(Ordering::Relaxed) > 0).await;
     app.close().await;
 }
 
