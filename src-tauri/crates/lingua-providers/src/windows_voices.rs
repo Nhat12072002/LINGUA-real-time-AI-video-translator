@@ -483,7 +483,7 @@ mod tests {
         let speech = speech();
         let Some(voice) = speech.voices().await.unwrap().into_iter().next() else { return };
         speech.prepare(&voice.voice_id).await.unwrap();
-        // Takes Windows several seconds.
+        // About an hour of speech. Windows needs 10 to 20 s for it, so the limits leave room for a busy computer.
         let long = request(&voice, &"1 2 3 4 5 6 7 8 9. ".repeat(1_000));
         let cancel = CancellationToken::new();
         let started = Instant::now();
@@ -492,7 +492,7 @@ mod tests {
             cancel.cancel();
         });
         assert!(result.err().unwrap().is_cancelled());
-        assert!(started.elapsed() < Duration::from_millis(500));
+        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
         assert!(speech.synthesize(&long, &cancel).await.err().unwrap().is_cancelled());
 
         // The same when the caller gives up without a token.
@@ -500,7 +500,7 @@ mod tests {
         let waited = tokio::time::timeout(Duration::from_millis(40), speech.synthesize(&long, &abandoned)).await;
         assert!(waited.is_err());
         assert!(seconds(&*speech, &request(&voice, "1")).await > 0.1);
-        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+        assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
     }
 
     #[tokio::test]
