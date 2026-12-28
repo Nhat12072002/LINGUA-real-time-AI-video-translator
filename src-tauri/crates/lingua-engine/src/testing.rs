@@ -246,7 +246,7 @@ impl Sound for FakeSound {
 
     fn is_connected(&self, device_id: &str) -> bool {
         let look = self.looks.fetch_add(1, Ordering::Relaxed);
-        let is_hidden = self.is_flaky.load(Ordering::Relaxed) && look % 4 == 0;
+        let is_hidden = self.is_flaky.load(Ordering::Relaxed) && look.is_multiple_of(4);
         !is_hidden && lock(&self.devices).contains(&device_id)
     }
 
