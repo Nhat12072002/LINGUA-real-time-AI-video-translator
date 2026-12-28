@@ -3,7 +3,7 @@
 use crate::{App, blocking};
 use lingua_engine::Renewal;
 use lingua_engine::ports::Events;
-use lingua_local::catalog;
+use lingua_local::{catalog, speech};
 use lingua_types::{
     AppError, AppEvent, AppResult, DownloadState, EngineState, ErrorCode, LOCAL_CONNECTION_ID, LocalModel,
     LocalModelKind, ServiceKind, ServiceState, Settings, SetupStatus,
@@ -52,10 +52,12 @@ impl App {
         let Some(model) = models.into_iter().find(|m| m.id == id) else {
             return Err(AppError::new(ErrorCode::NotFound, "LINGUA does not know this model."));
         };
-        if self.is_in_use(&model) {
+        // What an interrupted download has left can always go.
+        if model.installed && self.is_in_use(&model) {
             return Err(AppError::new(ErrorCode::InvalidInput, format!("{} is in use.", model.name))
                 .with_hint("Stop the translation first."));
         }
+        self.forget_model(&id).await?;
         self.stop_preview();
         self.0.desk.runtime.close(&id).await;
         let translates = |settings: &Settings| self.0.desk.obstacle(settings, ServiceKind::Translation).is_none();
@@ -75,6 +77,29 @@ impl App {
         })
         .await?;
         Ok(left)
+    }
+
+    /// LINGUA chooses another model or voice wherever this model was the choice of the user.
+    async fn forget_model(&self, id: &str) -> AppResult<()> {
+        let _change = self.0.changes.lock().await;
+        if let Some(mut account) = self.0.desk.account(LOCAL_CONNECTION_ID) {
+            let models = &mut account.connection.models;
+            let before = models.clone();
+            for model in [&mut models.recognition, &mut models.translation, &mut models.speech] {
+                model.take_if(|model| model == id);
+            }
+            if *models != before {
+                let connection = account.connection.clone();
+                self.with_store(move |store| store.save_connection(&connection)).await?;
+                self.0.desk.put(account);
+                self.send_connections();
+            }
+        }
+        let mut settings = self.settings();
+        let is_of_model = |voice_id: &str| speech::Model::of_voice(voice_id).is_some_and(|model| model.id == id);
+        let voices = &mut settings.dubbing.voices;
+        voices.retain(|_, voice| voice.connection_id != LOCAL_CONNECTION_ID || !is_of_model(&voice.voice_id));
+        self.adopt(settings).await.map(drop)
     }
 
     fn is_in_use(&self, model: &LocalModel) -> bool {

@@ -497,6 +497,56 @@ async fn a_provider_cannot_be_deleted_while_a_session_works_with_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_model_is_chosen_nowhere() {
+    let computer = Computer::new(vec![]);
+    let app = computer.open();
+    let local = |app: &App| app.bootstrap().connections.into_iter().find(|c| c.id == LOCAL_CONNECTION_ID).unwrap();
+    let before = local(&app);
+    let (whisper, hunyuan) = (Some("whisper-small".to_owned()), Some("hy-mt3-1.8b".to_owned()));
+    app.save_connection(ConnectionInput {
+        id: Some(before.id),
+        kind: before.kind,
+        name: before.name,
+        endpoint: None,
+        region: None,
+        timeout_ms: before.timeout_ms,
+        max_retries: before.max_retries,
+        models: ServiceModels { recognition: whisper, translation: hunyuan.clone(), speech: None },
+        api_key: None,
+    })
+    .await
+    .unwrap();
+    app.change_settings(|s| {
+        for (language, voice_id) in [("vi", "piper-vi-vais1000/vais1000"), ("en", "supertonic-3/F1")] {
+            let voice = VoiceRef { connection_id: LOCAL_CONNECTION_ID.into(), voice_id: voice_id.into() };
+            s.dubbing.voices.insert(language.into(), voice);
+        }
+    })
+    .await
+    .unwrap();
+
+    app.delete_model("whisper-small".into()).await.unwrap();
+    app.delete_model("piper-vi-vais1000".into()).await.unwrap();
+    let models = local(&app).models;
+    assert_eq!((models.recognition, models.translation), (None, hunyuan));
+    assert_eq!(app.settings().dubbing.voices.into_keys().collect::<Vec<_>>(), ["en"]);
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_rest_of_a_download_can_be_removed_during_a_session() {
+    let (computer, server) = (Computer::new(vec![]), a_server().await);
+    let app = computer.open();
+    use_server(&app, &server, false).await;
+    let rest = app.paths().models().join("campplus.partial");
+    std::fs::create_dir_all(&rest).unwrap();
+    app.start_session().await.unwrap();
+    app.delete_model("campplus".into()).await.unwrap();
+    assert!(!rest.exists());
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_spoken_line_is_recognised_translated_spoken_and_stored() {
     let Some(speech) = speech() else { return };
     let (computer, server) = (Computer::new(speech), a_server().await);
