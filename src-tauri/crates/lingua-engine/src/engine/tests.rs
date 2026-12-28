@@ -733,8 +733,8 @@ async fn starting_twice_and_stopping_twice_is_harmless() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_lost_device_ends_the_session_and_an_interruption_does_not() {
-    let takes = [Speech(1_600), Interrupted, Recovered, Speech(1_600), Silence(800), Gate, Lost];
+async fn an_interruption_does_not_end_the_session_but_a_crash_does() {
+    let takes = [Speech(1_600), Interrupted, Recovered, Speech(1_600), Silence(800), Gate, Crash];
     let (engine, fakes) = engine(&takes, settings(false));
     engine.start().await.unwrap();
     eventually("lines before and after the interruption", || done(&engine, 2)).await;
@@ -743,6 +743,21 @@ async fn a_lost_device_ends_the_session_and_an_interruption_does_not() {
     assert_eq!(engine.status().error.unwrap().code, ErrorCode::AudioDeviceLost);
     let titles: Vec<_> = fakes.recorder.notices().into_iter().map(|n| n.title).collect();
     assert_eq!(titles, ["Listening was interrupted", "Listening again"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_computer_that_slept_goes_on_as_after_a_pause() {
+    let (engine, fakes) = engine(&[Speech(1_600), Gate, Slept, Speech(1_600), Silence(800)], settings(false));
+    engine.start().await.unwrap();
+    // The meters are updated every 64 ms.
+    eventually("the line was heard", || fakes.recorder.levels.load(Ordering::Relaxed) >= 25).await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    fakes.sound.go_on();
+    eventually("this line and the next one", || done(&engine, 2)).await;
+    let lines = engine.segments();
+    let (before, after) = (&lines[0], &lines[1]);
+    assert!(before.end_ms <= 1_600, "it ends before the sleep, at {} ms", before.end_ms);
+    assert!(after.start_ms >= 1_750, "it starts after the sleep, at {} ms", after.start_ms);
 }
 
 #[tokio::test(flavor = "multi_thread")]

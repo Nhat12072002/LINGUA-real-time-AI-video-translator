@@ -3,8 +3,8 @@ use std::time::Instant;
 
 /// Time since the start of a session, on the clock of the captured audio.
 ///
-/// Missing audio is replaced by silence, so this clock keeps up with real time.
-/// Between two pieces of audio it continues on its own.
+/// Missing audio is replaced by silence, and very long gaps are skipped, so this clock keeps up with
+/// real time. Between two pieces of audio it continues on its own.
 #[derive(Debug)]
 pub struct Clock(Mutex<State>);
 

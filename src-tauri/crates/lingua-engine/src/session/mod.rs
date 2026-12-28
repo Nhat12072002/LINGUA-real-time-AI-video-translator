@@ -27,7 +27,7 @@ use crate::ports::{Ports, Service};
 use crate::queue::{Heard, HeardQueue};
 use crate::recordings::Recordings;
 use crate::speakers::SpeakerTracker;
-use lingua_audio::capture::{CaptureControl, CaptureEvent, CaptureStream};
+use lingua_audio::capture::{CaptureControl, CaptureStream};
 use lingua_providers::{Live, SpeakerIdentifier, SpeechRecognizer};
 use lingua_types::{
     AppError, AppEvent, AppResult, CaptureInfo, CaptureSource, EngineState, ErrorCode, GlossaryEntry, PreviewState,
@@ -356,7 +356,7 @@ impl Session {
         live: Option<Live>,
     ) {
         // Sound from before the models were ready is not part of the session.
-        while let Ok(CaptureEvent::Audio(_)) = stream.events.try_recv() {}
+        stream.begin();
         let info = stream.info.clone();
         let record = {
             let mut record = self.record();

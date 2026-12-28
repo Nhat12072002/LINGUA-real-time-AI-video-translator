@@ -64,9 +64,7 @@ fn run(session: &Arc<Session>, mut stream: CaptureStream, commands: &Receiver<Co
         while let Ok(command) = commands.try_recv() {
             match command {
                 Command::Source(next, done) => {
-                    ears.interrupt(session);
-                    // The new source starts to count at zero, the session does not.
-                    ears.segmenter.skip_to(session.clock.now_ms());
+                    ears.start_again(session);
                     session.capture_changed(next.info.clone(), next.control.clone());
                     stream = next;
                     let _ = done.send(());
@@ -99,6 +97,7 @@ fn run(session: &Arc<Session>, mut stream: CaptureStream, commands: &Receiver<Co
         }
         match stream.events.recv_timeout(Duration::from_millis(50)) {
             Ok(CaptureEvent::Audio(samples)) => ears.hear(session, &samples),
+            Ok(CaptureEvent::Gap) => ears.start_again(session),
             Ok(CaptureEvent::Interrupted(error)) => {
                 ears.interrupt(session);
                 session.board.problem("Listening was interrupted", &error);
@@ -107,19 +106,18 @@ fn run(session: &Arc<Session>, mut stream: CaptureStream, commands: &Receiver<Co
                 session.board.notice(NoticeLevel::Success, "Listening again", format!("Source: {}.", info.label));
                 session.capture_changed(info, stream.control.clone());
             }
-            Ok(CaptureEvent::Ended(error)) => return ended(session, error),
-            Err(RecvTimeoutError::Disconnected) => return ended(session, None),
+            Err(RecvTimeoutError::Disconnected) => return ended(session),
             Err(RecvTimeoutError::Timeout) => {}
         }
     }
 }
 
-fn ended(session: &Session, error: Option<AppError>) {
+fn ended(session: &Session) {
     if !session.hush.is_cancelled() {
-        session.fail(error.unwrap_or_else(|| {
+        session.fail(
             AppError::new(ErrorCode::AudioDeviceLost, "The audio capture ended unexpectedly.")
-                .with_hint("Start again, or choose another audio source.")
-        }));
+                .with_hint("Start again, or choose another audio source."),
+        );
     }
 }
 
@@ -222,6 +220,12 @@ impl Ears {
         self.rest.clear();
         self.speech = false;
         session.board.activity(|a| a.hearing_speech = false);
+    }
+
+    /// Goes on with sound that starts to count at zero. The session does not.
+    fn start_again(&mut self, session: &Session) {
+        self.interrupt(session);
+        self.segmenter.skip_to(session.clock.now_ms());
     }
 
     /// Lets another recogniser write along. The one before finishes its lines first.

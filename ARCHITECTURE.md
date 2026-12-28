@@ -92,7 +92,7 @@ LINGUA uses the codes in `lingua-types/src/language.rs`. Each provider maps them
 
 ### Time
 
-`*_at` is Unix time in milliseconds. `start_ms` and `end_ms` of a line count from the start of the session, on the clock of the captured audio. Missing audio is filled with silence, so this clock never drifts.
+`*_at` is Unix time in milliseconds. `start_ms` and `end_ms` of a line count from the start of the session, on the clock of the captured audio. Missing audio is filled with silence, so this clock never drifts. When more than a few seconds are missing, mostly because the computer has slept, the open line ends and the clock jumps to the present time instead.
 
 ## Audio
 

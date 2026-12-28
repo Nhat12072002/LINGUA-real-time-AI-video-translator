@@ -103,7 +103,10 @@ pub enum Take {
     Recovered,
     /// The device did not come back. All applications are heard instead.
     Replaced,
-    Lost,
+    /// The computer slept.
+    Slept,
+    /// The thread of the capture ends, which must not happen.
+    Crash,
 }
 
 pub fn problem(code: lingua_types::ErrorCode) -> AppError {
@@ -211,9 +214,13 @@ impl Sound for FakeSound {
                         out.event(CaptureEvent::Recovered(info));
                         continue;
                     }
-                    Take::Lost => {
-                        out.event(CaptureEvent::Ended(Some(problem(lingua_types::ErrorCode::AudioDeviceLost))));
+                    Take::Slept => {
+                        out.event(CaptureEvent::Gap);
                         continue;
+                    }
+                    Take::Crash => {
+                        running.fetch_sub(1, Ordering::Relaxed);
+                        return;
                     }
                 };
                 for _ in 0..ms / 32 {
