@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createRef } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import * as format from "@/lib/format";
@@ -10,6 +11,7 @@ import type { SegmentPatch, SpeakerProfile, TranscriptSegment } from "@/types";
 import { LiveTranscript } from "./live-transcript";
 import { useTranscriptSearch } from "./search";
 import { StoredTranscript } from "./stored-transcript";
+import type { TranscriptHandle } from "./transcript-list";
 import { TranscriptSearch } from "./transcript-search";
 import { useStoredSession } from "./useStoredSession";
 
@@ -305,13 +307,36 @@ it("moves between the lines with the arrow keys", async () => {
 
 async function openLive(segments: TranscriptSegment[]) {
   const backend = await startApp({ state: { status: exampleStatus("listening"), segments } });
+  const transcript = createRef<TranscriptHandle>();
   render(
     <TooltipProvider>
-      <LiveTranscript />
+      <LiveTranscript ref={transcript} />
     </TooltipProvider>,
   );
   const say = (line: TranscriptSegment) => act(() => backend.emit({ type: "segment", segment: line }));
-  return { backend, say };
+  return { backend, transcript, say };
+}
+
+/** The live list with a height of one row. jsdom does not scroll by itself. */
+async function openShortList(segments: TranscriptSegment[]) {
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(60);
+  vi.useFakeTimers();
+  const { transcript, say } = await openLive(segments);
+  const feed = screen.getByRole("feed");
+  const list = feed.firstElementChild as HTMLElement;
+  Object.defineProperty(feed, "scrollHeight", { get: () => Number.parseFloat(list.style.height) });
+  feed.scrollTo = (place?: ScrollToOptions | number) => {
+    feed.scrollTop = typeof place === "object" ? (place.top ?? 0) : 0;
+    feed.dispatchEvent(new Event("scroll"));
+  };
+  // A selection is reported a moment later, and the list needs some frames to arrive.
+  const settle = () => act(() => vi.advanceTimersByTime(500));
+  const next = async (sequence: number) => {
+    await say(translated({ id: `${sequence}`, sequence }));
+    settle();
+  };
+  settle();
+  return { transcript, feed, settle, next, end: () => feed.scrollHeight - feed.clientHeight };
 }
 
 it("draws only the row whose line has changed", async () => {
@@ -372,26 +397,9 @@ it.each([
   ],
   ["an editor is open", () => fireEvent.keyDown(row(), { key: "Enter" })],
 ])("stands still while %s, and follows again after the jump to the latest line", async (_, work) => {
-  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(60);
   // Unlike a browser, jsdom removes the selection when a row gets the focus.
   vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => {});
-  vi.useFakeTimers();
-  const { say } = await openLive([translated()]);
-  const feed = screen.getByRole("feed");
-  const list = feed.firstElementChild as HTMLElement;
-  Object.defineProperty(feed, "scrollHeight", { get: () => Number.parseFloat(list.style.height) });
-  feed.scrollTo = (place?: ScrollToOptions | number) => {
-    feed.scrollTop = typeof place === "object" ? (place.top ?? 0) : 0;
-    feed.dispatchEvent(new Event("scroll"));
-  };
-  const end = () => feed.scrollHeight - feed.clientHeight;
-  // A selection is reported a moment later, and the list needs some frames to arrive.
-  const settle = () => act(() => vi.advanceTimersByTime(500));
-  const next = async (sequence: number) => {
-    await say(translated({ id: `${sequence}`, sequence }));
-    settle();
-  };
-  settle();
+  const { feed, settle, next, end } = await openShortList([translated()]);
   act(work);
   settle();
   const before = feed.scrollTop;
@@ -403,6 +411,20 @@ it.each([
   expect(feed.scrollTop).toBe(end());
   await next(4);
   expect(feed.scrollTop).toBe(end());
+});
+
+it("goes to a line that another part of the page names, and stays there while the dialogue goes on", async () => {
+  const lines = Array.from({ length: 40 }, (_, index) => translated({ id: `${index + 1}`, sequence: index + 1 }));
+  const { transcript, feed, settle, next, end } = await openShortList(lines);
+  expect(feed.scrollTop).toBe(end());
+  act(() => transcript.current?.goTo("5"));
+  settle();
+  expect(document.activeElement).toHaveAttribute("data-line", "5");
+  const there = feed.scrollTop;
+  expect(there).toBeLessThan(end() / 2);
+  await next(41);
+  expect(feed.scrollTop).toBe(there);
+  expect(document.activeElement).toHaveAttribute("data-line", "5");
 });
 
 it("stays at the newest line when the list gets smaller", async () => {

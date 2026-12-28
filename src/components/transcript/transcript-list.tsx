@@ -3,10 +3,12 @@ import { ArrowDown } from "lucide-react";
 import {
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
   type RefObject,
   useCallback,
   useDeferredValue,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -27,7 +29,14 @@ const ROW_HEIGHT: Record<Density, number> = { comfortable: 94, compact: 62 };
 /** Keeps the line a user goes to away from the edge. */
 const EDGE = 48;
 
+/** For another part of the page that shows the same lines. */
+export interface TranscriptHandle {
+  /** Brings a line on screen and gives its row the focus. */
+  goTo: (id: string) => void;
+}
+
 export interface TranscriptListProps {
+  ref?: Ref<TranscriptHandle>;
   controls: ListControls;
   ids: readonly string[];
   /** The lines to search in. Empty while nothing is searched. */
@@ -60,6 +69,7 @@ export function TranscriptList(props: TranscriptListProps) {
 
 /** Only the rows on screen exist. Each one is measured, because their heights differ. */
 function Rows({
+  ref,
   controls,
   ids,
   searched,
@@ -142,14 +152,23 @@ function Rows({
   // The row may only exist after the next render.
   useLayoutEffect(focusWanted);
 
-  const goTo = (id: string) => {
+  /** Puts a row in the middle, unless it is on screen already. */
+  const show = (index: number) => {
+    const row = virtualizer.measurementsCache[index];
+    const top = virtualizer.scrollOffset ?? 0;
+    const height = scroller.current?.clientHeight ?? 0;
+    if (!row || row.start < top || row.end > top + height) virtualizer.scrollToIndex(index, { align: "center" });
+  };
+
+  const goTo = (id: string, bring: (index: number) => void) => {
     const index = indexes.get(id);
     if (index === undefined) return;
     wanted.current = id;
     state.setState({ active: id });
-    virtualizer.scrollToIndex(index);
+    bring(index);
     focusWanted();
   };
+  useImperativeHandle(ref, () => ({ goTo: (id) => goTo(id, show) }));
   useLayoutEffect(() => {
     focusLine.current = focusRow;
   });
@@ -163,12 +182,7 @@ function Rows({
     searched,
     firstVisible: () => virtualizer.range?.startIndex ?? 0,
     indexes,
-    show: (index) => {
-      const row = virtualizer.measurementsCache[index];
-      const top = virtualizer.scrollOffset ?? 0;
-      const height = scroller.current?.clientHeight ?? 0;
-      if (!row || row.start < top || row.end > top + height) virtualizer.scrollToIndex(index, { align: "center" });
-    },
+    show,
   });
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -178,7 +192,8 @@ function Rows({
     if (next === undefined) return;
     event.preventDefault();
     const id = ids[next];
-    if (id !== undefined) goTo(id);
+    // Row by row the list moves only as far as it has to.
+    if (id !== undefined) goTo(id, (row) => virtualizer.scrollToIndex(row));
   };
 
   return (
