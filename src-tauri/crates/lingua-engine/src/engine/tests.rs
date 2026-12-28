@@ -556,14 +556,18 @@ async fn an_unusable_recogniser_ends_the_session_with_its_reason() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn one_line_that_cannot_be_recognised_is_marked() {
-    let (engine, fakes) = engine(&[LINE, LINE].concat(), settings(false));
-    // The first attempt is made while the pause lasts, the second one for the finished line.
+    let (engine, fakes) = engine(&[&LINE[..], &[Gate], &LINE[..]].concat(), settings(false));
+    // The first attempt is made while the pause lasts, the second one for the finished line. A busy
+    // computer leaves the first one out.
     fakes.script.texts.lock().unwrap().extend([(); 2].map(|()| Err(problem(ErrorCode::Timeout))));
     engine.start().await.unwrap();
+    let has_failed = |l: &TranscriptSegment| l.transcription_status == TranscriptionStatus::Failed;
+    eventually("the first line is marked", || engine.segments().first().is_some_and(has_failed)).await;
+    fakes.script.texts.lock().unwrap().clear();
+    fakes.sound.go_on();
     eventually("the second line", || done(&engine, 1)).await;
     let first = &engine.segments()[0];
-    assert_eq!(first.transcription_status, TranscriptionStatus::Failed);
-    assert!(first.error.is_some() && first.original_text.is_empty());
+    assert!(has_failed(first) && first.error.is_some() && first.original_text.is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -954,8 +958,10 @@ async fn every_speaker_gets_a_voice_and_the_user_can_change_it() {
     let speakers = engine.speakers();
     assert_eq!(speakers.len(), 2);
     assert_ne!(speakers[0].voice, speakers[1].voice);
-    let voices: Vec<_> = fakes.script.spoken.lock().unwrap().iter().map(|r| r.voice_id.clone()).collect();
-    assert_ne!(voices[0], voices[1]);
+    // A busy computer may generate a later line first.
+    let voices: std::collections::HashSet<_> =
+        fakes.script.spoken.lock().unwrap().iter().map(|r| r.voice_id.clone()).collect();
+    assert_eq!(voices.len(), 2);
 
     let voice = lingua_types::VoiceRef { connection_id: "local".into(), voice_id: "cleo".into() };
     let patch = SpeakerPatch { name: Some(" Anna ".into()), voice: Some(voice.clone()), automatic_voice: None };
