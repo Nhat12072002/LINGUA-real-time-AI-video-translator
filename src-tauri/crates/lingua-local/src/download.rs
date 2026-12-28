@@ -179,8 +179,8 @@ impl ModelStore {
         Ok(())
     }
 
-    /// Stops a download and removes what it has loaded so far. Closing the program, on the other hand, keeps
-    /// the loaded part for the next attempt.
+    /// Stops a download and removes what it has loaded so far, also in an earlier attempt. Closing the program,
+    /// on the other hand, keeps the loaded part for the next attempt. Must be called inside a Tokio runtime.
     pub fn cancel(&self, id: &str) {
         let waiting = {
             let mut queue = self.queue();
@@ -189,11 +189,23 @@ impl ModelStore {
                     queue.jobs[i].stop.cancel();
                     None
                 }
-                Some(i) => queue.jobs.remove(i),
+                Some(i) => {
+                    // A part from an earlier attempt gets another name while the queue is locked, so that a new
+                    // download of the model never finds half of it.
+                    let entry = queue.jobs[i].entry;
+                    let _ = fs::rename(self.partial_folder(entry), self.retired_folder(entry));
+                    queue.jobs.remove(i)
+                }
                 None => None,
             }
         };
         if let Some(mut job) = waiting {
+            let (model, retired) = (job.entry.id, self.retired_folder(job.entry));
+            tokio::task::spawn_blocking(move || {
+                if let Err(error) = remove_folder(&retired) {
+                    tracing::warn!(model, %error, "a cancelled download could not be removed");
+                }
+            });
             job.progress.state = DownloadState::Cancelled;
             (job.report)(job.progress);
         }
@@ -1358,6 +1370,25 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(1));
         assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 0);
         store.cancel("a");
+    }
+
+    #[tokio::test]
+    async fn cancelling_a_waiting_download_removes_the_part_of_an_earlier_attempt() {
+        let (folder, body) = (TempFolder::new(), content(20_000));
+        let server = faulty_server(body.clone(), |_, _| Fault::HangAfter(1_500)).await;
+        let one = |id| entry(id, "1", vec![file(&server, "m", &body)]);
+        let store = folder.store(&[one("a"), one("b")], rules());
+        let part = folder.0.join("b.partial");
+        fs::create_dir_all(&part).unwrap();
+        fs::write(part.join("m"), &body).unwrap();
+
+        start(&store, &["a", "b"]);
+        store.cancel("b");
+        assert!(!part.exists(), "the next download must not find it");
+        until("the disk is free", || !folder.0.join("b.deleted").exists()).await;
+        store.cancel("a");
+        until("the queue is empty", || store.active().is_empty()).await;
+        assert_eq!(fs::read_dir(&folder.0).unwrap().count(), 0);
     }
 
     #[tokio::test]
