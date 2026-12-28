@@ -29,9 +29,9 @@ use voices::{PRESETS, Preset};
 pub use models::{MODELS, Model};
 
 /// The models with a voice that speaks the language nearly at once.
-pub fn fast_models(language: &str) -> impl Iterator<Item = &'static str> {
+pub fn fast_models(language: &str) -> impl Iterator<Item = &'static Model> {
     let is_fast = |model: &Model| PRESETS.iter().any(|preset| preset.model().id == model.id && preset.is_fast());
-    MODELS.iter().filter(move |model| model.speaks(language) && is_fast(model)).map(|model| model.id)
+    MODELS.iter().filter(move |model| model.speaks(language) && is_fast(model))
 }
 
 /// Pauses at normal speed: after a sentence, after a comma, and where a sentence had to be cut between two words.

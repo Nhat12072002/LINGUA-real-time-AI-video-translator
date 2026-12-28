@@ -7,6 +7,7 @@ import { showError, showNotice } from "@/lib/notify";
 import type { AppError, LatencyMode, LocalModel, Voice, VoiceRef } from "@/types";
 import { appStore, type Backend, getBackend, useBackend } from "./backend";
 import { settingsSaved, updateSettings, useSettings } from "./settings";
+import { refreshSetup } from "./setup";
 
 interface VoicesState {
   /** `null` until the first list has arrived. It stays while a new one is loading. */
@@ -56,7 +57,10 @@ async function load(refresh: boolean): Promise<void> {
     // The list depends on the chosen model and on the privacy settings.
     await settingsSaved();
     const [voices, models] = await Promise.all([ipc.listVoices(refresh), ipc.listLocalModels()]);
-    if (run === latest) voicesStore.setState({ voices: voices.map(withStar), models, loading: false, error: null });
+    if (run !== latest) return;
+    voicesStore.setState({ voices: voices.map(withStar), models, loading: false, error: null });
+    // Only now the backend knows whether one of them speaks the language.
+    void refreshSetup();
   } catch (error) {
     if (run !== latest) return;
     const known = voicesStore.getState().voices !== null;
@@ -87,22 +91,15 @@ function loadOnce() {
 }
 
 /**
- * What decides which voices exist. The time of the last check does not. A new key shows itself in the
- * status, and the backend forgets the old list of that connection.
+ * What decides which voices exist. The time of the last check does not. The backend remembers a list together with the
+ * model that it belongs to, and forgets it when the key changes, which shows itself in the status.
  */
-const sources = ({ connections, settings }: Backend) =>
+const sources = ({ connections, settings: { dubbing, privacy } }: Backend) =>
   JSON.stringify([
-    connections.map((c) => [c.id, c.name, c.status, c.hasKey, c.endpoint, c.region]),
-    settings.privacy.localOnly,
+    connections.map((c) => [c.id, c.name, c.status, c.hasKey, c.endpoint, c.region, c.models.speech]),
+    dubbing.service,
+    privacy.localOnly,
   ]);
-
-/** Voices and styles can depend on the model, and the remembered list is that of the old one. */
-function speechModelChanged(now: Backend, before: Backend): boolean {
-  const [a, b] = [now.settings.dubbing.service, before.settings.dubbing.service];
-  if (a.connectionId !== b.connectionId || a.model !== b.model) return true;
-  const old = new Map(before.connections.map(({ id, models }) => [id, models.speech]));
-  return now.connections.some(({ id, models }) => old.has(id) && old.get(id) !== models.speech);
-}
 
 /** Recognition and translation models have no voices. */
 const hasVoices = (modelId: string) => {
@@ -126,8 +123,7 @@ appStore.subscribe(({ backend: now }, { backend: before }) => {
   }
   if (!before || now === before || !areWanted()) return;
   const compare = now.connections !== before.connections || now.settings !== before.settings;
-  if (compare && speechModelChanged(now, before)) void refreshVoices();
-  else if ((compare && sources(now) !== sources(before)) || voicesInstalled(now, before)) void reloadVoices();
+  if ((compare && sources(now) !== sources(before)) || voicesInstalled(now, before)) void reloadVoices();
 });
 
 /** All voices of all providers. The first component that uses it starts the loading. */

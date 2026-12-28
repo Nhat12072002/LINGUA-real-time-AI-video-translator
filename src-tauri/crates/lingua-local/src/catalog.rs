@@ -158,7 +158,7 @@ const MODELS: &[CatalogEntry] = &[
         id: "parakeet-tdt-0.6b-v3",
         kind: LocalModelKind::Recognition,
         name: "Parakeet TDT 0.6B v3",
-        description: "Recognises speech in 25 European languages and knows the time of every word. Very fast on a \
+        description: "Recognises speech in 24 European languages and knows the time of every word. Very fast on a \
                       laptop. Does not know Vietnamese, Chinese, Japanese or Korean.",
         languages: &[
             "en", "es", "fr", "de", "bg", "hr", "cs", "da", "nl", "et", "fi", "el", "hu", "it", "lv", "lt", "pl", "pt",
@@ -187,7 +187,7 @@ const MODELS: &[CatalogEntry] = &[
         id: "whisper-small",
         kind: LocalModelKind::Recognition,
         name: "Whisper small",
-        description: "Recognises speech in 99 languages and detects the language by itself. For languages that the \
+        description: "Recognises speech in 47 languages and detects the language by itself. For languages that the \
                       other models do not know. Slow on a laptop, and weak in Vietnamese.",
         languages: &[
             "en", "zh-Hans", "zh-Hant", "de", "es", "ru", "ko", "fr", "ja", "pt", "tr", "pl", "nl", "ar", "sv", "it",
