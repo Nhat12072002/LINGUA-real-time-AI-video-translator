@@ -191,6 +191,8 @@ it("chooses like the engine when the user has not chosen", () => {
   expect(chosen([...voices.slice(0, 4), quick])).toBe("quick");
   expect(chosen([...voices.slice(0, 4), quick], "accuracy")).toBe("first");
   expect(chosen([...voices, quick])).toBe("star");
+  expect(chosen([...voices, { ...quick, favorite: true }])).toBe("quick");
+  expect(chosen([...voices, { ...quick, favorite: true }], "accuracy")).toBe("star");
 });
 
 /** A backend whose samples end when the test says so. */

@@ -177,8 +177,8 @@ export function chooseVoice(language: string, voice: VoiceRef | null): Promise<b
 }
 
 /**
- * The voice that LINGUA takes when the user has chosen none. `pick_voice` in the engine follows the same rule: unless
- * accuracy counts most, a voice that speaks nearly at once.
+ * The voice that LINGUA takes when the user has chosen none. `pick_voice` in the engine follows the same rule: a
+ * favourite, and among several voices one that speaks nearly at once, unless accuracy counts most.
  */
 export function automaticVoice(
   voices: readonly Voice[] | null,
@@ -187,8 +187,9 @@ export function automaticVoice(
   mode: LatencyMode,
 ): Voice | undefined {
   const usable = voices?.filter((v) => v.connectionId === connectionId && v.installed && speaks(v, language)) ?? [];
-  const fast = mode === "accuracy" ? undefined : usable.find((voice) => voice.tags.includes("fast"));
-  return usable.find((voice) => voice.favorite) ?? fast ?? usable[0];
+  const best = (list: readonly Voice[]) =>
+    (mode === "accuracy" ? undefined : list.find((voice) => voice.tags.includes("fast"))) ?? list[0];
+  return best(usable.filter((voice) => voice.favorite)) ?? best(usable);
 }
 
 export function useAutomaticVoice(connectionId: string, language: string): Voice | undefined {
