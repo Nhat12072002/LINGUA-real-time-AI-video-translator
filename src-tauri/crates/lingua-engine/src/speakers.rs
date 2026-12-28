@@ -1,7 +1,7 @@
 //! Tells speakers apart by their voice print and gives each one a voice.
 
 use lingua_audio::dsp::pitch;
-use lingua_types::{Gender, LatencyMode, SpeakerProfile, Voice, VoiceRef};
+use lingua_types::{Gender, LatencyMode, Settings, SpeakerProfile, Voice, VoiceRef};
 use std::collections::HashMap;
 
 // The limits were measured with the CAM++ model on recordings of many people.
@@ -171,7 +171,7 @@ impl SpeakerTracker {
 
     /// Gives every speaker without a voice one of their own. Returns true when something changed.
     pub fn cast(&mut self, voices: &[Voice], language: &str, preferred: Option<&VoiceRef>, mode: LatencyMode) -> bool {
-        let usable: Vec<&Voice> = voices.iter().filter(|v| v.installed && v.speaks(language)).collect();
+        let usable = usable(voices, language);
         let mut used: HashMap<VoiceRef, usize> = HashMap::new();
         let mut open = vec![];
         for (i, k) in self.known.iter().enumerate() {
@@ -193,12 +193,46 @@ impl SpeakerTracker {
         !open.is_empty()
     }
 
+    /// The voices that the next man and the next woman would get.
+    pub fn next_voices(
+        &self,
+        voices: &[Voice],
+        language: &str,
+        preferred: Option<&VoiceRef>,
+        mode: LatencyMode,
+    ) -> Vec<VoiceRef> {
+        let usable = usable(voices, language);
+        let mut used: HashMap<VoiceRef, usize> = HashMap::new();
+        for voice in self.known.iter().filter_map(|k| k.profile.voice.clone()) {
+            *used.entry(voice).or_default() += 1;
+        }
+        let next = |wanted| pick_voice(&usable, wanted, preferred, &used, mode);
+        [Gender::Male, Gender::Female].into_iter().filter_map(next).collect()
+    }
+
     /// Starts over with voices, for example after the target language changed.
     pub fn uncast(&mut self) {
         for k in self.known.iter_mut().filter(|k| !k.profile.voice_locked) {
             k.profile.voice = None;
         }
     }
+}
+
+fn usable<'a>(voices: &'a [Voice], language: &str) -> Vec<&'a Voice> {
+    voices.iter().filter(|v| v.installed && v.speaks(language)).collect()
+}
+
+/// The voices that a session needs from its beginning on: the one for everybody and, when it tells speakers apart,
+/// those that the first man and the first woman get.
+pub fn first_voices(voices: &[Voice], settings: &Settings, tells_apart: bool) -> Vec<VoiceRef> {
+    let (language, mode) = (&settings.translation.target_language, settings.recognition.latency_mode);
+    let preferred = settings.dubbing.voices.get(language);
+    let mut first: Vec<_> =
+        pick_voice(&usable(voices, language), Gender::Unknown, preferred, &HashMap::new(), mode).into_iter().collect();
+    if tells_apart && settings.dubbing.auto_assign {
+        first.extend(SpeakerTracker::default().next_voices(voices, language, preferred, mode));
+    }
+    first
 }
 
 /// The best free voice: right voice type first, then unused, then the user's favourites. After that the voices

@@ -18,7 +18,6 @@ use lingua_providers::{SpeechRequest, SpeechStream, SpeechSynthesizer};
 use lingua_types::{AppError, AppResult, Capabilities, ErrorCode, Voice, find_language};
 use models::{Engine, Pace};
 use sentences::Piece;
-use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -45,6 +44,8 @@ pub struct LocalVoices {
     root: PathBuf,
     threads: usize,
     engines: Arc<Mutex<Engines>>,
+    /// Held while a model is loading, so that nobody loads the same one once more.
+    loading: Arc<Mutex<()>>,
 }
 
 /// The loaded models by their ids.
@@ -52,7 +53,48 @@ type Engines = HashMap<&'static str, Box<dyn Engine>>;
 
 impl LocalVoices {
     pub fn new(root: impl Into<PathBuf>, threads: usize) -> Self {
-        Self { root: root.into(), threads, engines: Arc::default() }
+        Self { root: root.into(), threads, engines: Arc::default(), loading: Arc::default() }
+    }
+
+    /// Loads the model of a voice, unless it is loaded already. The other models can speak meanwhile.
+    async fn load(&self, preset: &'static Preset, is_early: bool) -> AppResult<()> {
+        let model = preset.model();
+        if self.engines.lock().await.contains_key(model.id) {
+            return Ok(());
+        }
+        let (engines, loading) = (self.engines.clone(), self.loading.clone());
+        let (folder, threads) = (self.root.join(model.id), self.threads);
+        // In a task of its own, because whoever waits for it may give up, and the next line needs the model too.
+        let work = tokio::spawn(async move {
+            let _turn = loading.lock().await;
+            if engines.lock().await.contains_key(model.id) {
+                return Ok(());
+            }
+            let engine = blocking(move || {
+                let mut engine = open(model, &folder, threads)?;
+                if is_early {
+                    // The first run of a model is slower than the others.
+                    engine.say("a", preset.speaker, model.entry().languages[0], 1.0)?;
+                }
+                Ok(engine)
+            });
+            let engine = engine.await?;
+            engines.lock().await.insert(model.id, engine);
+            Ok(())
+        });
+        work.await.map_err(stopped)?
+    }
+
+    /// All loaded models, among them the one of this voice.
+    async fn engines_for(&self, preset: &'static Preset) -> AppResult<OwnedMutexGuard<Engines>> {
+        loop {
+            self.load(preset, false).await?;
+            let engines = self.engines.clone().lock_owned().await;
+            // Somebody may have freed the memory just now.
+            if engines.contains_key(preset.model().id) {
+                return Ok(engines);
+            }
+        }
     }
 }
 
@@ -72,19 +114,7 @@ impl SpeechSynthesizer for LocalVoices {
     }
 
     async fn prepare(&self, voice_id: &str) -> AppResult<()> {
-        let preset = find(voice_id)?;
-        let mut engines = self.engines.clone().lock_owned().await;
-        let (root, threads) = (self.root.clone(), self.threads);
-        blocking(move || {
-            let model = preset.model();
-            if engines.contains_key(model.id) {
-                return Ok(());
-            }
-            let language = model.entry().languages[0];
-            // The first run of a model is slower than the others.
-            engine(&mut engines, model, &root, threads)?.say("a", preset.speaker, language, 1.0).map(drop)
-        })
-        .await
+        self.load(find(voice_id)?, true).await
     }
 
     async fn synthesize(&self, request: &SpeechRequest, cancel: &CancellationToken) -> AppResult<SpeechStream> {
@@ -93,13 +123,11 @@ impl SpeechSynthesizer for LocalVoices {
         let engines = tokio::select! {
             biased;
             () = cancel.cancelled() => return Err(AppError::cancelled()),
-            engines = self.engines.clone().lock_owned() => engines,
+            engines = self.engines_for(preset) => engines?,
         };
         let (text, speed) = (request.text.clone(), request.tuning.speed);
-        let (root, threads) = (self.root.clone(), self.threads);
         let first = blocking(move || {
             let mut line = Line::new(engines, preset, language, &text, speed);
-            engine(&mut line.engines, preset.model(), &root, threads)?;
             let first = line.next_sound()?;
             Ok((line, first))
         });
@@ -132,6 +160,8 @@ impl SpeechSynthesizer for LocalVoices {
     }
 
     async fn release(&self) {
+        // A model that is loading would come into the memory afterwards.
+        let _turn = self.loading.lock().await;
         let mut engines = self.engines.clone().lock_owned().await;
         // Freeing hundreds of megabytes takes a moment.
         let _ = tokio::task::spawn_blocking(move || engines.clear()).await;
@@ -214,21 +244,7 @@ fn share_speed(pace: Pace, speed: f32) -> (f32, f32) {
     (native, wanted / native)
 }
 
-/// The loaded model. Loads it when it is needed for the first time.
-fn engine<'a>(
-    engines: &'a mut Engines,
-    model: &'static Model,
-    root: &Path,
-    threads: usize,
-) -> AppResult<&'a mut dyn Engine> {
-    let engine = match engines.entry(model.id) {
-        Entry::Occupied(loaded) => loaded.into_mut(),
-        Entry::Vacant(empty) => empty.insert(load(model, &root.join(model.id), threads)?),
-    };
-    Ok(engine.as_mut())
-}
-
-fn load(model: &Model, folder: &Path, threads: usize) -> AppResult<Box<dyn Engine>> {
+fn open(model: &Model, folder: &Path, threads: usize) -> AppResult<Box<dyn Engine>> {
     if !folder.is_dir() {
         let message = format!("The voices of {} are not installed.", model.name);
         return Err(AppError::new(ErrorCode::ModelNotInstalled, message)
@@ -275,9 +291,11 @@ fn speech_failed(Failure(reason): Failure) -> AppError {
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(|e| AppError::internal(format!("The local voice stopped unexpectedly: {e}.")))?
+    tokio::task::spawn_blocking(work).await.map_err(stopped)?
+}
+
+fn stopped(error: tokio::task::JoinError) -> AppError {
+    AppError::internal(format!("The local voice stopped unexpectedly: {error}."))
 }
 
 #[cfg(test)]
@@ -370,6 +388,33 @@ mod tests {
         let result = code(&LocalVoices::new(&root, 1), "supertonic-3/F1", "en").await;
         std::fs::remove_dir_all(&root).unwrap();
         assert_eq!(result, ErrorCode::ModelLoadFailed);
+    }
+
+    /// Says something without a model.
+    struct Hum;
+
+    impl Engine for Hum {
+        fn say(&mut self, _: &str, _: voices::Speaker, _: &str, _: f32) -> AppResult<Vec<f32>> {
+            Ok((0..12_000).map(|i| 0.3 * (i as f32 * 0.05).sin()).collect())
+        }
+    }
+
+    #[tokio::test]
+    async fn a_voice_speaks_while_another_one_is_loading() {
+        let voices = LocalVoices::new("no such folder", 1);
+        voices.engines.lock().await.insert("piper-vi-vais1000", Box::new(Hum));
+        let loading = voices.loading.lock().await;
+        let line = request("piper-vi-vais1000/vais1000", "vi", "Chào anh.", 1.0);
+        let sound = voices.synthesize(&line, &CancellationToken::new()).await.unwrap().collect().await.unwrap();
+        assert!(!sound.0.is_empty());
+
+        // The memory is free only when nothing can come into it any more.
+        let moment = std::time::Duration::from_millis(50);
+        assert!(tokio::time::timeout(moment, voices.release()).await.is_err());
+        assert!(!voices.engines.lock().await.is_empty());
+        drop(loading);
+        voices.release().await;
+        assert!(voices.engines.lock().await.is_empty());
     }
 
     #[tokio::test]
