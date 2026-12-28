@@ -48,14 +48,15 @@ impl KeyStore for WindowsKeyStore {
                 start if start.is_null() => &mut [],
                 start => std::slice::from_raw_parts_mut(start, credential.CredentialBlobSize as usize),
             };
-            let key = std::str::from_utf8(blob).map(Secret::new);
+            // Text that somebody types into the Credential Manager gets two bytes for each letter.
+            let key = std::str::from_utf8(blob).ok().filter(|key| !key.contains('\0')).map(Secret::new);
             wipe(blob);
             CredFree(found.cast());
             key
         };
         match key {
-            Ok(key) => Ok(Some(key).filter(|k| !k.is_empty())),
-            Err(_) => Err(AppError::new(ErrorCode::CredentialStore, "The stored API key cannot be read.")
+            Some(key) => Ok(Some(key).filter(|k| !k.is_empty())),
+            None => Err(AppError::new(ErrorCode::CredentialStore, "The stored API key cannot be read.")
                 .with_hint("Another program changed it. Enter the key again.")),
         }
     }
@@ -210,6 +211,14 @@ mod tests {
             }
             assert!(read(store, &id.0) == Some(longest));
         }
+    }
+
+    #[test]
+    fn a_key_that_somebody_edited_in_windows_is_not_used() {
+        let id = TestId::new();
+        WindowsKeyStore.set(&id.0, &Secret::new("s\0k\0-\0a\0b\0")).unwrap();
+        let error = WindowsKeyStore.get(&id.0).unwrap_err();
+        assert_eq!(error.message, "The stored API key cannot be read.");
     }
 
     #[test]

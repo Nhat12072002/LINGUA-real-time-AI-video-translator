@@ -50,6 +50,10 @@ pub(crate) fn load(store: &Store, keys: &dyn KeyStore) -> AppResult<(Vec<Account
             }
             Ok(key) => key,
             Err(error) => {
+                // Windows may be able to read it at the next start, so the database is not told.
+                connection.has_key = false;
+                connection.status = ConnectionStatus::NeedsSetup;
+                connection.status_message = Some(error.message.clone());
                 problem = Some(error);
                 None
             }
@@ -509,6 +513,32 @@ mod tests {
         }
         change_key(&keys, "a", Some(&first), None, || Ok(())).unwrap();
         assert_eq!(stored(), None);
+    }
+
+    /// The Credential Manager after somebody has changed a key in it.
+    struct Unreadable;
+
+    impl KeyStore for Unreadable {
+        fn get(&self, _: &str) -> AppResult<Option<Secret>> {
+            Err(AppError::new(ErrorCode::CredentialStore, "The stored API key cannot be read."))
+        }
+        fn set(&self, _: &str, _: &Secret) -> AppResult<()> {
+            Ok(())
+        }
+        fn delete(&self, _: &str) -> AppResult<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_connection_whose_key_cannot_be_read_asks_for_it() {
+        let store = Store::in_memory().unwrap();
+        let saved = checked(input(ProviderKind::OpenAi, None, Some("sk-mine")), None).unwrap().connection;
+        store.save_connection(&Connection { status: ConnectionStatus::Ready, ..saved.clone() }).unwrap();
+        let (accounts, problem) = load(&store, &Unreadable).unwrap();
+        let now = accounts.into_iter().find(|a| a.connection.id == saved.id).unwrap().connection;
+        assert_eq!((now.has_key, now.status), (false, ConnectionStatus::NeedsSetup));
+        assert_eq!(now.status_message, problem.map(|error| error.message));
     }
 
     #[tokio::test]
