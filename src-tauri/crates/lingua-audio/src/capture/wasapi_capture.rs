@@ -195,7 +195,7 @@ impl Open {
             while self.capture.get_next_packet_size().map_err(lost)?.unwrap_or(0) > 0 {
                 self.capture.read_from_device_to_deque(&mut bytes).map_err(lost)?;
                 frames.clear();
-                frames.extend(bytes.make_contiguous().as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)));
+                frames.extend(bytes.make_contiguous().as_chunks::<4>().0.iter().map(|b| sample(*b)));
                 bytes.clear();
                 mono.clear();
                 downmix(&frames, CHANNELS, &mut mono);
@@ -226,6 +226,16 @@ impl Drop for Open {
     fn drop(&mut self) {
         let _ = self.client.stop_stream();
     }
+}
+
+/// Sound can go above 1, but never so far.
+const LOUDEST: f32 = 100.0;
+
+/// A driver can deliver a value that is no sound, such as an infinite one. The level control would not find its
+/// gain again, and nobody would be heard until the next start.
+fn sample(bytes: [u8; 4]) -> f32 {
+    let sample = f32::from_le_bytes(bytes);
+    if sample.abs() < LOUDEST { sample } else { 0.0 }
 }
 
 /// Applies the makeup gain in step with the volume change it compensates.
@@ -285,5 +295,11 @@ mod tests {
             packet(500.0);
         });
         assert!(packet(500.0).iter().all(|s| *s == 1.0));
+    }
+
+    #[test]
+    fn what_is_no_sound_becomes_silence() {
+        let heard = [0.5, f32::NAN, f32::INFINITY, -1e38, -1.5].map(|value| sample(value.to_le_bytes()));
+        assert_eq!(heard, [0.5, 0.0, 0.0, 0.0, -1.5]);
     }
 }
