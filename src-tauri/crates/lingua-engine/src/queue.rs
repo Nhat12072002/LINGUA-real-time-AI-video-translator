@@ -13,6 +13,8 @@ use tokio::sync::Notify;
 pub struct Heard {
     pub index: u64,
     pub start_ms: i64,
+    /// Beginning of the first word.
+    pub speech_start_ms: i64,
     /// Two pieces of the same line with the same end of speech contain the same words.
     pub speech_end_ms: i64,
     pub end_ms: i64,
@@ -189,7 +191,18 @@ mod tests {
 
     fn item(index: u64, kind: HeardKind) -> Heard {
         let samples = Arc::from([]);
-        Heard { index, start_ms: 0, speech_end_ms: 900, end_ms: 1000, samples, level: 0.1, kind, written: None }
+        let (speech_start_ms, speech_end_ms) = (100, 900);
+        Heard {
+            index,
+            start_ms: 0,
+            speech_start_ms,
+            speech_end_ms,
+            end_ms: 1000,
+            samples,
+            level: 0.1,
+            kind,
+            written: None,
+        }
     }
     const FINAL: HeardKind = HeardKind::Final { end: SegmentEnd::Pause };
     const PREVIEW: HeardKind = HeardKind::Preview { settled: false };

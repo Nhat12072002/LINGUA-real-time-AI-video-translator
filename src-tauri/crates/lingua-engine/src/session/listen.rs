@@ -260,9 +260,10 @@ impl Ears {
 /// `loudest` is the loudest frame of the open line.
 fn heard(event: SegmentEvent, loudest: &mut f32) -> Heard {
     match event {
-        SegmentEvent::Preview { index, start_ms, speech_end_ms, samples, settled } => Heard {
+        SegmentEvent::Preview { index, start_ms, speech_start_ms, speech_end_ms, samples, settled } => Heard {
             index,
             start_ms,
+            speech_start_ms,
             speech_end_ms,
             end_ms: start_ms + (samples.len() as i64 * 1000 / SPEECH_RATE as i64),
             samples: samples.into(),
@@ -270,9 +271,10 @@ fn heard(event: SegmentEvent, loudest: &mut f32) -> Heard {
             kind: HeardKind::Preview { settled },
             written: None,
         },
-        SegmentEvent::Finished { index, start_ms, speech_end_ms, end_ms, samples, end } => Heard {
+        SegmentEvent::Finished { index, start_ms, speech_start_ms, speech_end_ms, end_ms, samples, end } => Heard {
             index,
             start_ms,
+            speech_start_ms,
             speech_end_ms,
             end_ms,
             samples: samples.into(),
@@ -285,6 +287,7 @@ fn heard(event: SegmentEvent, loudest: &mut f32) -> Heard {
             Heard {
                 index,
                 start_ms: 0,
+                speech_start_ms: 0,
                 speech_end_ms: 0,
                 end_ms: 0,
                 samples: Arc::from([]),

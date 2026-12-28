@@ -104,6 +104,7 @@ pub enum SegmentEvent {
     Preview {
         index: u64,
         start_ms: i64,
+        speech_start_ms: i64,
         speech_end_ms: i64,
         samples: Vec<f32>,
         /// A pause has begun. If it lasts, `Finished` brings the same words.
@@ -112,6 +113,8 @@ pub enum SegmentEvent {
     Finished {
         index: u64,
         start_ms: i64,
+        /// Beginning of the first word. The line itself begins a little earlier.
+        speech_start_ms: i64,
         /// End of the last word. Equal to that of a preview with the same words.
         speech_end_ms: i64,
         end_ms: i64,
@@ -175,6 +178,11 @@ fn frame_ms(frame: u64) -> i64 {
 }
 
 impl Open {
+    /// Number of the frame with which the first word begins.
+    fn speech_start(&self) -> u64 {
+        self.first_frame + self.speech.iter().position(|speech| *speech).unwrap_or(0) as u64
+    }
+
     /// Number of the frame after the last word in the first `count` frames.
     fn speech_end(&self, count: usize) -> u64 {
         self.first_frame + self.speech[..count].iter().rposition(|speech| *speech).map_or(0, |last| last as u64 + 1)
@@ -282,6 +290,7 @@ impl Segmenter {
             events.push(SegmentEvent::Preview {
                 index: open.index,
                 start_ms: self.offset_ms + frame_ms(open.first_frame),
+                speech_start_ms: self.offset_ms + frame_ms(open.speech_start()),
                 speech_end_ms: self.offset_ms + frame_ms(open.speech_end(open.speech.len())),
                 samples: open.samples.clone(),
                 settled,
@@ -342,6 +351,7 @@ impl Segmenter {
 
     fn finish(&mut self, end: SegmentEnd, events: &mut Vec<SegmentEvent>) {
         let Some(mut open) = self.open.take() else { return };
+        let speech_start_ms = self.offset_ms + frame_ms(open.speech_start());
         let speech_end_ms = self.offset_ms + frame_ms(open.speech_end(open.speech.len()));
         // Keep a short tail. Recognisers like it, and the rest seeds the next line.
         let keep = frames(120).min(open.silent_frames);
@@ -362,6 +372,7 @@ impl Segmenter {
         events.push(SegmentEvent::Finished {
             index: open.index,
             start_ms,
+            speech_start_ms,
             speech_end_ms,
             end_ms,
             samples: open.samples,
@@ -386,6 +397,7 @@ impl Segmenter {
     /// pause they are silent and wait for its first word.
     fn split(&mut self, at: usize, end: SegmentEnd, events: &mut Vec<SegmentEvent>) {
         let Some(mut open) = self.open.take() else { return };
+        let speech_start_ms = self.offset_ms + frame_ms(open.speech_start());
         let speech_end_ms = self.offset_ms + frame_ms(open.speech_end(at));
         let rest_samples = open.samples.split_off(at * FRAME_LEN);
         let rest_loudness = open.loudness.split_off(at);
@@ -394,6 +406,7 @@ impl Segmenter {
         events.push(SegmentEvent::Finished {
             index: open.index,
             start_ms,
+            speech_start_ms,
             speech_end_ms,
             end_ms: start_ms + (open.samples.len() * 1000 / SPEECH_RATE as usize) as i64,
             samples: open.samples,
@@ -617,6 +630,11 @@ mod tests {
         s.flush(&mut events);
         assert_eq!(finished(&events).len(), 2);
         assert!(!events.iter().any(|event| matches!(event, SegmentEvent::Discarded { .. })), "{events:?}");
+        let starts_of_speech = events.iter().filter_map(|event| match event {
+            SegmentEvent::Finished { speech_start_ms, .. } => Some(*speech_start_ms),
+            _ => None,
+        });
+        assert_eq!(starts_of_speech.collect::<Vec<_>>(), [0, 4_096 + 800]);
     }
 
     #[test]
