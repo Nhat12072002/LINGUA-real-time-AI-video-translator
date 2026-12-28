@@ -8,8 +8,8 @@ use lingua_engine::ports::{Events, VoiceOutput};
 use lingua_engine::speakers::pick_voice;
 use lingua_providers::{SpeechRequest, SpeechStream, SpeechSynthesizer};
 use lingua_types::{
-    AppError, AppEvent, AppResult, ErrorCode, Gender, PreviewState, Settings, TranscriptSegment, VoiceRef,
-    find_language,
+    AppError, AppEvent, AppResult, ErrorCode, Gender, LOCAL_CONNECTION_ID, PreviewState, Settings, TranscriptSegment,
+    VoiceRef, WINDOWS_CONNECTION_ID, find_language,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -107,21 +107,31 @@ impl App {
         Ok(Arc::new(listed))
     }
 
+    /// Whether a voice can say something in this language now. Its provider may be deleted or not allowed, and its
+    /// model may be gone. A server may know more voices than it lists, but the lists of this computer are complete.
+    async fn can_say(&self, settings: &Settings, voice: &VoiceRef, language: &str) -> bool {
+        let desk = &self.0.desk;
+        let account = desk.account(&voice.connection_id).filter(|a| permit(settings, &a.connection).is_ok());
+        let Some(Ok((listed, _))) = account.map(|account| desk.voices(settings, &account)) else { return false };
+        let known = listed.known().await.ok().flatten().unwrap_or_default();
+        match known.iter().find(|v| v.voice_id == voice.voice_id) {
+            Some(voice) => voice.installed && voice.speaks(language),
+            None => ![LOCAL_CONNECTION_ID, WINDOWS_CONNECTION_ID].contains(&voice.connection_id.as_str()),
+        }
+    }
+
     /// The voice of the speaker, else the one the user has chosen for the language, else a fitting one.
-    /// A voice does not count when its provider was deleted, or is not allowed at the moment.
     async fn voice_for(&self, settings: &Settings, line: &TranscriptSegment) -> AppResult<VoiceRef> {
         let language = &line.target_language;
         let speaker = match &line.speaker_id {
             Some(id) => self.speaker_profile(id).await.ok(),
             None => None,
         };
-        let usable = |voice: &&VoiceRef| {
-            self.0.desk.account(&voice.connection_id).is_some_and(|a| permit(settings, &a.connection).is_ok())
-        };
         let own = speaker.as_ref().and_then(|s| s.voice.as_ref());
-        let preferred = settings.dubbing.voices.get(language);
-        if let Some(voice) = own.filter(usable).or(preferred.filter(usable)) {
-            return Ok(voice.clone());
+        for voice in own.into_iter().chain(settings.dubbing.voices.get(language)) {
+            if self.can_say(settings, voice, language).await {
+                return Ok(voice.clone());
+            }
         }
         let mut settings = settings.clone();
         settings.translation.target_language.clone_from(language);
@@ -342,7 +352,7 @@ fn sample_text(language: &str) -> String {
 mod tests {
     use super::*;
     use crate::testing::{TestApp, account, line, session, speaker};
-    use lingua_types::{ProviderKind, SpeakerProfile, WINDOWS_CONNECTION_ID};
+    use lingua_types::{ProviderKind, SpeakerProfile};
 
     fn voice_of(connection_id: &str) -> VoiceRef {
         VoiceRef { connection_id: connection_id.into(), voice_id: "anna".into() }
@@ -352,19 +362,27 @@ mod tests {
     async fn a_voice_that_cannot_be_used_gives_way_to_the_one_of_the_language() {
         let test = TestApp::open();
         let (app, store) = (&test.app, &test.app.0.store);
-        let lan = SpeakerProfile { voice: Some(voice_of("cloud")), ..speaker("s", "Lan") };
+        let mut server = account("server", ProviderKind::OpenAiCompatible);
+        server.connection.endpoint = Some("http://127.0.0.1:8000/v1".into());
+        server.connection.models.speech = Some("tts-1".into());
+        app.0.desk.put(server);
+        let mut lan = SpeakerProfile { voice: Some(voice_of("cloud")), ..speaker("s", "Lan") };
         store.save_session(&session("s")).unwrap();
         store.save_speaker(&lan).unwrap();
-        let line = TranscriptSegment { speaker_id: Some(lan.id), ..line("s", 1, "Hello") };
+        let line = TranscriptSegment { speaker_id: Some(lan.id.clone()), ..line("s", 1, "Hello") };
         let mut settings = Settings::default();
-        settings.dubbing.voices.insert(line.target_language.clone(), voice_of(WINDOWS_CONNECTION_ID));
+        let of_language = voice_of("server");
+        settings.dubbing.voices.insert(line.target_language.clone(), of_language.clone());
 
-        let of_language = voice_of(WINDOWS_CONNECTION_ID);
         assert_eq!(app.voice_for(&settings, &line).await.unwrap(), of_language, "her provider was deleted");
         app.0.desk.put(account("cloud", ProviderKind::ElevenLabs));
         assert_eq!(app.voice_for(&settings, &line).await.unwrap(), voice_of("cloud"));
         settings.privacy.local_only = true;
         assert_eq!(app.voice_for(&settings, &line).await.unwrap(), of_language, "nothing may leave the computer");
+        // Windows lists every voice that it has.
+        lan.voice = Some(voice_of(WINDOWS_CONNECTION_ID));
+        store.save_speaker(&lan).unwrap();
+        assert_eq!(app.voice_for(&settings, &line).await.unwrap(), of_language, "her voice was removed");
     }
 
     #[tokio::test]

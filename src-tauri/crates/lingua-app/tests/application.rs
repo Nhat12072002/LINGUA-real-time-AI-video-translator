@@ -426,6 +426,12 @@ async fn a_line_that_is_given_to_somebody_else_is_heard_with_another_voice() {
     let patch = SegmentPatch { speaker_id: Some(speaker_id), ..Default::default() };
     app.update_segment("line".into(), patch).await.unwrap();
     assert_eq!(play(3).await, (1, 1));
+
+    // The model of this voice was deleted.
+    let gone = VoiceRef { connection_id: LOCAL_CONNECTION_ID.into(), voice_id: "piper-vi-vais1000/vais1000".into() };
+    let speaker_id = app.get_session("session".into()).await.unwrap().speakers[0].id.clone();
+    app.update_speaker(speaker_id, SpeakerPatch { voice: Some(gone), ..Default::default() }).await.unwrap();
+    assert_eq!(play(4).await, (2, 1), "the voice that the user has chosen for the language steps in");
     app.close().await;
 }
 
