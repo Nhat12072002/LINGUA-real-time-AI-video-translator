@@ -92,6 +92,8 @@ enum Step {
 struct Plan {
     wanted: Wanted,
     reason: Option<Reason>,
+    /// The window does not work. It is tried again with the next news about a session, or when the user asks for it.
+    is_broken: bool,
     shown: bool,
     /// Where LINGUA has put the window. `None` until it is shown for the first time, and after a reset.
     place: Option<Rect>,
@@ -101,7 +103,7 @@ struct Plan {
 
 impl Plan {
     fn new(wanted: Wanted) -> Self {
-        Self { wanted, reason: None, shown: false, place: None, moved: None }
+        Self { wanted, reason: None, is_broken: false, shown: false, place: None, moved: None }
     }
 
     fn next_step(&self, now: Instant) -> Option<Step> {
@@ -119,7 +121,7 @@ impl Plan {
             Some(Reason::Ending(until) | Reason::Arranging(until)) => now < until,
             None => false,
         };
-        has_reason && self.wanted.overlay.visible && self.wanted.has_subtitles
+        has_reason && !self.is_broken && self.wanted.overlay.visible && self.wanted.has_subtitles
     }
 
     fn change_settings(&mut self, wanted: Wanted, now: Instant) {
@@ -144,7 +146,7 @@ impl Plan {
 
     fn follow(&mut self, state: EngineState, now: Instant) {
         if is_session(state) {
-            self.reason = Some(Reason::Session);
+            (self.reason, self.is_broken) = (Some(Reason::Session), false);
         } else if self.reason == Some(Reason::Session) {
             let stays = if state == EngineState::Failed { EXPLAIN } else { LINGER };
             self.reason = Some(Reason::Ending(now + stays));
@@ -152,6 +154,7 @@ impl Plan {
     }
 
     fn arrange(&mut self, now: Instant) {
+        self.is_broken = false;
         if self.reason != Some(Reason::Session) {
             self.reason = Some(Reason::Arranging(now + ARRANGE));
         }
@@ -176,11 +179,6 @@ impl Plan {
 
     fn toggle(&mut self, now: Instant) {
         if self.shown { self.dismiss() } else { self.arrange(now) }
-    }
-
-    /// The window does not work. The next news about a session tries it again, and not the next moment.
-    fn give_up(&mut self) {
-        self.reason = None;
     }
 
     /// The window was moved. A locked one is only moved by Windows, and that does not count.
@@ -338,9 +336,7 @@ impl Keeper {
         let Some(window) = self.handle.get_webview_window(LABEL) else { return };
         // The new page tells where it needs the mouse.
         (self.window, self.area, self.plan.shown) = (None, None, false);
-        if damage == Damage::Lasting {
-            self.plan.give_up();
-        }
+        self.plan.is_broken = damage == Damage::Lasting;
         if let Err(error) = recovery::remove(&window) {
             tracing::error!(%error, "the broken subtitle window could not be removed");
         }
@@ -380,7 +376,7 @@ impl Keeper {
                 Ok(window) => *self.window.insert(window),
                 Err(error) => {
                     tracing::error!(%error, "the subtitle window could not be created");
-                    self.plan.give_up();
+                    self.plan.is_broken = true;
                     return;
                 }
             },
@@ -608,12 +604,21 @@ mod tests {
         let now = Instant::now();
         let mut plan = plan(Some(Reason::Session));
         assert_eq!(plan.next_step(now), Some(Step::Show));
-        plan.give_up();
+        plan.is_broken = true;
         assert_eq!(plan.next_step(now), None);
         plan.follow(EngineState::Idle, now);
         assert_eq!(plan.next_step(now), None);
         plan.follow(EngineState::Starting, now);
         assert_eq!(plan.next_step(now), Some(Step::Show));
+    }
+
+    #[test]
+    fn a_window_that_the_user_brings_back_stays_for_the_whole_session() {
+        let now = Instant::now();
+        let mut plan = plan(Some(Reason::Session));
+        plan.is_broken = true;
+        plan.arrange(now);
+        assert!(plan.is_visible(now + 2 * ARRANGE));
     }
 
     #[test]
