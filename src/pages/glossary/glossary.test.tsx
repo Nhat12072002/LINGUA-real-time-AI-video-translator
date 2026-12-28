@@ -1,4 +1,4 @@
-import { act, configure, render, screen, waitFor, within } from "@testing-library/react";
+import { act, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, expect, it } from "vitest";
 import { Toaster } from "@/components/ui/toaster";
@@ -131,6 +131,9 @@ it("is used with the keyboard alone: edit, delete and undo", async () => {
   expect(row("LINGUA")).toHaveFocus();
   await screen.findByText("“harbour” was deleted");
   expect(backend.argsOf("delete_glossary_entry")).toEqual([{ id: "1" }]);
+  // The key is still held down, and the next row has the focus.
+  expect(fireEvent.keyDown(row("LINGUA"), { key: "Delete", repeat: true })).toBe(false);
+  expect(terms()).toEqual(["Élise", "LINGUA"]);
   await user.keyboard("{Control>}z{/Control}");
   await waitFor(() => expect(row("harbour")).toHaveFocus());
   expect(backend.argsOf("save_glossary_entry")).toMatchObject([{ input: { id: null, sourceTerm: "harbour", note: "Not the airport" } }]);

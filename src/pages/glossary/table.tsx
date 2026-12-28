@@ -119,14 +119,17 @@ export function GlossaryTable({ entries, sorting, onSort, marked, actions }: Glo
       Home: 0,
       End: entries.length - 1,
     };
-    const next = steps[event.key];
+    const acts: Record<string, () => void> = {
+      Enter: () => actions.onEdit(entry),
+      Delete: () => remove(entry),
+      " ": () => actions.onEnable(entry, !entry.enabled),
+    };
+    const [next, act] = [steps[event.key], acts[event.key]];
     if (next !== undefined) goTo(Math.max(0, Math.min(next, entries.length - 1)));
     // The buttons of a row have their own use for these keys.
-    else if (event.target !== row) return;
-    else if (event.key === "Enter") actions.onEdit(entry);
-    else if (event.key === "Delete") remove(entry);
-    else if (event.key === " ") actions.onEnable(entry, !entry.enabled);
-    else return;
+    else if (!act || event.target !== row) return;
+    // A key that is held down acts once. Otherwise one row after the other would disappear.
+    else if (!event.repeat) act();
     event.preventDefault();
   };
 
