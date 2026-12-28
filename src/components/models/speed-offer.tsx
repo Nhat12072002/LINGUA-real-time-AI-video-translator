@@ -1,6 +1,7 @@
 import { Check, Download, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
 import { useSetup } from "@/stores/setup";
@@ -52,7 +53,7 @@ export function SpeedOffer({ className }: { className?: string }) {
         </p>
         {!done &&
           (sum.active > 0 ? (
-            <Button size="sm" onClick={() => ids.forEach((id) => void cancelDownload(id))}>
+            <Button size="sm" onClick={onFirstClick(() => ids.forEach((id) => void cancelDownload(id)))}>
               Cancel download
             </Button>
           ) : (
@@ -61,7 +62,7 @@ export function SpeedOffer({ className }: { className?: string }) {
                 No, thanks
               </Button>
               {!failed && (
-                <Button size="sm" variant="primary" icon={Download} busy={starting} onClick={() => void start(ids)}>
+                <Button size="sm" variant="primary" icon={Download} busy={starting} onClick={onFirstClick(() => void start(ids))}>
                   Download {formatBytes(sum.totalBytes - sum.loadedBytes)}
                 </Button>
               )}

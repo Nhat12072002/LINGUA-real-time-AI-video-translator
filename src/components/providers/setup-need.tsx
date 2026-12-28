@@ -5,6 +5,7 @@ import { cancelDownload, useStartDownloads } from "@/components/models/store";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { ExternalLink } from "@/components/ui/external-link";
+import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
 import { navigate } from "@/stores/router";
@@ -83,7 +84,7 @@ function MissingModels({ state, offerChoice, className }: SetupNeedProps) {
           />
         </div>
         {sum.active > 0 ? (
-          <Button size="sm" onClick={() => open.forEach((model) => void cancelDownload(model.id))}>
+          <Button size="sm" onClick={onFirstClick(() => open.forEach((model) => void cancelDownload(model.id)))}>
             Cancel download
           </Button>
         ) : models !== null && open.length === 0 ? (
@@ -99,7 +100,7 @@ function MissingModels({ state, offerChoice, className }: SetupNeedProps) {
               size="sm"
               icon={failed ? RotateCw : Download}
               busy={starting || models === null}
-              onClick={() => void start(open.map((model) => model.id))}
+              onClick={onFirstClick(() => void start(open.map((model) => model.id)))}
             >
               {failed ? "Try again" : `Download ${formatBytes(sum.totalBytes - sum.loadedBytes)}`}
             </Button>

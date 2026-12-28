@@ -1,5 +1,6 @@
 import { Check, CircleAlert, Download, HardDrive } from "lucide-react";
 import { useId, useState } from "react";
+import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -189,14 +190,14 @@ export function DownloadPanel({ modelIds, optionalIds = [], className }: Downloa
         </div>
         {!done &&
           (busy ? (
-            <Button onClick={cancelAll}>Cancel download</Button>
+            <Button onClick={onFirstClick(cancelAll)}>Cancel download</Button>
           ) : (
             <Button
               variant={needed.length > 0 ? "primary" : "secondary"}
               icon={Download}
               busy={starting}
               disabled={open.length === 0}
-              onClick={() => void start(open.map((model) => model.id))}
+              onClick={onFirstClick(() => void start(open.map((model) => model.id)))}
             >
               {sum.failed.length > 0
                 ? "Try again"

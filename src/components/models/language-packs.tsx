@@ -1,4 +1,5 @@
 import { Check, Download, X } from "lucide-react";
+import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { IconButton } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
@@ -40,14 +41,18 @@ function Pack({ pack, language, chosen, others }: PackProps) {
       {pack.installed ? (
         <DeleteModel model={pack} others={others} />
       ) : active ? (
-        <IconButton icon={X} label={`Cancel the download of ${pack.name}`} onClick={() => void cancelDownload(pack.id)} />
+        <IconButton
+          icon={X}
+          label={`Cancel the download of ${pack.name}`}
+          onClick={onFirstClick(() => void cancelDownload(pack.id))}
+        />
       ) : (
         <IconButton
           icon={Download}
           label={`Download ${pack.name}`}
           busy={starting}
           className={chosen ? "text-accent" : undefined}
-          onClick={() => void start([pack.id])}
+          onClick={onFirstClick(() => void start([pack.id]))}
         />
       )}
     </li>

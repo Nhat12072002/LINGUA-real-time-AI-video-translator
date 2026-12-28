@@ -3,6 +3,7 @@ import { Button, IconButton } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
+import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
@@ -79,8 +80,8 @@ export interface ModelDownloadProps {
 export function ModelDownload({ modelId, compact, size: iconSize = "sm", tabIndex, className }: ModelDownloadProps) {
   const phase = usePhase(modelId);
   const { name, size } = useModel(modelId);
-  const start = () => downloadModel(modelId);
-  const cancel = () => cancelDownload(modelId);
+  const start = onFirstClick(() => downloadModel(modelId));
+  const cancel = onFirstClick(() => cancelDownload(modelId));
   const offer = size ? `Download ${name} (${size})` : `Download ${name}`;
 
   if (compact) {
