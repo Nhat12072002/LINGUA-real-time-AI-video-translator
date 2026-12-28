@@ -57,13 +57,14 @@ impl App {
             return Err(AppError::new(ErrorCode::InvalidInput, format!("{} is in use.", model.name))
                 .with_hint("Stop the translation first."));
         }
-        self.forget_model(&id).await?;
         self.stop_preview();
         self.0.desk.runtime.close(&id).await;
         let translates = |settings: &Settings| self.0.desk.obstacle(settings, ServiceKind::Translation).is_none();
         let translated = translates(&self.settings());
         let (store, deleted) = (self.0.desk.runtime.models().clone(), id.clone());
         let left = blocking(move || store.delete(&deleted).map(|()| store.list())).await?;
+        // Not earlier, because a model whose files are in use stays.
+        self.forget_model(&id).await?;
         self.change_settings(|settings| {
             // The quick translation needs a pack for the chosen languages.
             let was_last_pack = translated && !translates(settings);
@@ -79,7 +80,7 @@ impl App {
         Ok(left)
     }
 
-    /// LINGUA chooses another model or voice wherever this model was the choice of the user.
+    /// Takes the model out of the local connection, and out of the voices that were chosen for a language.
     async fn forget_model(&self, id: &str) -> AppResult<()> {
         let _change = self.0.changes.lock().await;
         if let Some(mut account) = self.0.desk.account(LOCAL_CONNECTION_ID) {

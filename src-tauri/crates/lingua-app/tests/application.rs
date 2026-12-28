@@ -14,6 +14,8 @@ use lingua_types::{
     OutputFeatures, PreviewState, ProviderKind, SegmentPatch, ServiceChoice, ServiceModels, Session, SessionQuery,
     SpeakerPatch, TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceRef, VoiceStatus,
 };
+use std::fs::File;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -511,7 +513,7 @@ async fn a_deleted_model_is_chosen_nowhere() {
         region: None,
         timeout_ms: before.timeout_ms,
         max_retries: before.max_retries,
-        models: ServiceModels { recognition: whisper, translation: hunyuan.clone(), speech: None },
+        models: ServiceModels { recognition: whisper.clone(), translation: hunyuan.clone(), speech: None },
         api_key: None,
     })
     .await
@@ -524,6 +526,14 @@ async fn a_deleted_model_is_chosen_nowhere() {
     })
     .await
     .unwrap();
+
+    // It stays the choice as long as its files are in use.
+    let folder = app.paths().models().join("whisper-small.partial");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = File::options().create_new(true).write(true).share_mode(1).open(folder.join("model")).unwrap();
+    assert!(app.delete_model("whisper-small".into()).await.unwrap_err().message.contains("in use"));
+    assert_eq!(local(&app).models.recognition, whisper);
+    drop(file);
 
     app.delete_model("whisper-small".into()).await.unwrap();
     app.delete_model("piper-vi-vais1000".into()).await.unwrap();
