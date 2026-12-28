@@ -160,6 +160,8 @@ Audio is never written to disk.
 
 There are two windows. `main` is the application. `overlay` shows the subtitles: transparent, always on top, without a taskbar entry, and it never takes the keyboard focus. Position and size are remembered. While the overlay is locked it can let the mouse through to the video.
 
+The pages run in processes of the web view. When one of them crashes, the shell loads the page again or puts a new window in the place of the old one, and a running session goes on meanwhile. When this happens again within ten seconds, a repair would only make the window flicker. The main window then stays as it is. The subtitle window is taken away, because an error page must not cover the video, and is tried again when the state of the session changes, when the next one starts, or when the user asks for the window.
+
 Each window gets a capability file that lists the commands it may call. The content security policy allows only the bundled files.
 
 ### Events
@@ -216,11 +218,12 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 | `open_folder` | `folder: "data" \| "models" \| "logs"` | |
 | `open_url` | `url` | |
 
+- `reset_settings` always goes through. When another program uses one of the default shortcuts, LINGUA only warns about it, as it does at the start.
 - `test_connection` works before a connection is saved. With an `id` and without a key it uses the stored key.
 - `preview_voice` and `speak_segment` play through their own small player. While a session runs, its voice waits until the sample is over.
 - `pause_shortcuts` is for the field that records new keys: known ones would do their work instead of reaching the page.
-- `open_url` accepts only the addresses that LINGUA itself shows: pages of the providers and the models.
-- `hide_overlay` switches the subtitles off while a session runs. Without a session it only closes the window, so the next session shows subtitles again.
+- `open_url` accepts only the addresses that LINGUA itself shows: pages of the providers and the models. Explorer opens them. A browser that LINGUA starts would be one of its child processes, and LINGUA does not listen to those.
+- `hide_overlay` switches the subtitles off while a session runs. Without a session it only closes the window, so the next session shows subtitles again. The shortcut for the window follows the same rule. Without a session it shows the window for a few seconds, or closes it again.
 - `set_overlay_mouse_area` names the part of the subtitle window that needs the mouse. Everywhere else the mouse reaches the video below.
 - The overlay window may call only `bootstrap`, `update_settings` (only the section `subtitles`), `set_overlay_locked`, `hide_overlay` and `set_overlay_mouse_area`.
 

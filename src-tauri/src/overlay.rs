@@ -6,8 +6,9 @@
 
 use crate::main_window::{self, MAIN};
 use crate::native::{self, Handle, Rect};
+use crate::recovery::{self, Damage};
 use lingua_app::App;
-use lingua_types::{AppEvent, EngineState, OverlaySettings, Settings};
+use lingua_types::{AppEvent, EngineState, OutputFeatures, OverlaySettings, Settings};
 use serde::Deserialize;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
@@ -18,12 +19,14 @@ pub const LABEL: &str = "overlay";
 
 /// How often the mouse is looked at while the window is visible.
 const TICK: Duration = Duration::from_millis(60);
-/// The last line stays for a moment after the session.
+/// The last line stays for a moment after the session. The page keeps it until the window is gone.
 const LINGER: Duration = Duration::from_millis(2_500);
 /// After a failure the window says why LINGUA has stopped, and that takes longer to read.
 const EXPLAIN: Duration = Duration::from_secs(7);
-/// Without a session, the window stays this long after the user has turned to something else.
+/// A window that is being arranged stays this long after the user has turned to something else.
 const ARRANGE: Duration = Duration::from_secs(8);
+/// How often in a row LINGUA goes above the window in front. Some, like the start menu, stay on top whatever it does.
+const TRIES: u32 = 10;
 /// A window that is being moved is stored once, when it has come to rest.
 const REST: Duration = Duration::from_millis(600);
 
@@ -50,6 +53,9 @@ enum Message {
     MouseArea(Option<MouseArea>),
     /// The user has moved or resized the window, or Windows has.
     Moved,
+    Broken(Damage),
+    BringBack,
+    Toggle,
     Dismiss,
     Quit,
 }
@@ -63,12 +69,170 @@ struct Wanted {
 
 impl From<&Settings> for Wanted {
     fn from(settings: &Settings) -> Self {
-        let features = settings.features;
-        Self {
-            overlay: settings.overlay.clone(),
-            has_subtitles: features.original_subtitles || features.translated_subtitles,
+        Self { overlay: settings.overlay.clone(), has_subtitles: has_subtitles(settings.features) }
+    }
+}
+
+/// Why the window is on the screen, and until when.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Reason {
+    Session,
+    /// A session has just ended.
+    Ending(Instant),
+    /// Nothing is running. The user wants to see where the window is and what it looks like.
+    Arranging(Instant),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Step {
+    /// Puts the window into its place and shows it. A visible one only moves.
+    Show,
+    Hide,
+}
+
+/// Decides when the window is visible and where. The time is an argument, and nothing here touches the window.
+struct Plan {
+    wanted: Wanted,
+    reason: Option<Reason>,
+    /// The window does not work. It is tried again with the next news about a session, or when the user asks for it.
+    is_broken: bool,
+    shown: bool,
+    /// Where LINGUA has put the window. `None` until it is shown for the first time, and after a reset.
+    place: Option<Rect>,
+    /// The last move that is not stored yet.
+    moved: Option<Instant>,
+}
+
+impl Plan {
+    fn new(wanted: Wanted) -> Self {
+        Self { wanted, reason: None, is_broken: false, shown: false, place: None, moved: None }
+    }
+
+    fn next_step(&self, now: Instant) -> Option<Step> {
+        match (self.shown, self.is_visible(now)) {
+            (false, true) => Some(Step::Show),
+            (true, true) if self.place.is_none() => Some(Step::Show),
+            (true, false) => Some(Step::Hide),
+            _ => None,
         }
     }
+
+    fn is_visible(&self, now: Instant) -> bool {
+        let has_reason = match self.reason {
+            Some(Reason::Session) => true,
+            Some(Reason::Ending(until) | Reason::Arranging(until)) => now < until,
+            None => false,
+        };
+        has_reason && !self.is_broken && self.wanted.overlay.visible && self.wanted.has_subtitles
+    }
+
+    fn change_settings(&mut self, wanted: Wanted, now: Instant) {
+        let old = std::mem::replace(&mut self.wanted, wanted).overlay;
+        let new = &self.wanted.overlay;
+        let switches = |o: &OverlaySettings| (o.visible, o.locked, o.click_through);
+        if old.x.is_some() && new.x.is_none() {
+            self.bring_back(now);
+        } else if switches(&old) != switches(new) {
+            // The user wants to see what a switch does, also when nothing is running.
+            self.arrange(now);
+        }
+    }
+
+    /// Back to the first place.
+    fn bring_back(&mut self, now: Instant) {
+        // This may come before the settings that say the same.
+        forget_place(&mut self.wanted.overlay);
+        (self.place, self.moved) = (None, None);
+        self.arrange(now);
+    }
+
+    fn follow(&mut self, state: EngineState, now: Instant) {
+        if is_session(state) {
+            (self.reason, self.is_broken) = (Some(Reason::Session), false);
+        } else if self.reason == Some(Reason::Session) {
+            let stays = if state == EngineState::Failed { EXPLAIN } else { LINGER };
+            self.reason = Some(Reason::Ending(now + stays));
+        }
+    }
+
+    fn arrange(&mut self, now: Instant) {
+        self.is_broken = false;
+        if self.reason != Some(Reason::Session) {
+            self.reason = Some(Reason::Arranging(now + ARRANGE));
+        }
+    }
+
+    /// Whoever points at the window or looks at LINGUA is still arranging it. Nobody can arrange a locked window,
+    /// so looking does not keep that one. What a session has left behind goes in any case.
+    fn keep(&mut self, is_pointed_at: bool, is_lingua_in_front: bool, now: Instant) {
+        let is_busy = is_pointed_at || (is_lingua_in_front && !self.wanted.overlay.locked);
+        if let Some(Reason::Arranging(until)) = &mut self.reason
+            && is_busy
+        {
+            *until = now + ARRANGE;
+        }
+    }
+
+    fn dismiss(&mut self) {
+        if self.reason != Some(Reason::Session) {
+            self.reason = None;
+        }
+    }
+
+    fn toggle(&mut self, now: Instant) {
+        if self.shown { self.dismiss() } else { self.arrange(now) }
+    }
+
+    /// The window was moved. A locked one is only moved by Windows, and that does not count.
+    fn note_move(&mut self, now: Instant) {
+        if self.shown && !self.wanted.overlay.locked {
+            self.moved = Some(now);
+        }
+    }
+
+    fn has_come_to_rest(&self, now: Instant) -> bool {
+        self.moved.is_some_and(|moved| now.duration_since(moved) > REST)
+    }
+
+    /// Takes over where the window is now. Returns whether this is a new place that has to be stored.
+    fn settle(&mut self, place: Rect) -> bool {
+        self.moved.take().is_some() && self.place.replace(place) != Some(place)
+    }
+}
+
+/// The window in front. It must not cover the subtitles.
+#[derive(Default)]
+struct Front {
+    window: Option<Handle>,
+    /// How often in a row it was found above the subtitles.
+    tries: u32,
+}
+
+impl Front {
+    /// Returns whether the subtitles have to go up again. A player may put itself above all others, also long after it
+    /// has come to the front, and more than once.
+    fn look_at(&mut self, window: Handle, is_above: bool) -> bool {
+        if self.window.replace(window) != Some(window) {
+            self.tries = 0;
+            return true;
+        }
+        self.tries = if is_above { self.tries + 1 } else { 0 };
+        (1..=TRIES).contains(&self.tries)
+    }
+}
+
+/// Between START and the end of the last line.
+pub fn is_session(state: EngineState) -> bool {
+    !matches!(state, EngineState::Idle | EngineState::Failed)
+}
+
+pub fn has_subtitles(features: OutputFeatures) -> bool {
+    features.original_subtitles || features.translated_subtitles
+}
+
+/// The window goes back to its first place.
+pub fn forget_place(overlay: &mut OverlaySettings) {
+    (overlay.x, overlay.y, overlay.width, overlay.height) = (None, None, None, None);
 }
 
 /// The way to the thread that keeps the window.
@@ -80,16 +244,10 @@ impl Overlay {
         let keeper = Keeper {
             handle: handle.clone(),
             window: None,
-            wanted: settings.into(),
-            running: false,
-            until: None,
+            plan: Plan::new(settings.into()),
             area: None,
             takes_mouse: false,
-            shown: false,
-            place: None,
-            moved: None,
-            foreground: native::foreground(),
-            main: None,
+            front: Front::default(),
         };
         std::thread::Builder::new().name("lingua-overlay".into()).spawn(move || keeper.run(&messages))?;
         Ok(Self(Mutex::new(sender)))
@@ -114,6 +272,16 @@ impl Overlay {
         self.send(Message::MouseArea(area));
     }
 
+    /// Puts the window into its first place, at once when it is visible.
+    pub fn bring_back(&self) {
+        self.send(Message::BringBack);
+    }
+
+    /// Without a session: shows the window for a while, or hides it again.
+    pub fn toggle(&self) {
+        self.send(Message::Toggle);
+    }
+
     /// Hides the window that is only there to be arranged. A session shows it again.
     pub fn dismiss(&self) {
         self.send(Message::Dismiss);
@@ -136,32 +304,23 @@ impl Overlay {
 struct Keeper {
     handle: AppHandle,
     window: Option<Handle>,
-    wanted: Wanted,
-    running: bool,
-    /// Without a session the window is visible until then.
-    until: Option<Instant>,
+    plan: Plan,
     area: Option<MouseArea>,
     takes_mouse: bool,
-    shown: bool,
-    /// Where LINGUA has put the window. `None` until it is shown for the first time.
-    place: Option<Rect>,
-    moved: Option<Instant>,
-    foreground: Handle,
-    main: Option<Handle>,
+    front: Front,
 }
 
 impl Keeper {
     fn run(mut self, messages: &Receiver<Message>) {
         loop {
-            let message = if self.shown || self.moved.is_some() {
+            let message = if self.plan.shown {
                 messages.recv_timeout(TICK)
             } else {
                 messages.recv().map_err(|_| RecvTimeoutError::Disconnected)
             };
             match message {
                 Ok(Message::Quit) | Err(RecvTimeoutError::Disconnected) => {
-                    self.running = false;
-                    self.until = None;
+                    self.plan.reason = None;
                     self.update();
                     return;
                 }
@@ -173,36 +332,35 @@ impl Keeper {
     }
 
     fn receive(&mut self, message: Message) {
+        let now = Instant::now();
         match message {
             Message::Settings(wanted) => {
-                let old = std::mem::replace(&mut self.wanted, wanted);
-                let (old, new) = (&old.overlay, &self.wanted.overlay);
-                let was_reset = old.x.is_some() && new.x.is_none();
-                let switches = |o: &OverlaySettings| (o.visible, o.locked, o.click_through);
-                if was_reset {
-                    self.place = None;
-                }
-                // The user wants to see what a switch does, also when nothing is running.
-                if !self.running && new.visible && (was_reset || switches(old) != switches(new)) {
-                    self.until = Some(Instant::now() + ARRANGE);
-                }
+                self.plan.change_settings(wanted, now);
                 if let Some(window) = self.window {
-                    let resizable = !new.locked;
+                    let resizable = !self.plan.wanted.overlay.locked;
                     self.on_main_thread(move || window.allow_resizing(resizable));
                 }
             }
-            Message::Status(state) => {
-                let running = !matches!(state, EngineState::Idle | EngineState::Failed);
-                if self.running && !running {
-                    let stays = if state == EngineState::Failed { EXPLAIN } else { LINGER };
-                    self.until = Some(Instant::now() + stays);
-                }
-                self.running = running;
-            }
+            Message::Status(state) => self.plan.follow(state, now),
             Message::MouseArea(area) => self.area = area,
-            Message::Moved if self.shown => self.moved = Some(Instant::now()),
-            Message::Moved | Message::Quit => {}
-            Message::Dismiss => self.until = None,
+            Message::Moved => self.plan.note_move(now),
+            Message::Broken(damage) => self.replace(damage),
+            Message::BringBack => self.plan.bring_back(now),
+            Message::Toggle => self.plan.toggle(now),
+            Message::Dismiss => self.plan.dismiss(),
+            Message::Quit => {}
+        }
+    }
+
+    /// Takes a broken window away, so that no error page covers the film. A new one comes when it is needed,
+    /// and that may be at once.
+    fn replace(&mut self, damage: Damage) {
+        let Some(window) = self.handle.get_webview_window(LABEL) else { return };
+        // The new page tells where it needs the mouse.
+        (self.window, self.area, self.plan.shown) = (None, None, false);
+        self.plan.is_broken = damage == Damage::Lasting;
+        if let Err(error) = recovery::remove(&window) {
+            tracing::error!(%error, "the broken subtitle window could not be removed");
         }
     }
 
@@ -213,23 +371,22 @@ impl Keeper {
     }
 
     fn update(&mut self) {
-        let is_wanted = self.wanted.overlay.visible && self.wanted.has_subtitles;
-        let show = is_wanted && (self.running || self.until.is_some_and(|until| Instant::now() < until));
-        if show != self.shown {
-            if show {
-                self.show();
-            } else if let Some(window) = self.window {
-                self.on_main_thread(move || window.hide());
-                self.shown = false;
-            }
+        let step = self.plan.next_step(Instant::now());
+        if step == Some(Step::Show) {
+            self.show();
         }
         let Some(window) = self.window else { return };
-        if self.shown {
-            self.watch_mouse(window);
-            self.watch_foreground(window);
+        if step == Some(Step::Hide) {
+            self.remember_place(window);
+            self.on_main_thread(move || window.hide());
+            self.plan.shown = false;
         }
-        if self.moved.is_some_and(|moved| moved.elapsed() > REST) && !native::is_mouse_pressed() {
-            self.moved = None;
+        if !self.plan.shown {
+            return;
+        }
+        self.watch_mouse(window);
+        self.watch_foreground(window);
+        if self.plan.has_come_to_rest(Instant::now()) && !native::is_mouse_pressed() {
             self.remember_place(window);
         }
     }
@@ -241,15 +398,14 @@ impl Keeper {
                 Ok(window) => *self.window.insert(window),
                 Err(error) => {
                     tracing::error!(%error, "the subtitle window could not be created");
-                    // Without this the next moment would try it again, and the one after that as well.
-                    self.wanted.overlay.visible = false;
+                    self.plan.is_broken = true;
                     return;
                 }
             },
         };
         let place = self.find_place();
-        self.place = Some(place);
-        let resizable = !self.wanted.overlay.locked;
+        self.plan.place = Some(place);
+        let resizable = !self.plan.wanted.overlay.locked;
         self.on_main_thread(move || {
             window.float();
             window.allow_resizing(resizable);
@@ -259,7 +415,7 @@ impl Keeper {
             window.place(place);
             window.show();
         });
-        (self.shown, self.takes_mouse) = (true, false);
+        (self.plan.shown, self.takes_mouse) = (true, false);
     }
 
     fn create(&self) -> tauri::Result<Handle> {
@@ -278,6 +434,8 @@ impl Keeper {
             .min_inner_size(SMALLEST.0, SMALLEST.1)
             .visible(false)
             .build()?;
+        let handle = self.handle.clone();
+        recovery::watch(&window, move |damage| handle.state::<Overlay>().send(Message::Broken(damage)))?;
         Ok(window.hwnd()?.into())
     }
 
@@ -295,7 +453,7 @@ impl Keeper {
     }
 
     fn is_mouse_wanted(&self, window: Handle) -> bool {
-        let overlay = &self.wanted.overlay;
+        let overlay = &self.plan.wanted.overlay;
         if overlay.locked && overlay.click_through {
             return false;
         }
@@ -305,24 +463,14 @@ impl Keeper {
 
     fn watch_foreground(&mut self, window: Handle) {
         let foreground = native::foreground();
-        if std::mem::replace(&mut self.foreground, foreground) != foreground {
-            // A player that fills the screen may put itself above all others.
+        if self.front.look_at(foreground, foreground.is_above(window)) {
             self.on_main_thread(move || window.raise());
         }
-        if self.main.is_none() {
-            self.main = self.handle.get_webview_window(MAIN).and_then(|w| w.hwnd().ok()).map(Handle::from);
-        }
-        // Whoever looks at LINGUA or points at the subtitles is still arranging them.
-        if !self.running && (self.takes_mouse || self.main == Some(foreground)) {
-            self.until = self.until.max(Some(Instant::now() + ARRANGE));
-        }
+        self.plan.keep(self.takes_mouse, foreground.is_own(), Instant::now());
     }
 
     fn remember_place(&mut self, window: Handle) {
-        let Some(place) = window.rect().filter(|_| self.shown && !self.wanted.overlay.locked) else { return };
-        if self.place.replace(place) == Some(place) {
-            return;
-        }
+        let Some(place) = window.rect().filter(|place| self.plan.settle(*place)) else { return };
         let app = self.handle.state::<App>().inner().clone();
         tauri::async_runtime::spawn(async move {
             let stored = app.change_settings(|settings| {
@@ -339,7 +487,8 @@ impl Keeper {
     fn find_place(&self) -> Rect {
         let screens = self.handle.available_monitors().unwrap_or_default();
         let screens: Vec<Screen> = screens.iter().map(Screen::from).collect();
-        if let Some(place) = self.place.or(stored(&self.wanted.overlay)).filter(|place| is_reachable(place, &screens)) {
+        let known = self.plan.place.or(stored(&self.plan.wanted.overlay));
+        if let Some(place) = known.filter(|place| is_reachable(place, &screens)) {
             return place;
         }
         let main: Option<WebviewWindow> = self.handle.get_webview_window(MAIN);
@@ -394,6 +543,206 @@ fn bottom_center(screen: &Screen) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Foundation::HWND;
+
+    const SECOND: Duration = Duration::from_secs(1);
+
+    fn plan(reason: Option<Reason>) -> Plan {
+        Plan { reason, ..Plan::new((&Settings::default()).into()) }
+    }
+
+    /// What the thread does when it shows the window.
+    fn show(plan: &mut Plan, place: Rect) {
+        (plan.shown, plan.place) = (true, Some(place));
+    }
+
+    #[test]
+    fn after_a_session_the_window_goes_although_the_user_looks_at_lingua() {
+        let end = Instant::now();
+        let mut plan = plan(None);
+        plan.follow(EngineState::Listening, end - SECOND);
+        assert!(plan.is_visible(end));
+        plan.follow(EngineState::Idle, end);
+        plan.keep(true, true, end + SECOND);
+        assert!(plan.is_visible(end + SECOND));
+        assert!(!plan.is_visible(end + LINGER));
+    }
+
+    #[test]
+    fn a_failure_stays_until_it_is_read() {
+        let end = Instant::now();
+        let mut plan = plan(Some(Reason::Session));
+        plan.follow(EngineState::Failed, end);
+        // Later news about the same state do not prolong it.
+        plan.follow(EngineState::Failed, end + SECOND);
+        assert!(plan.is_visible(end + LINGER));
+        assert!(!plan.is_visible(end + EXPLAIN));
+    }
+
+    #[test]
+    fn a_window_that_is_being_arranged_stays_until_the_user_turns_away() {
+        let start = Instant::now();
+        let mut plan = plan(None);
+        assert!(!plan.is_visible(start));
+        plan.arrange(start);
+        let turned_away = start + ARRANGE - SECOND;
+        plan.keep(false, true, turned_away);
+        plan.keep(false, false, turned_away + SECOND / 2);
+        plan.follow(EngineState::Idle, turned_away);
+        assert!(plan.is_visible(start + ARRANGE));
+        assert!(!plan.is_visible(turned_away + ARRANGE));
+    }
+
+    #[test]
+    fn a_locked_window_shows_only_for_a_while_where_it_is() {
+        let start = Instant::now();
+        let mut plan = plan(None);
+        let mut wanted = plan.wanted.clone();
+        wanted.overlay.locked = true;
+        plan.change_settings(wanted, start);
+        assert!(plan.is_visible(start));
+        plan.keep(false, true, start + SECOND);
+        assert!(!plan.is_visible(start + ARRANGE));
+        // The mouse is on its way to the button that unlocks it.
+        plan.keep(true, true, start + SECOND);
+        assert!(plan.is_visible(start + ARRANGE));
+    }
+
+    #[test]
+    fn the_shortcut_shows_the_window_and_sends_it_away_again() {
+        let now = Instant::now();
+        let mut plan = plan(None);
+        plan.toggle(now);
+        assert_eq!(plan.next_step(now), Some(Step::Show));
+        show(&mut plan, bottom_center(&DESK));
+        plan.toggle(now);
+        assert_eq!(plan.next_step(now), Some(Step::Hide));
+        assert!(plan.wanted.overlay.visible);
+    }
+
+    #[test]
+    fn a_window_that_does_not_work_is_tried_again_in_the_next_session() {
+        let now = Instant::now();
+        let mut plan = plan(Some(Reason::Session));
+        assert_eq!(plan.next_step(now), Some(Step::Show));
+        plan.is_broken = true;
+        assert_eq!(plan.next_step(now), None);
+        plan.follow(EngineState::Idle, now);
+        assert_eq!(plan.next_step(now), None);
+        plan.follow(EngineState::Starting, now);
+        assert_eq!(plan.next_step(now), Some(Step::Show));
+    }
+
+    #[test]
+    fn a_window_that_the_user_brings_back_stays_for_the_whole_session() {
+        let now = Instant::now();
+        let mut plan = plan(Some(Reason::Session));
+        plan.is_broken = true;
+        plan.arrange(now);
+        assert!(plan.is_visible(now + 2 * ARRANGE));
+    }
+
+    #[test]
+    fn nothing_but_the_settings_hides_the_subtitles_of_a_session() {
+        let now = Instant::now();
+        let mut plan = plan(Some(Reason::Session));
+        show(&mut plan, bottom_center(&DESK));
+        plan.arrange(now);
+        plan.toggle(now);
+        plan.dismiss();
+        assert!(plan.is_visible(now + 2 * ARRANGE));
+        plan.wanted.has_subtitles = false;
+        assert!(!plan.is_visible(now));
+        (plan.wanted.has_subtitles, plan.wanted.overlay.visible) = (true, false);
+        assert!(!plan.is_visible(now));
+    }
+
+    #[test]
+    fn a_reset_moves_a_window_that_is_visible() {
+        let now = Instant::now();
+        let place = bottom_center(&DESK);
+        let mut plan = plan(Some(Reason::Session));
+        assert_eq!(plan.next_step(now), Some(Step::Show));
+        show(&mut plan, place);
+        assert_eq!(plan.next_step(now), None);
+        // Nothing was stored, so the settings do not change. The message alone has to be enough.
+        plan.bring_back(now);
+        assert_eq!(plan.next_step(now), Some(Step::Show));
+
+        show(&mut plan, place);
+        let mut stored = plan.wanted.clone();
+        stored.overlay.x = Some(-2000);
+        plan.change_settings(stored.clone(), now);
+        assert_eq!(plan.next_step(now), None);
+        forget_place(&mut stored.overlay);
+        plan.change_settings(stored, now);
+        assert_eq!(plan.next_step(now), Some(Step::Show));
+    }
+
+    #[test]
+    fn a_reset_shows_where_the_window_is_now() {
+        let now = Instant::now();
+        let mut plan = plan(None);
+        plan.wanted.overlay = OverlaySettings { x: Some(-2000), y: Some(0), width: Some(500), ..Default::default() };
+        // The settings that say the same may arrive later.
+        plan.bring_back(now);
+        assert_eq!(plan.next_step(now), Some(Step::Show));
+        assert_eq!(plan.wanted.overlay, OverlaySettings::default());
+        show(&mut plan, bottom_center(&DESK));
+        assert_eq!(plan.next_step(now + ARRANGE), Some(Step::Hide));
+    }
+
+    #[test]
+    fn a_move_right_before_locking_is_not_lost() {
+        let now = Instant::now();
+        let (first, second) = (bottom_center(&DESK), Rect { x: 10, y: 10, width: 500, height: 200 });
+        let mut plan = plan(Some(Reason::Session));
+        show(&mut plan, first);
+        plan.note_move(now);
+        plan.wanted.overlay.locked = true;
+        assert!(!plan.has_come_to_rest(now + REST));
+        assert!(plan.has_come_to_rest(now + 2 * REST));
+        assert!(plan.settle(second));
+        assert_eq!(plan.place, Some(second));
+        // Nobody drags a locked window. It moves only when Windows changes the screens.
+        plan.note_move(now);
+        assert!(!plan.settle(first));
+    }
+
+    #[test]
+    fn a_place_that_lingua_has_chosen_is_not_stored() {
+        let now = Instant::now();
+        let mut plan = plan(Some(Reason::Session));
+        show(&mut plan, bottom_center(&DESK));
+        plan.note_move(now);
+        assert!(!plan.settle(bottom_center(&DESK)));
+        assert!(!plan.has_come_to_rest(now + 2 * REST));
+    }
+
+    fn window(number: usize) -> Handle {
+        HWND(number as *mut _).into()
+    }
+
+    #[test]
+    fn a_player_that_goes_up_twice_in_a_row_does_not_stay_above_the_subtitles() {
+        let (player, mut front) = (window(1), Front::default());
+        assert!(front.look_at(player, false));
+        assert!(!front.look_at(player, false));
+        // It fills the screen, and puts itself above all others once more before the next look.
+        assert!(front.look_at(player, true));
+        assert!(front.look_at(player, true));
+        assert!(!front.look_at(player, false));
+        assert!(front.look_at(player, true));
+    }
+
+    #[test]
+    fn a_window_that_nothing_can_cover_is_left_alone() {
+        let mut front = Front::default();
+        for menu in [1, 2] {
+            let tries = (0..100).filter(|_| front.look_at(window(menu), true)).count();
+            assert!((2..20).contains(&tries), "{tries}");
+        }
+    }
 
     const DESK: Screen = Screen { area: Rect { x: 0, y: 0, width: 1920, height: 1040 }, scale: 1.0 };
     const LEFT_4K: Screen = Screen { area: Rect { x: -3840, y: -200, width: 3840, height: 2088 }, scale: 2.0 };

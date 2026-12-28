@@ -1,17 +1,29 @@
 /** The three modes are presets for three independent switches. The switches are the truth. */
+import { type AppState, appStore } from "@/stores/backend";
 import type { OperatingMode, OutputFeatures } from "@/types";
 
-export function modeOf({ originalSubtitles, translatedSubtitles, voice }: OutputFeatures): OperatingMode {
-  if (!voice) return "live_subtitles";
-  return originalSubtitles || translatedSubtitles ? "subtitles_and_voice" : "voice_dubbing";
+const hasSubtitles = (features: OutputFeatures) => features.originalSubtitles || features.translatedSubtitles;
+
+export function modeOf(features: OutputFeatures): OperatingMode {
+  if (!features.voice) return "live_subtitles";
+  return hasSubtitles(features) ? "subtitles_and_voice" : "voice_dubbing";
 }
 
-/** Changes what the mode is about and nothing else: who reads only the translation keeps that when the voice is added. */
+const BOTH: OutputFeatures = { originalSubtitles: true, translatedSubtitles: true, voice: false };
+/** The subtitles that were on last. Without them, the way back from "Voice" could only guess. */
+let lastSubtitles = BOTH;
+
+function remember({ backend }: AppState) {
+  if (!backend) lastSubtitles = BOTH;
+  else if (hasSubtitles(backend.settings.features)) lastSubtitles = backend.settings.features;
+}
+remember(appStore.getState());
+appStore.subscribe(remember);
+
+/** Changes what the mode is about and nothing else: who reads only the translation finds it like that in every mode. */
 export function withMode(features: OutputFeatures, mode: OperatingMode): OutputFeatures {
   if (mode === "voice_dubbing") return { originalSubtitles: false, translatedSubtitles: false, voice: true };
-  const voice = mode === "subtitles_and_voice";
-  const hasSubtitles = features.originalSubtitles || features.translatedSubtitles;
-  return hasSubtitles ? { ...features, voice } : { originalSubtitles: true, translatedSubtitles: true, voice };
+  return { ...(hasSubtitles(features) ? features : lastSubtitles), voice: mode === "subtitles_and_voice" };
 }
 
 /** A session without any result would only cost work, so the last switch stays on. */

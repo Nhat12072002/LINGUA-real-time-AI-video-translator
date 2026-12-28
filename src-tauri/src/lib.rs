@@ -2,12 +2,15 @@
 
 mod actions;
 mod commands;
+mod explorer;
 mod main_window;
 mod native;
 mod overlay;
+mod recovery;
 mod shortcuts;
 mod tray;
 
+use actions::LastSubtitles;
 use lingua_app::{App, Paths, Surroundings, logging};
 use lingua_types::{AppEvent, AudioLevels, EVENT_NAME, LEVELS_EVENT_NAME};
 use overlay::Overlay;
@@ -28,7 +31,7 @@ pub fn run() {
     let mut builder = tauri::Builder::default();
     if own_folder().is_none() {
         // This has to be the first plugin, so that a second start ends before it does anything.
-        builder = builder.plugin(tauri_plugin_single_instance::init(|handle, _, _| main_window::show(handle)));
+        builder = builder.plugin(tauri_plugin_single_instance::init(|handle, _, _| main_window::open_again(handle)));
     }
     let application = builder
         .plugin(tauri_plugin_dialog::init())
@@ -79,7 +82,13 @@ pub fn run() {
             commands::open_folder,
             commands::open_url,
         ])
-        .setup(|app| Ok(start(app.handle())?))
+        .setup(|app| {
+            if let Err(error) = start(app.handle()) {
+                tracing::error!(%error, "LINGUA cannot start");
+                fail(NO_WINDOW);
+            }
+            Ok(())
+        })
         .on_window_event(|window, event| match window.label() {
             main_window::MAIN => {
                 if let WindowEvent::CloseRequested { api, .. } = event {
@@ -92,10 +101,8 @@ pub fn run() {
         .build(tauri::generate_context!());
     match application {
         Ok(application) => application.run(|handle, event| match event {
-            RunEvent::ExitRequested { code: None, api, .. } => {
-                api.prevent_exit();
-                main_window::quit(handle);
-            }
+            // There is no window for a moment while a broken one is replaced. LINGUA ends only through `quit`.
+            RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
             RunEvent::Exit => {
                 main_window::finish_now(handle);
                 tracing::info!("LINGUA ends");
@@ -126,6 +133,7 @@ fn start(handle: &AppHandle) -> tauri::Result<()> {
     let settings = app.settings();
     handle.manage(app.clone());
     handle.manage(Shortcuts::default());
+    handle.manage(LastSubtitles::new(&settings));
     handle.manage(Overlay::start(handle, &settings)?);
     handle.manage(tray::create(handle, &settings)?);
     shortcuts::start(handle, &app);
@@ -137,6 +145,10 @@ fn start(handle: &AppHandle) -> tauri::Result<()> {
     });
     Ok(())
 }
+
+const NO_WINDOW: &str = "LINGUA could not open its window.\n\n\
+    It needs the Microsoft Edge WebView2 Runtime, which may be missing or damaged. Restart the computer. When that \
+    does not help, install the runtime from the website of Microsoft.";
 
 /// There is no window that could show the reason.
 fn fail(reason: &str) -> ! {
@@ -162,6 +174,9 @@ impl lingua_app::Windows for Screens {
         }
         if let Some(tray) = self.0.try_state::<Tray>() {
             tray.follow(&self.0, &event);
+        }
+        if let Some(subtitles) = self.0.try_state::<LastSubtitles>() {
+            subtitles.follow(&event);
         }
         if matches!(
             event,

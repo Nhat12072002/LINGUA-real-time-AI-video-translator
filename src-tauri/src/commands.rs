@@ -2,14 +2,15 @@
 //!
 //! A new command also needs its name in `build.rs` and in a file in `capabilities`.
 
+use crate::explorer;
 use crate::overlay::{self, MouseArea, Overlay};
 use crate::shortcuts;
 use lingua_app::App;
 use lingua_types::{
-    AppError, AppResult, AudioApp, AudioDevice, Bootstrap, Connection, ConnectionInput, ConnectionTest, EngineState,
-    EngineStatus, ErrorCode, ExportFormat, ExportOptions, GlossaryEntry, GlossaryInput, LocalModel, ModelOption,
-    SegmentPatch, ServiceKind, Session, SessionDetail, SessionPage, SessionQuery, Settings, SettingsPatch, SetupStatus,
-    SpeakerPatch, SpeakerProfile, TranscriptSegment, UsageStatistics, Voice, VoiceRef,
+    AppError, AppResult, AudioApp, AudioDevice, Bootstrap, Connection, ConnectionInput, ConnectionTest, EngineStatus,
+    ErrorCode, ExportFormat, ExportOptions, GlossaryEntry, GlossaryInput, LocalModel, ModelOption, SegmentPatch,
+    ServiceKind, Session, SessionDetail, SessionPage, SessionQuery, Settings, SettingsPatch, SetupStatus, SpeakerPatch,
+    SpeakerProfile, TranscriptSegment, UsageStatistics, Voice, VoiceRef,
 };
 use serde::Deserialize;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
@@ -53,7 +54,11 @@ pub async fn update_settings(
 
 #[tauri::command]
 pub async fn reset_settings(app: State<'_, App>, handle: AppHandle) -> AppResult<Settings> {
-    shortcuts::save(&handle, &Settings::default().shortcuts, app.reset_settings()).await
+    let settings = app.reset_settings().await?;
+    // Another program may use one of the default shortcuts. The user hears of it, but has the defaults all the same.
+    shortcuts::start(&handle, &app);
+    app.catch_up();
+    Ok(settings)
 }
 
 #[tauri::command]
@@ -261,12 +266,11 @@ pub fn pause_shortcuts(handle: AppHandle, paused: bool) {
 }
 
 #[tauri::command]
-pub async fn reset_overlay_position(app: State<'_, App>) -> AppResult<()> {
-    let reset = |settings: &mut Settings| {
-        let overlay = &mut settings.overlay;
-        (overlay.x, overlay.y, overlay.width, overlay.height) = (None, None, None, None);
-    };
-    app.change_settings(reset).await.map(drop)
+pub async fn reset_overlay_position(app: State<'_, App>, overlay: State<'_, Overlay>) -> AppResult<()> {
+    app.change_settings(|settings| overlay::forget_place(&mut settings.overlay)).await?;
+    // Without a stored place the settings are the same as before, and nobody would tell the window.
+    overlay.bring_back();
+    Ok(())
 }
 
 #[tauri::command]
@@ -278,7 +282,7 @@ pub async fn set_overlay_locked(app: State<'_, App>, locked: bool) -> AppResult<
 /// switch the subtitles of the next session off.
 #[tauri::command]
 pub async fn hide_overlay(app: State<'_, App>, overlay: State<'_, Overlay>) -> AppResult<()> {
-    if matches!(app.status().state, EngineState::Idle | EngineState::Failed) {
+    if !overlay::is_session(app.status().state) {
         overlay.dismiss();
         return Ok(());
     }
@@ -312,6 +316,11 @@ pub async fn open_folder(app: State<'_, App>, handle: AppHandle, folder: Folder)
 pub async fn open_url(app: State<'_, App>, handle: AppHandle, url: String) -> AppResult<()> {
     if !app.is_known_page(&url) {
         return Err(AppError::new(ErrorCode::InvalidInput, "LINGUA does not open this address."));
+    }
+    let address = url.clone();
+    match tauri::async_runtime::spawn_blocking(move || explorer::open(&address)).await {
+        Ok(Ok(())) => return Ok(()),
+        problem => tracing::warn!(?problem, "Explorer did not open a page, so LINGUA opens it"),
     }
     handle.opener().open_url(url, None::<&str>).map_err(|error| {
         tracing::warn!(%error, "a page could not be opened");

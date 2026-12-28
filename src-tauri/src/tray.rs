@@ -1,6 +1,7 @@
 //! The icon in the notification area. It also shows whether LINGUA is listening.
 
 use crate::{actions, main_window};
+use lingua_app::App;
 use lingua_types::{AppEvent, EngineState, Settings, ShortcutAction};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -63,6 +64,12 @@ fn label(state: EngineState) -> &'static str {
 }
 
 impl Tray {
+    pub fn hide(&self) {
+        if let Err(error) = self.icon.set_visible(false) {
+            tracing::warn!(%error, "the icon in the notification area could not be removed");
+        }
+    }
+
     pub fn follow(&self, handle: &AppHandle, event: &AppEvent) {
         let done = match event {
             AppEvent::Status { status } => self.show_state(handle, status.state),
@@ -83,9 +90,18 @@ impl Tray {
         self.icon.set_tooltip(Some(if is_listening { "LINGUA is listening" } else { "LINGUA" }))?;
         let Some(icon) = handle.default_window_icon() else { return Ok(()) };
         self.icon.set_icon(Some(if is_listening { with_dot(icon) } else { icon.clone() }))?;
-        // The same sign on the button in the task bar.
-        let dot = is_listening.then(|| with_dot(&Image::new_owned(vec![0; 32 * 32 * 4], 32, 32)));
-        handle.get_webview_window(main_window::MAIN).map_or(Ok(()), |window| window.set_overlay_icon(dot))
+        mark_taskbar_button(handle);
+        Ok(())
+    }
+}
+
+/// The same sign on the button in the task bar. A new button does not have it yet.
+pub fn mark_taskbar_button(handle: &AppHandle) {
+    let Some(window) = handle.get_webview_window(main_window::MAIN) else { return };
+    let is_listening = handle.state::<App>().status().state == EngineState::Listening;
+    let dot = is_listening.then(|| with_dot(&Image::new_owned(vec![0; 32 * 32 * 4], 32, 32)));
+    if let Err(error) = window.set_overlay_icon(dot) {
+        tracing::warn!(%error, "the button in the task bar could not be changed");
     }
 }
 
