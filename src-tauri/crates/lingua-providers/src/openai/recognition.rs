@@ -100,7 +100,7 @@ impl Recognizer {
             _ => Err(self
                 .server
                 .invalid("sent no transcript.")
-                .with_hint("Check that the endpoint and the model are made for speech recognition.")),
+                .with_hint("Check that the address and the model are made for speech recognition.")),
         }
     }
 }

@@ -134,7 +134,7 @@ impl Http {
                 ErrorCode::InvalidResponse,
                 format!("{} sent an answer that LINGUA does not understand.", self.provider),
             )
-            .with_hint(format!("Check the endpoint and the model. ({e})"))
+            .with_hint(format!("Check the address and the model. ({e})"))
         })
     }
 
@@ -164,7 +164,9 @@ impl Http {
     }
 
     fn timeout_error(&self) -> AppError {
-        AppError::new(ErrorCode::Timeout, format!("{} did not answer in time.", self.provider))
+        AppError::new(ErrorCode::Timeout, format!("{} did not answer in time.", self.provider)).with_hint(
+            "If this happens often, choose a faster model, or raise \"Give up after\" in Settings, under the provider.",
+        )
     }
 
     fn transport_error(&self, error: &reqwest::Error) -> AppError {
@@ -187,6 +189,7 @@ impl Http {
         }
         // For example a server that has just closed a connection which was idle for a while.
         AppError::new(ErrorCode::ProviderFailed, format!("The connection to {} broke off.", self.provider))
+            .with_hint("Try again. If this happens often, check the internet connection, or your server.")
             .retryable(true)
     }
 
@@ -219,8 +222,15 @@ impl Http {
         let name = &self.provider;
         let said = reason.text();
         let used_up = reason.mentions(&["insufficient_quota", "quota_exceeded", "dailylimit", "daily limit"]);
-        let no_credit = || AppError::new(ErrorCode::QuotaExceeded, format!("The {name} account has no credit left."));
-        let too_fast = || AppError::new(ErrorCode::RateLimited, format!("{name} asks LINGUA to slow down."));
+        let unpaid = |message: String| {
+            AppError::new(ErrorCode::QuotaExceeded, message)
+                .with_hint("Look at your account on the website of the provider, or choose another provider.")
+        };
+        let no_credit = || unpaid(format!("The {name} account has no credit left."));
+        let too_fast = || {
+            AppError::new(ErrorCode::RateLimited, format!("{name} asks LINGUA to slow down."))
+                .with_hint("Wait a moment. If this happens often, choose a larger plan, or another provider.")
+        };
         let refused = |what: &str| {
             AppError::new(ErrorCode::InvalidApiKey, format!("{name} {what}")).with_hint(self.key_advice.as_str())
         };
@@ -238,7 +248,7 @@ impl Http {
             // Also the answer to a country or a network that the provider does not serve.
             403 if !said.is_empty() => refused("refused access."),
             401 | 403 => refused("rejected the API key."),
-            402 => AppError::new(ErrorCode::QuotaExceeded, format!("{name} asks for a payment or for another plan.")),
+            402 => unpaid(format!("{name} asks for a payment or for another plan.")),
             // DeepL's code for an exhausted plan.
             456 => no_credit(),
             429 if used_up || reason.mentions(&["billing", "payment", "credit"]) => no_credit(),
@@ -246,10 +256,12 @@ impl Http {
             429 | 529 => too_fast(),
             408 | 504 => self.timeout_error(),
             404 => AppError::new(ErrorCode::NotFound, format!("{name} does not know this address or model."))
-                .with_hint("Check the endpoint and the model name."),
-            500.. => {
-                AppError::new(ErrorCode::ProviderFailed, format!("{name} has a temporary problem.")).retryable(true)
-            }
+                .with_hint("Check the address and the model name."),
+            500.. => AppError::new(ErrorCode::ProviderFailed, format!("{name} has a temporary problem."))
+                .with_hint("Try again later, or choose another provider for now.")
+                .retryable(true),
+            _ if said.is_empty() => AppError::new(ErrorCode::ProviderFailed, format!("{name} refused the request."))
+                .with_hint(format!("It gave no reason. Check the address and the model. ({status})")),
             _ => AppError::new(ErrorCode::ProviderFailed, format!("{name} refused the request.")),
         };
         // The provider knows best what is wrong, so its words come before the advice of LINGUA.
@@ -604,13 +616,27 @@ mod tests {
                 "Creator",
             ),
             (404, r#"{"error":"model not found"}"#, NotFound, "model name"),
-            (456, "", QuotaExceeded, ""),
+            (456, "", QuotaExceeded, "your account"),
             (422, r#"{"error":"bad field"}"#, ProviderFailed, "bad field"),
         ] {
             let error = http.explain(StatusCode::from_u16(status).unwrap(), &Reason::read(body.as_bytes()));
             assert_eq!(error.code, code, "{status} {body}");
             assert!(error.hint.as_deref().unwrap_or_default().contains(said), "{status} {body}: {error:?}");
         }
+    }
+
+    #[test]
+    fn every_error_says_what_to_do() {
+        let http = http(0);
+        for status in [400, 401, 402, 403, 404, 405, 408, 413, 422, 429, 456, 500, 503, 504, 529] {
+            let status = StatusCode::from_u16(status).unwrap();
+            let silent = http.explain(status, &Reason::default());
+            assert!(silent.hint.is_some(), "{status}: {silent:?}");
+            let reason = Reason { message: "Because of this".into(), ..Default::default() };
+            let hint = http.explain(status, &reason).hint.unwrap();
+            assert!(hint.starts_with("Because of this"), "{status}: {hint}");
+        }
+        assert!(http.timeout_error().hint.is_some());
     }
 
     #[test]
@@ -628,7 +654,7 @@ mod tests {
                 404,
                 r#"{"error":"model not found"}"#,
                 "TestAI does not know this address or model.",
-                "model not found. Check the endpoint and the model name.",
+                "model not found. Check the address and the model name.",
             ),
         ] {
             let error = http.explain(StatusCode::from_u16(status).unwrap(), &Reason::read(body.as_bytes()));
