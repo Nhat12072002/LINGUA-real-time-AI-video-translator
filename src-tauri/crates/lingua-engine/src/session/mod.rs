@@ -33,6 +33,7 @@ use lingua_types::{
     AppError, AppEvent, AppResult, CaptureInfo, CaptureSource, EngineState, ErrorCode, GlossaryEntry, PreviewState,
     SegmentLatency, Settings, SpeakerProfile, TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceStatus,
 };
+pub use reconfigure::Renewal;
 use sketch::Sketch;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -73,8 +74,8 @@ pub(crate) struct Session {
     tasks: TaskTracker,
     record: Mutex<lingua_types::Session>,
     settings: watch::Sender<Arc<Settings>>,
-    /// Connections that changed. Their services have to be created again.
-    stale: watch::Sender<Vec<String>>,
+    /// What has changed besides the settings and has not reached the services yet.
+    renewals: watch::Sender<Vec<Renewal>>,
     book: Mutex<Book>,
     stages: RwLock<Stages>,
     /// The error that ended the session.
@@ -314,7 +315,7 @@ impl Session {
             tasks: TaskTracker::new(),
             record: Mutex::new(record),
             settings: watch::Sender::new(Arc::new(settings)),
-            stale: watch::Sender::default(),
+            renewals: watch::Sender::default(),
             book: Mutex::new(book),
             stages: RwLock::new(Stages {
                 recognition: Arc::new(Recognition {
@@ -459,8 +460,8 @@ impl Session {
         let _ = self.settings.subscribe().wait_for(|s| s.privacy.local_only).await;
     }
 
-    pub fn renew(&self, connection_id: &str) {
-        self.stale.send_modify(|stale| stale.push(connection_id.to_owned()));
+    pub fn renew(&self, renewal: Renewal) {
+        self.renewals.send_modify(|all| all.push(renewal));
     }
 
     pub fn book(&self) -> MutexGuard<'_, Book> {

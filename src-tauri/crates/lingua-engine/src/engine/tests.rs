@@ -5,8 +5,8 @@ use crate::testing::{Dialogue, Fakes, Take, Take::*, eventually, problem};
 use lingua_audio::playback::PlayerEvent;
 use lingua_audio::volume::VolumeTarget;
 use lingua_types::{
-    CaptureSource, ErrorCode, LanguageGuess, LatencyMode, OriginalAudio, OutputFeatures, PreviewState,
-    TranscriptionStatus, TranslationStatus, VoiceStatus,
+    CaptureSource, ErrorCode, LanguageGuess, LatencyMode, LocalModelKind, OriginalAudio, OutputFeatures, PreviewState,
+    TranscriptionStatus, TranslationStatus, VoiceRef, VoiceStatus,
 };
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -1039,6 +1039,25 @@ async fn a_change_during_the_start_is_not_lost() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_model_that_arrives_during_the_start_is_used() {
+    let mut s = settings(false);
+    s.recognition.live_preview = true;
+    let (engine, fakes) = engine(&LINE, s);
+    fakes.script.loading_ms.store(100, Ordering::Relaxed);
+    fakes.script.hold_translation.store(true, Ordering::Relaxed);
+    let starting = tokio::spawn({
+        let engine = engine.clone();
+        async move { engine.start().await }
+    });
+    eventually("the services are chosen", || engine.status().recognition.is_some()).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    *fakes.script.quick.lock().unwrap() = Some("Quick".into());
+    engine.renew(Renewal::Model(LocalModelKind::QuickTranslation));
+    starting.await.unwrap().unwrap();
+    eventually("the quick translator helps", || shows(&engine, "quick: This is line 1.")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_start_that_fails_says_why() {
     let (engine, fakes) = engine(&[], settings(false));
     *fakes.sound.refuse.lock().unwrap() = Some(problem(ErrorCode::NoAudioDevice));
@@ -1128,6 +1147,53 @@ async fn settings_change_a_running_session() {
     .await;
     engine.stop().await;
     assert!(engine.segments().iter().all(|l| l.translation_status != TranslationStatus::Pending));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_model_does_not_cut_the_line_that_is_being_spoken() {
+    let takes = [Speech(1_600), Gate, Speech(1_600), Gate, Silence(800)];
+    let (engine, fakes) = drafted(&takes, vec![vec![(200, " wear")]], &["Where are you?"]);
+    engine.start().await.unwrap();
+    eventually("the first words", || texts(&engine) == ["wear"]).await;
+    *fakes.script.dialogue.lock().unwrap() = Some(vec![vec![(200, " where"), (700, " are"), (1_900, " you")]]);
+    engine.renew(Renewal::Model(LocalModelKind::InstantText));
+    eventually("the new model is there", || fakes.script.dialogue.lock().unwrap().is_none()).await;
+    // Now the ears learn about it.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    fakes.sound.go_on();
+    eventually("all words of the line, from the new model", || texts(&engine) == ["where are you"]).await;
+    fakes.sound.go_on();
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert_eq!(texts(&engine), ["Where are you?"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_voice_goes_on_whatever_is_installed_or_forbidden() {
+    let mut s = settings(true);
+    s.dubbing.auto_assign = false;
+    let (engine, fakes) = engine(&LINE, s.clone());
+    engine.start().await.unwrap();
+    let voices = || -> Vec<_> { fakes.script.spoken.lock().unwrap().iter().map(|r| r.voice_id.clone()).collect() };
+    eventually("a spoken line", || fakes.sound.played.lock().unwrap().len() == 1).await;
+    let before = fakes.recorder.statuses().len();
+
+    use LocalModelKind::*;
+    fakes.script.has_new_voice.store(true, Ordering::Relaxed);
+    let kinds = [Recognition, InstantText, Translation, QuickTranslation, SpeakerIdentification, Voice];
+    for kind in kinds {
+        engine.renew(Renewal::Model(kind));
+    }
+    s.privacy.local_only = true;
+    let dora = VoiceRef { connection_id: "local".into(), voice_id: "dora".into() };
+    s.dubbing.voices.insert("vi".into(), dora);
+    // This is changed last.
+    s.audio.source = device("headphones");
+    *fakes.sound.takes.lock().unwrap() = LINE.to_vec();
+    engine.apply(&s);
+    eventually("the second line is spoken", || fakes.sound.played.lock().unwrap().len() == 2).await;
+    assert_eq!(voices(), ["anna", "dora"]);
+    assert_eq!(fakes.sound.silenced.load(Ordering::Relaxed), 0);
+    assert!(fakes.recorder.statuses()[before..].iter().all(|status| status.speech.is_some()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1620,8 +1686,9 @@ async fn a_corrected_key_works_at_once() {
         engine.segments().first().is_some_and(|l| l.translation_status == TranslationStatus::Failed)
     })
     .await;
-    engine.renew("another connection");
-    engine.renew("local");
+    for id in ["another connection", "local"] {
+        engine.renew(Renewal::Connection(id.into()));
+    }
     // Without new services the provider would be left alone for half a minute.
     let loaded = || fakes.recorder.statuses().iter().filter(|s| s.translation.is_some()).count();
     eventually("the new services", || loaded() > 0).await;

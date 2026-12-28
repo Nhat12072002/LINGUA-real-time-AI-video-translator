@@ -372,6 +372,8 @@ pub struct Script {
     pub first_translation_ms: AtomicU32,
     pub loading_ms: AtomicU32,
     pub no_voices: AtomicBool,
+    /// One more voice was installed, "dora".
+    pub has_new_voice: AtomicBool,
     /// The list of voices arrives only when this is not set any more.
     pub hold_voices: AtomicBool,
     /// Every service is online. Without it only those are that do not belong to the connection "local".
@@ -654,7 +656,9 @@ impl SpeechSynthesizer for Worker {
         if self.0.no_voices.load(Ordering::Relaxed) {
             return Ok(vec![]);
         }
-        Ok(vec![voice("anna", Gender::Female), voice("ben", Gender::Male), voice("cleo", Gender::Female)])
+        let mut voices = vec![voice("anna", Gender::Female), voice("ben", Gender::Male), voice("cleo", Gender::Female)];
+        voices.extend(self.0.has_new_voice.load(Ordering::Relaxed).then(|| voice("dora", Gender::Female)));
+        Ok(voices)
     }
     async fn synthesize(&self, request: &SpeechRequest, _: &CancellationToken) -> AppResult<SpeechStream> {
         if let Some(error) = lock(&self.0.voices).pop_front() {

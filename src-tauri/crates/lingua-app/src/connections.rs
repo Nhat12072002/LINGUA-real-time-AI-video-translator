@@ -3,6 +3,7 @@
 use crate::App;
 use crate::desk::{Account, descriptor, permit, provider};
 use crate::journal::unix_ms;
+use lingua_engine::Renewal;
 use lingua_engine::ports::Events;
 use lingua_local::runtime;
 use lingua_providers::ConnectionConfig;
@@ -104,7 +105,7 @@ impl App {
         .await?;
         self.0.desk.put(account.clone());
         self.send_connections();
-        self.0.engine.renew(&account.connection.id);
+        self.0.engine.renew(Renewal::Connection(account.connection.id.clone()));
         if account.connection.status == ConnectionStatus::Unknown {
             self.check_in_background(account.clone());
         }

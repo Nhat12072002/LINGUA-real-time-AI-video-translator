@@ -2,7 +2,7 @@ use crate::board::Board;
 use crate::ports::Ports;
 use crate::priority::Priority;
 use crate::recordings::Recordings;
-use crate::session::Session;
+use crate::session::{Renewal, Session};
 use lingua_types::{
     AppError, AppResult, EngineState, EngineStatus, GlossaryEntry, PreviewState, SegmentPatch, Settings, SpeakerPatch,
     SpeakerProfile, TranscriptSegment,
@@ -36,10 +36,17 @@ struct State {
     session: Option<Arc<Session>>,
     /// Present while the session runs.
     running: Option<Priority>,
-    /// Gives up a start that is still loading.
-    starting: Option<CancellationToken>,
+    /// Present while a session is being opened.
+    starting: Option<Start>,
     /// The voice sample that plays beside the session.
     sample: PreviewState,
+}
+
+struct Start {
+    /// Gives it up while it is still loading.
+    cancel: CancellationToken,
+    /// What has changed meanwhile. The session may have looked for its services before that.
+    renewals: Vec<Renewal>,
 }
 
 impl Engine {
@@ -84,7 +91,7 @@ impl Engine {
             if state.running.is_some() {
                 return Ok(self.status());
             }
-            state.starting = Some(cancel.clone());
+            state.starting = Some(Start { cancel: cancel.clone(), renewals: vec![] });
             // The lines of the last session make room for the new ones.
             state.session = None;
             (state.settings.clone(), state.glossary.clone())
@@ -108,13 +115,14 @@ impl Engine {
             opened = Session::open(ports, board, self.0.recordings.clone(), settings, glossary) => opened,
         };
         let mut state = self.state();
-        state.starting = None;
+        let renewals = state.starting.take().map(|start| start.renewals).unwrap_or_default();
         match opened {
             Ok(session) => {
                 state.session = Some(session.clone());
                 state.running = Some(priority);
                 // Changes that were made while the models loaded.
                 session.apply(state.settings.clone());
+                renewals.into_iter().for_each(|renewal| session.renew(renewal));
                 session.sample(state.sample);
                 session.book().glossary = state.glossary.clone();
                 self.supervise(session);
@@ -152,8 +160,8 @@ impl Engine {
     }
 
     async fn end(&self, patience: Duration, failure: Option<(Arc<Session>, AppError)>) {
-        if let Some(starting) = &self.state().starting {
-            starting.cancel();
+        if let Some(start) = &self.state().starting {
+            start.cancel.cancel();
         }
         // First come, first served: a start that was asked for later is not affected.
         let _gate = self.0.gate.lock().await;
@@ -193,11 +201,14 @@ impl Engine {
         }
     }
 
-    /// Something about a connection changed that the settings do not show: its key, its
-    /// address, or a model that was installed. The running session creates its services again.
-    pub fn renew(&self, connection_id: &str) {
-        if let Some(session) = self.session() {
-            session.renew(connection_id);
+    /// Something changed that the settings do not show. The running session creates the services again
+    /// that it concerns.
+    pub fn renew(&self, renewal: Renewal) {
+        let mut state = self.state();
+        if let Some(start) = &mut state.starting {
+            start.renewals.push(renewal);
+        } else if let Some(session) = &state.session {
+            session.renew(renewal);
         }
     }
 

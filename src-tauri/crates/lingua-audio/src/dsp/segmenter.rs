@@ -311,6 +311,13 @@ impl Segmenter {
         })
     }
 
+    /// [`Segmenter::fresh`] returns the open line from its beginning again, because somebody new listens.
+    pub fn repeat(&mut self) {
+        if let Some(open) = &mut self.open {
+            open.taken = 0;
+        }
+    }
+
     /// Finishes the open line, for example when the session stops.
     pub fn flush(&mut self, events: &mut Vec<SegmentEvent>) {
         if self.open.is_some() {
@@ -653,6 +660,18 @@ mod tests {
         assert!(taken[1..].iter().enumerate().all(|(i, t)| (t.1, t.2) == (frame_ms(i as u64 + 4), i as f32 + 4.0)));
         assert_eq!(taken.last().unwrap().0, 1, "the line is cut because it is too long");
         assert_eq!(finished(&events).len(), 1);
+    }
+
+    #[test]
+    fn somebody_new_hears_the_open_line_from_its_beginning() {
+        let mut s = Segmenter::new(SegmenterConfig::for_mode(LatencyMode::Balanced));
+        let mut hear = |level: f32| {
+            s.push(&[level; FRAME_LEN], true, &mut vec![]);
+            s.repeat();
+            s.fresh().map(|fresh| (fresh.start_ms, fresh.samples.len()))
+        };
+        assert_eq!(hear(0.1), Some((0, FRAME_LEN)));
+        assert_eq!(hear(0.1), Some((0, 2 * FRAME_LEN)));
     }
 
     #[test]

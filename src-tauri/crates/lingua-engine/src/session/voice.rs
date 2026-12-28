@@ -17,8 +17,8 @@ use lingua_types::{
     VoiceStatus, find_language,
 };
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -34,8 +34,8 @@ const LONGEST_VOICE_S: usize = 60;
 
 pub(crate) struct Voice {
     pub service: Service<dyn SpeechSynthesizer>,
-    /// Voices that speak the target language.
-    voices: Vec<lingua_types::Voice>,
+    /// Everything that the service offers, also what is not installed or speaks another language.
+    voices: Mutex<Arc<[lingua_types::Voice]>>,
     language: String,
     slots: Semaphore,
     breaker: Breaker,
@@ -93,9 +93,8 @@ impl Voice {
     async fn load(session: &Arc<Session>, service: Service<dyn SpeechSynthesizer>) -> AppResult<Arc<Self>> {
         let settings = session.settings();
         let language = settings.translation.target_language.clone();
-        let mut voices = service.worker.voices().await?;
-        voices.retain(|v| v.installed && v.speaks(&language));
-        if voices.is_empty() {
+        let voices = service.worker.voices().await?;
+        if !voices.iter().any(|v| v.installed && v.speaks(&language)) {
             let name = find_language(&language).map_or(language.as_str(), |l| l.name);
             let message = format!("{} has no voice for {name}.", service.info.name);
             // The languages of an online provider depend on its model.
@@ -110,7 +109,7 @@ impl Voice {
         let voice = Arc::new(Self {
             slots: Semaphore::new(if service.info.is_local { 1 } else { CLOUD_REQUESTS }),
             service,
-            voices,
+            voices: Mutex::new(voices.into()),
             language,
             breaker: Breaker::default(),
             messages: messages.clone(),
@@ -124,7 +123,7 @@ impl Voice {
             blocking(move || {
                 sound.open_voice(device, Box::new(move |event| drop(messages.send(Message::Player(event)))))
             }),
-            voice.service.worker.prepare(&first.voice_id),
+            async { if let Some(v) = first { voice.service.worker.prepare(&v.voice_id).await } else { Ok(()) } },
         )?;
         let speaker = Speaker {
             session: session.clone(),
@@ -166,6 +165,18 @@ impl Voice {
         self.send(Message::SettingsChanged);
     }
 
+    fn voices(&self) -> Arc<[lingua_types::Voice]> {
+        self.voices.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// More voices were installed. The user can choose one of them while the others go on speaking.
+    pub async fn look_again(&self) {
+        match self.service.worker.voices().await {
+            Ok(voices) => *self.voices.lock().unwrap_or_else(|e| e.into_inner()) = voices.into(),
+            Err(error) => tracing::warn!(%error, "the new voices are not known"),
+        }
+    }
+
     /// True while the default playback device stands in for the chosen one.
     pub fn is_replaced(&self) -> bool {
         self.is_replaced.load(Ordering::Relaxed)
@@ -185,19 +196,19 @@ impl Voice {
     pub fn cast(&self, speakers: &mut SpeakerTracker, settings: &Settings) -> bool {
         let preferred = settings.dubbing.voices.get(&self.language);
         let mode = settings.recognition.latency_mode;
-        settings.dubbing.auto_assign && speakers.cast(&self.voices, &self.language, preferred, mode)
+        settings.dubbing.auto_assign && speakers.cast(&self.voices(), &self.language, preferred, mode)
     }
 
-    /// The voice of a line: that of the speaker, else the one the user prefers.
-    fn choose(&self, speaker: Option<&SpeakerProfile>, settings: &Settings) -> VoiceRef {
-        let usable = |v: &&VoiceRef| self.voices.iter().any(|known| known.reference() == **v);
+    /// The voice of a line: that of the speaker, else the one the user prefers, else any.
+    fn choose(&self, speaker: Option<&SpeakerProfile>, settings: &Settings) -> Option<VoiceRef> {
+        let all = self.voices();
+        let voices: Vec<_> = all.iter().filter(|v| v.installed && v.speaks(&self.language)).collect();
+        let usable = |v: &&VoiceRef| voices.iter().any(|known| known.reference() == **v);
         let own = speaker.filter(|s| settings.dubbing.auto_assign || s.voice_locked).and_then(|s| s.voice.as_ref());
         let preferred = settings.dubbing.voices.get(&self.language);
-        own.filter(usable).or(preferred.filter(usable)).cloned().unwrap_or_else(|| {
-            let all: Vec<_> = self.voices.iter().collect();
-            let mode = settings.recognition.latency_mode;
-            pick_voice(&all, Gender::Unknown, None, &HashMap::new(), mode).unwrap_or_else(|| self.voices[0].reference())
-        })
+        let mode = settings.recognition.latency_mode;
+        let any = || pick_voice(&voices, Gender::Unknown, None, &HashMap::new(), mode);
+        own.filter(usable).or(preferred.filter(usable)).cloned().or_else(any)
     }
 
     /// What the line says now, and whose voice it has. `None` when there is nothing to say.
@@ -212,7 +223,7 @@ impl Voice {
             // Dots alone make no sound, and some services take money for them.
             text: line.translated_text.clone().filter(|t| t.chars().any(char::is_alphanumeric))?,
             language: self.language.clone(),
-            voice_id: self.choose(speaker, settings).voice_id,
+            voice_id: self.choose(speaker, settings)?.voice_id,
             tuning,
         };
         Some((request, line.id.clone(), line.end_ms))

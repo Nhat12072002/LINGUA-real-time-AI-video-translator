@@ -1,7 +1,9 @@
 //! Models on this computer: the list, downloads and deletion.
 
 use crate::{App, blocking};
+use lingua_engine::Renewal;
 use lingua_engine::ports::Events;
+use lingua_local::catalog;
 use lingua_types::{
     AppError, AppEvent, AppResult, DownloadState, EngineState, ErrorCode, LOCAL_CONNECTION_ID, LocalModel,
     LocalModelKind, ServiceKind, ServiceState, Settings, SetupStatus,
@@ -29,11 +31,11 @@ impl App {
     pub async fn download_models(&self, ids: Vec<String>) -> AppResult<()> {
         let app = self.clone();
         let progress = Arc::new(move |progress: lingua_types::DownloadProgress| {
-            let installed = progress.state == DownloadState::Installed;
+            let installed = (progress.state == DownloadState::Installed).then(|| catalog::find(&progress.model_id));
             app.0.outbox.event(AppEvent::Download { progress });
-            if installed {
+            if let Some(model) = installed.flatten() {
                 // A running session can use the new model at once.
-                app.0.engine.renew(LOCAL_CONNECTION_ID);
+                app.0.engine.renew(Renewal::Model(model.kind));
             }
         });
         self.0.desk.runtime.models().download(&ids, progress)

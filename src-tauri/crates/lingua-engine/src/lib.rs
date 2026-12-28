@@ -23,3 +23,4 @@ pub mod text;
 
 pub use engine::Engine;
 pub use recordings::{Recording, Recordings};
+pub use session::Renewal;

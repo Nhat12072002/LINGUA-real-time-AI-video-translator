@@ -4,7 +4,9 @@ use super::{
     Breaker, Recognition, Session, Sketch, Slot, Translation, Voice, blocking, listen, listening_source, sketch,
     wants_translation,
 };
-use lingua_types::{ActiveService, AppResult, CaptureSource, NoticeLevel, Settings};
+use lingua_types::{
+    ActiveService, AppResult, CaptureSource, LOCAL_CONNECTION_ID, LocalModelKind, NoticeLevel, Settings,
+};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::oneshot;
@@ -15,25 +17,44 @@ const LOOK: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 1_000 }
 /// goes would tear the dialogue apart.
 const STEADY: u32 = 5;
 
+/// Something has changed that the settings do not show.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Renewal {
+    /// The key, the address or the models of a connection.
+    Connection(String),
+    /// A model of this kind was installed on this computer.
+    Model(LocalModelKind),
+}
+
+impl Renewal {
+    /// Whether a service of this connection, which works with these kinds of models, can be another one now.
+    fn concerns(&self, connection_id: &str, models: &[LocalModelKind]) -> bool {
+        match self {
+            Self::Connection(id) => id == connection_id,
+            Self::Model(kind) => connection_id == LOCAL_CONNECTION_ID && models.contains(kind),
+        }
+    }
+}
+
 /// Handles one change after the other. Changes that arrive meanwhile are taken together.
 ///
 /// `active` are the settings with which the services were opened. They can be out of date already.
 pub(super) async fn run(session: Arc<Session>, mut active: Arc<Settings>) {
     let mut changes = session.settings.subscribe();
-    let mut renewals = session.stale.subscribe();
+    let mut news = session.renewals.subscribe();
     let mut seen = 0;
     loop {
         let wanted = changes.borrow_and_update().clone();
-        let mut stale = vec![];
-        session.stale.send_if_modified(|connections| {
-            stale = std::mem::take(connections);
+        let mut renewals = vec![];
+        session.renewals.send_if_modified(|all| {
+            renewals = std::mem::take(all);
             false
         });
         // The voice may have been switched off and on again while something else was loading.
         let misses_voice = wanted.features.voice && matches!(session.voice(), Slot::Off);
         let work = async {
-            if wanted != active || !stale.is_empty() || misses_voice {
-                adopt(&session, &active, &wanted, &stale).await;
+            if wanted != active || !renewals.is_empty() || misses_voice {
+                adopt(&session, &active, &wanted, &renewals).await;
                 // The user expects to see the effect at once.
                 seen = STEADY;
             }
@@ -47,7 +68,7 @@ pub(super) async fn run(session: Arc<Session>, mut active: Arc<Settings>) {
         let changed = tokio::select! {
             _ = session.hush.cancelled() => return,
             changed = changes.changed() => changed,
-            changed = renewals.changed() => changed,
+            changed = news.changed() => changed,
             _ = tokio::time::sleep(LOOK) => Ok(()),
         };
         if changed.is_err() {
@@ -56,8 +77,8 @@ pub(super) async fn run(session: Arc<Session>, mut active: Arc<Settings>) {
     }
 }
 
-/// `stale` are connections that changed although the settings did not.
-async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, stale: &[String]) {
+/// Exchanges the services that the settings or `renewals` concern. All others go on with their work.
+async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, renewals: &[Renewal]) {
     let target_changed = old.translation.target_language != new.translation.target_language;
     if target_changed {
         let mut book = session.book();
@@ -66,16 +87,19 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, stale: &[
     }
 
     // These two decide about every service.
-    let general = |s: &Settings| (s.privacy.local_only, s.performance.threads);
-    let general = general(old) != general(new);
-    let is_stale = |service: &ActiveService| stale.contains(&service.connection_id);
+    let has_other_threads = old.performance.threads != new.performance.threads;
+    let general = has_other_threads || old.privacy.local_only != new.privacy.local_only;
+    let is_stale = |service: &ActiveService, models: &[LocalModelKind]| {
+        renewals.iter().any(|renewal| renewal.concerns(&service.connection_id, models))
+    };
 
     // The mode decides which model writes along, and without live text nobody does.
     let recognition = |s: &Settings| {
         let r = &s.recognition;
         (r.service.clone(), r.source_language.clone(), r.latency_mode, r.live_preview)
     };
-    if general || recognition(old) != recognition(new) || is_stale(&session.recognition().service.info) {
+    let models = [LocalModelKind::Recognition, LocalModelKind::InstantText];
+    if general || recognition(old) != recognition(new) || is_stale(&session.recognition().service.info, &models) {
         change_recognition(session, new).await;
     }
     let listening = |s: &Settings| (s.recognition.latency_mode, s.recognition.voice_threshold.to_bits());
@@ -84,7 +108,8 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, stale: &[
     }
     let wanted = new.recognition.identify_speakers;
     // The model for this may have been installed just now.
-    if wanted != old.recognition.identify_speakers || (wanted && !stale.is_empty() && session.identifier().is_none()) {
+    if wanted != old.recognition.identify_speakers || (wanted && !renewals.is_empty() && session.identifier().is_none())
+    {
         let identifier = wanted.then(|| session.ports.services.speaker_identifier(new)).flatten();
         session.stages_mut().identifier = identifier;
     }
@@ -94,16 +119,18 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, stale: &[
         (s.recognition.latency_mode, target, source)
     };
     let translation = |s: &Settings| (wants_translation(s), s.translation.service.clone(), model(s));
+    let models = [LocalModelKind::Translation, LocalModelKind::QuickTranslation];
     let renewed = match session.translation() {
-        Slot::On(stage) => is_stale(&stage.service.info),
-        Slot::Broken(_) => !stale.is_empty(),
+        Slot::On(stage) => is_stale(&stage.service.info, &models),
+        Slot::Broken(_) => !renewals.is_empty(),
         Slot::Off => false,
     };
     if general || renewed || translation(old) != translation(new) {
         change_translation(session, new).await;
     }
     let drafts = |s: &Settings| (wants_translation(s), s.recognition.live_preview, model(s));
-    if general || !stale.is_empty() || drafts(old) != drafts(new) {
+    let has_new_pack = renewals.iter().any(|r| r.concerns(LOCAL_CONNECTION_ID, &[LocalModelKind::QuickTranslation]));
+    if general || has_new_pack || drafts(old) != drafts(new) {
         let sketch = Sketch::open(sketch::wanted(session, new)).await;
         session.stages_mut().sketch = sketch;
         session.new_words.notify_one();
@@ -115,13 +142,18 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, stale: &[
         (s.features.voice, s.dubbing.service.clone(), speaker.clone(), language.clone())
     };
     let renewed = match session.voice() {
-        Slot::On(stage) => is_stale(&stage.service.info),
-        Slot::Broken(_) => !stale.is_empty() || old.dubbing != new.dubbing,
+        // Everybody hears when it breaks off, so it goes on whenever it can. An online voice that the
+        // user has just forbidden is silent already.
+        Slot::On(stage) => has_other_threads || is_stale(&stage.service.info, &[]),
+        Slot::Broken(_) => general || !renewals.is_empty() || old.dubbing != new.dubbing,
         Slot::Off => new.features.voice,
     };
-    if general || renewed || speech(old) != speech(new) {
+    if renewed || speech(old) != speech(new) {
         change_voice(session, new).await;
     } else if let Slot::On(voice) = session.voice() {
+        if is_stale(&voice.service.info, &[LocalModelKind::Voice]) {
+            voice.look_again().await;
+        }
         if (&old.dubbing, &old.audio) != (&new.dubbing, &new.audio) {
             voice.settings_changed();
         }
