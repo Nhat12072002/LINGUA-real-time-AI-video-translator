@@ -82,7 +82,13 @@ pub fn run() {
             commands::open_folder,
             commands::open_url,
         ])
-        .setup(|app| Ok(start(app.handle())?))
+        .setup(|app| {
+            if let Err(error) = start(app.handle()) {
+                tracing::error!(%error, "LINGUA cannot start");
+                fail(NO_WINDOW);
+            }
+            Ok(())
+        })
         .on_window_event(|window, event| match window.label() {
             main_window::MAIN => {
                 if let WindowEvent::CloseRequested { api, .. } = event {
@@ -139,6 +145,10 @@ fn start(handle: &AppHandle) -> tauri::Result<()> {
     });
     Ok(())
 }
+
+const NO_WINDOW: &str = "LINGUA could not open its window.\n\n\
+    It needs the Microsoft Edge WebView2 Runtime, which may be missing or damaged. Restart the computer. When that \
+    does not help, install the runtime from the website of Microsoft.";
 
 /// There is no window that could show the reason.
 fn fail(reason: &str) -> ! {
