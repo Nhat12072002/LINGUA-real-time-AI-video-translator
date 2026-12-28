@@ -372,6 +372,9 @@ pub struct Script {
     pub first_translation_ms: AtomicU32,
     pub loading_ms: AtomicU32,
     pub no_voices: AtomicBool,
+    /// The list of voices arrives only when this is not set any more.
+    pub hold_voices: AtomicBool,
+    /// Every service is online. Without it only those are that do not belong to the connection "local".
     pub is_cloud: AtomicBool,
     /// Translations wait as long as this is set.
     pub hold_translation: AtomicBool,
@@ -477,10 +480,14 @@ struct Worker(Arc<Script>, String);
 struct QuickWorker(Arc<Script>);
 
 impl FakeServices {
-    fn service<T: ?Sized>(&self, worker: Arc<T>, name: &str) -> Service<T> {
-        let is_local = !self.0.is_cloud.load(Ordering::Relaxed);
-        let info = ActiveService { connection_id: "local".into(), name: name.into(), model: None, is_local };
-        Service { worker, info }
+    /// Refuses online services like the application, when the user does not want them.
+    fn service<T: ?Sized>(&self, worker: Arc<T>, name: &str, id: &str, settings: &Settings) -> AppResult<Service<T>> {
+        let is_local = id == "local" && !self.0.is_cloud.load(Ordering::Relaxed);
+        if settings.privacy.local_only && !is_local {
+            return Err(problem(lingua_types::ErrorCode::ProviderNotConfigured));
+        }
+        let info = ActiveService { connection_id: id.into(), name: name.into(), model: None, is_local };
+        Ok(Service { worker, info })
     }
 }
 
@@ -489,23 +496,27 @@ impl Services for FakeServices {
         if let Some(error) = lock(&self.0.refuse_recognizer).take() {
             return Err(error);
         }
-        let name = settings.recognition.service.model.clone().unwrap_or("Ears".into());
-        Ok(self.service(Arc::new(Worker(self.0.clone(), name.clone())) as Arc<dyn SpeechRecognizer>, &name))
+        let choice = &settings.recognition.service;
+        let name = choice.model.clone().unwrap_or("Ears".into());
+        let worker = Arc::new(Worker(self.0.clone(), name.clone())) as Arc<dyn SpeechRecognizer>;
+        self.service(worker, &name, &choice.connection_id, settings)
     }
     fn translator(&self, settings: &Settings) -> AppResult<Service<dyn Translator>> {
         if let Some(error) = lock(&self.0.refuse_translator).take() {
             return Err(error);
         }
-        let name = settings.translation.service.model.clone().unwrap_or("Tongue".into());
-        Ok(self.service(Arc::new(Worker(self.0.clone(), name.clone())) as Arc<dyn Translator>, &name))
+        let choice = &settings.translation.service;
+        let name = choice.model.clone().unwrap_or("Tongue".into());
+        let worker = Arc::new(Worker(self.0.clone(), name.clone())) as Arc<dyn Translator>;
+        self.service(worker, &name, &choice.connection_id, settings)
     }
-    fn quick_translator(&self, _: &Settings) -> Option<Service<dyn Translator>> {
+    fn quick_translator(&self, settings: &Settings) -> Option<Service<dyn Translator>> {
         let name = lock(&self.0.quick).clone()?;
-        Some(self.service(Arc::new(QuickWorker(self.0.clone())) as Arc<dyn Translator>, &name))
+        self.service(Arc::new(QuickWorker(self.0.clone())) as Arc<dyn Translator>, &name, "local", settings).ok()
     }
-    fn synthesizer(&self, _: &Settings) -> AppResult<Service<dyn SpeechSynthesizer>> {
+    fn synthesizer(&self, settings: &Settings) -> AppResult<Service<dyn SpeechSynthesizer>> {
         let worker = Arc::new(Worker(self.0.clone(), "Voice".into())) as Arc<dyn SpeechSynthesizer>;
-        Ok(self.service(worker, "Voice"))
+        self.service(worker, "Voice", &settings.dubbing.service.connection_id, settings)
     }
     fn voice_detector(&self, _: &Settings) -> AppResult<Box<dyn VoiceDetector>> {
         Ok(Box::new(LoudnessDetector))
@@ -637,6 +648,9 @@ impl SpeechSynthesizer for Worker {
             license: None,
             favorite: false,
         };
+        while self.0.hold_voices.load(Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
         if self.0.no_voices.load(Ordering::Relaxed) {
             return Ok(vec![]);
         }

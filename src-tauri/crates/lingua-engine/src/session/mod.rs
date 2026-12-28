@@ -432,7 +432,8 @@ impl Session {
         self.settings.borrow().clone()
     }
 
-    /// Takes effect right away, or as soon as new services are ready.
+    /// Takes effect right away, or as soon as new services are ready. A voice that the user does not want
+    /// any more never waits for that.
     pub fn apply(&self, settings: Settings) {
         self.settings.send_if_modified(|current| {
             let changed = **current != settings;
@@ -441,6 +442,21 @@ impl Session {
             }
             changed
         });
+        let settings = self.settings();
+        self.board.update(|s| s.features = settings.features);
+        let mut stages = self.stages_mut();
+        if let Slot::On(voice) = &stages.voice
+            && !voice.is_wanted(&settings)
+        {
+            voice.silence();
+            stages.voice = Slot::Off;
+            self.board.update(|s| s.speech = None);
+        }
+    }
+
+    /// Completes when the user has forbidden online services.
+    async fn forbidden(&self) {
+        let _ = self.settings.subscribe().wait_for(|s| s.privacy.local_only).await;
     }
 
     pub fn renew(&self, connection_id: &str) {
@@ -635,7 +651,8 @@ impl Session {
     }
 
     /// Runs a request. While the provider cannot be reached it is repeated for as
-    /// long as the result would still be useful.
+    /// long as the result would still be useful. An online service gets nothing any more from the moment on
+    /// in which the user forbids it, and what is on its way is given up.
     async fn patiently<T, F>(
         &self,
         breaker: &Breaker,
@@ -647,26 +664,39 @@ impl Session {
         F: Future<Output = AppResult<T>>,
     {
         breaker.check()?;
-        loop {
-            match request().await {
-                Err(error) if error.code == ErrorCode::Offline && self.clock.now_ms() - line_end_ms < PATIENCE_MS => {
-                    self.board.update(|s| s.offline = true);
-                    tokio::select! {
-                        _ = self.cancel.cancelled() => return Err(AppError::cancelled()),
-                        _ = tokio::time::sleep(RETRY) => {}
+        let work = async {
+            loop {
+                match request().await {
+                    Err(error)
+                        if error.code == ErrorCode::Offline && self.clock.now_ms() - line_end_ms < PATIENCE_MS =>
+                    {
+                        self.board.update(|s| s.offline = true);
+                        tokio::select! {
+                            _ = self.cancel.cancelled() => return Err(AppError::cancelled()),
+                            _ = tokio::time::sleep(RETRY) => {}
+                        }
                     }
-                }
-                Err(error) => {
-                    breaker.observe(&error);
-                    return Err(error);
-                }
-                Ok(value) => {
-                    if !is_local {
-                        self.board.update(|s| s.offline = false);
+                    Err(error) => {
+                        breaker.observe(&error);
+                        return Err(error);
                     }
-                    return Ok(value);
+                    Ok(value) => {
+                        if !is_local {
+                            self.board.update(|s| s.offline = false);
+                        }
+                        return Ok(value);
+                    }
                 }
             }
+        };
+        tokio::select! {
+            biased;
+            // This must not end the session like a wrong key does. A service on this computer may be loading.
+            () = self.forbidden(), if !is_local => {
+                Err(AppError::new(ErrorCode::ProviderFailed, "Online services are switched off.")
+                    .with_hint("Choose a service on this computer, or allow online services in Settings, under Privacy."))
+            }
+            result = work => result,
         }
     }
 

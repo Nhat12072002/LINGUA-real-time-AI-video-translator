@@ -634,6 +634,130 @@ async fn work_continues_when_the_connection_returns() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_translator_that_was_forbidden_gets_nothing_more() {
+    let mut s = settings(false);
+    s.translation.service.connection_id = "cloud".into();
+    let (engine, fakes) = engine(&[&LINE[..], &[Gate], &LINE[..]].concat(), s.clone());
+    fakes.script.translations.lock().unwrap().push_back(problem(ErrorCode::Offline));
+    engine.start().await.unwrap();
+    eventually("the line is going to be sent again", || engine.status().offline).await;
+    s.privacy.local_only = true;
+    engine.apply(&s);
+    let line = |at: usize| engine.segments().get(at).cloned();
+    eventually("the line is given up", || line(0).is_some_and(|l| l.translation_status == TranslationStatus::Failed))
+        .await;
+    assert_eq!(line(0).unwrap().error.as_deref(), Some("Online services are switched off."));
+    assert_eq!(fakes.script.translated.lock().unwrap().len(), 1);
+
+    // It is not left alone for a while like a service with a wrong key.
+    s.privacy.local_only = false;
+    engine.apply(&s);
+    eventually("it is there again", || engine.status().translation.is_some_and(|t| !t.is_local)).await;
+    fakes.sound.go_on();
+    eventually("the next line is translated", || done(&engine, 1)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_ends_when_its_recogniser_is_forbidden() {
+    let mut s = settings(false);
+    s.recognition.service.connection_id = "cloud".into();
+    let (engine, fakes) = engine(&[&LINE[..], &[Speech(1_600)]].concat(), s.clone());
+    engine.start().await.unwrap();
+    let is_open = || fakes.recorder.activity().hearing_speech;
+    eventually("somebody says the second line", || done(&engine, 1) && is_open()).await;
+    s.privacy.local_only = true;
+    engine.apply(&s);
+    eventually("the session ends", || engine.status().state == EngineState::Failed).await;
+    assert_eq!(engine.status().error.unwrap().code, ErrorCode::ProviderNotConfigured);
+    assert_eq!(fakes.script.recognised.load(Ordering::Relaxed), 1, "the open line was sent as well");
+}
+
+/// Exchanges the recogniser for one that takes long to load.
+fn load_another_recogniser(engine: &Engine, fakes: &Fakes, s: &mut Settings) {
+    fakes.script.loading_ms.store(400, Ordering::Relaxed);
+    s.recognition.service = lingua_types::ServiceChoice { connection_id: "local".into(), model: Some("Slow".into()) };
+    engine.apply(s);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_user_forbids_does_not_wait_until_a_model_is_loaded() {
+    let mut s = settings(true);
+    s.recognition.service.connection_id = "cloud".into();
+    let (engine, fakes) = engine(&[&LINE[..], &[Gate], &LINE[..], &[Gate], &LINE[..]].concat(), s.clone());
+    engine.start().await.unwrap();
+    eventually("a spoken line", || fakes.sound.played.lock().unwrap().len() == 1).await;
+    load_another_recogniser(&engine, &fakes, &mut s);
+
+    s.features.voice = false;
+    s.privacy.local_only = true;
+    engine.apply(&s);
+    let status = engine.status();
+    assert!(status.speech.is_none() && !status.features.voice);
+    assert!(!status.recognition.unwrap().is_local, "the other model is ready too early for this test");
+    eventually("the player stops", || fakes.sound.silenced.load(Ordering::Relaxed) == 1).await;
+    fakes.sound.go_on();
+    let status = |at: usize| engine.segments().get(at).map(|l| (l.transcription_status, l.voice_status));
+    eventually("the next line is given up", || status(1).is_some()).await;
+    assert_eq!(status(1), Some((TranscriptionStatus::Failed, VoiceStatus::Off)));
+    assert_eq!(fakes.script.recognised.load(Ordering::Relaxed), 1);
+
+    eventually("the other model is ready", || engine.status().recognition.is_some_and(|r| r.is_local)).await;
+    fakes.sound.go_on();
+    eventually("the last line is recognised here", || done(&engine, 2)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_voice_that_is_switched_off_and_on_while_a_model_loads_comes_back() {
+    let mut s = settings(true);
+    let (engine, fakes) = engine(&[&[Gate], &LINE[..]].concat(), s.clone());
+    engine.start().await.unwrap();
+    load_another_recogniser(&engine, &fakes, &mut s);
+    for voice in [false, true] {
+        s.features.voice = voice;
+        engine.apply(&s);
+    }
+    eventually("the voice is there again", || engine.status().speech.is_some()).await;
+    fakes.sound.go_on();
+    eventually("a spoken line", || fakes.sound.played.lock().unwrap().len() == 1).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_voice_that_is_ready_too_late_stays_silent() {
+    let (engine, fakes) = engine(&[], settings(false));
+    engine.start().await.unwrap();
+    fakes.script.hold_voices.store(true, Ordering::Relaxed);
+    engine.apply(&settings(true));
+    eventually("the voice is wanted", || engine.status().features.voice).await;
+    // Long enough for the session to begin with it.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let mut s = settings(false);
+    s.translation.service.model = Some("Other".into());
+    engine.apply(&s);
+    fakes.script.hold_voices.store(false, Ordering::Relaxed);
+    let translator = || engine.status().translation.map(|t| t.name);
+    eventually("the next change is made", || translator().as_deref() == Some("Other")).await;
+    assert!(fakes.recorder.statuses().iter().all(|status| status.speech.is_none()));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_voice_that_is_forbidden_while_it_loads_is_given_up() {
+    let (engine, fakes) = engine(&[], settings(false));
+    engine.start().await.unwrap();
+    fakes.script.hold_voices.store(true, Ordering::Relaxed);
+    let mut s = settings(true);
+    s.dubbing.service.connection_id = "cloud".into();
+    engine.apply(&s);
+    eventually("the voice is wanted", || engine.status().features.voice).await;
+    // Long enough for the session to begin with it.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    s.privacy.local_only = true;
+    engine.apply(&s);
+    eventually("the reason", || !fakes.recorder.notices().is_empty()).await;
+    let codes: Vec<_> = fakes.recorder.notices().into_iter().map(|n| n.code).collect();
+    assert_eq!(codes, [Some(ErrorCode::ProviderNotConfigured)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_unusable_recogniser_ends_the_session_with_its_reason() {
     let (engine, fakes) = engine(&LINE, settings(false));
     fakes.script.is_cloud.store(true, Ordering::Relaxed);

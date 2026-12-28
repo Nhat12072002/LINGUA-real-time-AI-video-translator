@@ -29,8 +29,10 @@ pub(super) async fn run(session: Arc<Session>, mut active: Arc<Settings>) {
             stale = std::mem::take(connections);
             false
         });
+        // The voice may have been switched off and on again while something else was loading.
+        let misses_voice = wanted.features.voice && matches!(session.voice(), Slot::Off);
         let work = async {
-            if wanted != active || !stale.is_empty() {
+            if wanted != active || !stale.is_empty() || misses_voice {
                 adopt(&session, &active, &wanted, &stale).await;
                 // The user expects to see the effect at once.
                 seen = STEADY;
@@ -62,7 +64,6 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, stale: &[
         book.conversation.forget_translations();
         book.speakers.uncast();
     }
-    session.board.update(|s| s.features = new.features);
 
     // These two decide about every service.
     let general = |s: &Settings| (s.privacy.local_only, s.performance.threads);
@@ -115,7 +116,7 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, stale: &[
     let renewed = match session.voice() {
         Slot::On(stage) => is_stale(&stage.service.info),
         Slot::Broken(_) => !stale.is_empty(),
-        Slot::Off => false,
+        Slot::Off => new.features.voice,
     };
     if general || renewed || speech(old) != speech(new) {
         change_voice(session, new).await;
@@ -194,8 +195,15 @@ async fn change_voice(session: &Arc<Session>, settings: &Settings) {
     let opened = async { Voice::open(session, session.ports.services.synthesizer(settings)?).await };
     match opened.await {
         Ok(voice) => {
-            session.board.update(|s| s.speech = Some(voice.service.info.clone()));
-            session.stages_mut().voice = Slot::On(voice.clone());
+            {
+                let mut stages = session.stages_mut();
+                // The user may have changed their mind while it was loading.
+                if !voice.is_wanted(&session.settings()) {
+                    return voice.silence();
+                }
+                stages.voice = Slot::On(voice.clone());
+                session.board.update(|s| s.speech = Some(voice.service.info.clone()));
+            }
             let mut book = session.book();
             if voice.cast(&mut book.speakers, settings) {
                 session.publish_speakers(&book);

@@ -82,6 +82,15 @@ struct Audio {
 impl Voice {
     /// Loads the voice, opens the playback device and starts to wait for lines.
     pub async fn open(session: &Arc<Session>, service: Service<dyn SpeechSynthesizer>) -> AppResult<Arc<Self>> {
+        tokio::select! {
+            biased;
+            // The settings that forbid it will also say who speaks instead.
+            () = session.forbidden(), if !service.info.is_local => Err(AppError::cancelled()),
+            voice = Self::load(session, service.clone()) => voice,
+        }
+    }
+
+    async fn load(session: &Arc<Session>, service: Service<dyn SpeechSynthesizer>) -> AppResult<Arc<Self>> {
         let settings = session.settings();
         let language = settings.translation.target_language.clone();
         let mut voices = service.worker.voices().await?;
@@ -160,6 +169,11 @@ impl Voice {
     /// True while the default playback device stands in for the chosen one.
     pub fn is_replaced(&self) -> bool {
         self.is_replaced.load(Ordering::Relaxed)
+    }
+
+    /// Whether the user wants to hear it. An online voice must be silent when nothing may leave this computer.
+    pub fn is_wanted(&self, settings: &Settings) -> bool {
+        settings.features.voice && (self.service.info.is_local || !settings.privacy.local_only)
     }
 
     /// Ends the stage. The voice stops at once.
