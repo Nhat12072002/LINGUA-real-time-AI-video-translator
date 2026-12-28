@@ -4,7 +4,7 @@ use crate::{App, blocking};
 use lingua_engine::ports::Events;
 use lingua_types::{
     AppError, AppEvent, AppResult, DownloadState, EngineState, ErrorCode, LOCAL_CONNECTION_ID, LocalModel,
-    LocalModelKind, ServiceKind, ServiceState, SetupStatus,
+    LocalModelKind, ServiceKind, ServiceState, Settings, SetupStatus,
 };
 use std::sync::Arc;
 
@@ -43,7 +43,8 @@ impl App {
         self.0.desk.runtime.models().cancel(id);
     }
 
-    /// Frees the disk space of a model, and returns the new list.
+    /// Frees the disk space of a model, and returns the new list. A chosen model has to be installed,
+    /// so without it LINGUA chooses again from what is left.
     pub async fn delete_model(&self, id: String) -> AppResult<Vec<LocalModel>> {
         let models = self.list_local_models().await?;
         let Some(model) = models.into_iter().find(|m| m.id == id) else {
@@ -55,8 +56,23 @@ impl App {
         }
         self.stop_preview();
         self.0.desk.runtime.close(&id).await;
-        let store = self.0.desk.runtime.models().clone();
-        blocking(move || store.delete(&id).map(|()| store.list())).await
+        let translates = |settings: &Settings| self.0.desk.obstacle(settings, ServiceKind::Translation).is_none();
+        let translated = translates(&self.settings());
+        let (store, deleted) = (self.0.desk.runtime.models().clone(), id.clone());
+        let left = blocking(move || store.delete(&deleted).map(|()| store.list())).await?;
+        self.change_settings(|settings| {
+            // The quick translation needs a pack for the chosen languages.
+            let was_last_pack = translated && !translates(settings);
+            let (recognition, translation) = (&mut settings.recognition.service, &mut settings.translation.service);
+            for (choice, is_lost) in [(recognition, false), (translation, was_last_pack)] {
+                let is_here = choice.connection_id == LOCAL_CONNECTION_ID;
+                if is_here && (is_lost || choice.model.as_deref() == Some(id.as_str())) {
+                    choice.model = None;
+                }
+            }
+        })
+        .await?;
+        Ok(left)
     }
 
     fn is_in_use(&self, model: &LocalModel) -> bool {
@@ -72,5 +88,52 @@ impl App {
         };
         // Before a session has told what it uses, everything may be in use.
         status.state == EngineState::Starting || service.is_some_and(|s| s.connection_id == LOCAL_CONNECTION_ID)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::TestApp;
+    use lingua_local::catalog::CATALOG;
+    use std::fs::{self, File};
+
+    /// Files with the right names and sizes count as an installed model.
+    fn install(app: &App, id: &str) {
+        let entry = CATALOG.iter().find(|e| e.id == id).unwrap();
+        let folder = app.paths().models().join(id);
+        fs::create_dir_all(&folder).unwrap();
+        let mut files = vec![];
+        for file in entry.files {
+            File::create(folder.join(file.path)).unwrap().set_len(file.size).unwrap();
+            files.push(format!(r#"{{"path":"{}","size":{},"sha256":"{}"}}"#, file.path, file.size, file.sha256));
+        }
+        let manifest = format!(r#"{{"revision":"{}","files":[{}]}}"#, entry.revision, files.join(","));
+        fs::write(folder.join("model.json"), manifest).unwrap();
+    }
+
+    #[tokio::test]
+    async fn without_the_chosen_model_lingua_chooses_again() {
+        let test = TestApp::open();
+        let app = &test.app;
+        install(app, "quick-vi");
+        app.change_settings(|settings| {
+            settings.recognition.source_language = Some("en".into());
+            settings.recognition.service.model = Some("whisper-small".into());
+            settings.translation.target_language = "vi".into();
+            settings.translation.service.model = Some("quick".into());
+        })
+        .await
+        .unwrap();
+        for (deleted, recognition, translation) in [
+            ("quick-fr", Some("whisper-small"), Some("quick")),
+            ("whisper-small", None, Some("quick")),
+            ("quick-vi", None, None),
+        ] {
+            app.delete_model(deleted.into()).await.unwrap();
+            let settings = app.settings();
+            let chosen = (settings.recognition.service.model, settings.translation.service.model);
+            assert_eq!((chosen.0.as_deref(), chosen.1.as_deref()), (recognition, translation), "without {deleted}");
+        }
     }
 }

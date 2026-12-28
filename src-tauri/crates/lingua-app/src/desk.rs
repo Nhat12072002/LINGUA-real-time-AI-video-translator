@@ -188,7 +188,7 @@ impl Desk {
         }
     }
 
-    fn obstacle(&self, settings: &Settings, job: ServiceKind) -> Option<runtime::Obstacle> {
+    pub fn obstacle(&self, settings: &Settings, job: ServiceKind) -> Option<runtime::Obstacle> {
         let local = self.account(LOCAL_CONNECTION_ID);
         let general = local.as_ref().and_then(|a| a.connection.models.get(job));
         match job {
