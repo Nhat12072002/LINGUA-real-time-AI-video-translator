@@ -2,7 +2,7 @@ use super::{AudioCapture, CaptureControl, CaptureEvent, CaptureOutput, CaptureSt
 use crate::com::{ComGuard, wasapi_error};
 use crate::devices;
 use crate::dsp::resample::Resampler;
-use crate::dsp::{SPEECH_RATE, downmix};
+use crate::dsp::{SPEECH_RATE, downmix, peak};
 use crate::process::ProcessTable;
 use lingua_types::{AppError, AppResult, AudioDevice, CaptureInfo, CaptureSource, ErrorCode};
 use std::collections::VecDeque;
@@ -261,19 +261,23 @@ impl Makeup {
         if target == 1.0 && self.current == 1.0 {
             return;
         }
-        let step = (target - self.current) / samples.len().max(1) as f32;
+        // A sound that was not turned down, for example a notification of Windows, must not explode.
+        let highest = 1.0 / peak(samples);
+        let (from, to) = (self.current.min(highest), target.min(highest));
+        let step = (to - from) / samples.len().max(1) as f32;
+        self.current = from;
         for s in samples {
             self.current += step;
-            // Sound that was not turned down must not explode.
-            *s = (*s * self.current).clamp(-1.0, 1.0);
+            *s *= self.current;
         }
-        self.current = target;
+        self.current = to;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::dsp::testing::sine;
     use crate::process::testing::table;
 
     #[test]
@@ -307,6 +311,15 @@ mod tests {
         (0..4).for_each(|_| {
             packet(500.0);
         });
-        assert!(packet(500.0).iter().all(|s| *s == 1.0));
+        assert!(packet(500.0).iter().all(|s| (s - 1.0).abs() < 1e-3));
+    }
+
+    #[test]
+    fn a_sound_that_is_not_turned_down_keeps_its_shape() {
+        let chime = sine(1_000.0, 0.2, RATE as u32, 0.03);
+        let mut heard = chime.clone();
+        let mut m = Makeup::new(500.0);
+        heard.chunks_mut(480).for_each(|packet| m.apply(packet, 500.0));
+        assert!(heard.iter().zip(&chime).all(|(h, c)| (h - c * 5.0).abs() < 0.01), "{heard:?}");
     }
 }
