@@ -300,6 +300,11 @@ async fn a_test_says_what_is_wrong_with_a_connection() {
     let test = app.test_connection(server_at(&server.uri(), Some(KEY))).await.unwrap();
     assert!(!test.ok);
     assert_eq!(test.error.unwrap().code, ErrorCode::InvalidApiKey);
+    // Ollama answers other computers like this. A key would not help.
+    let ollama = MockServer::start().await;
+    answer(&ollama, "GET", "/v1/models", ResponseTemplate::new(403)).await;
+    let error = app.test_connection(server_at(&ollama.uri(), None)).await.unwrap().error.unwrap();
+    assert_eq!(error.message, "My server refused access.");
     // Nothing was saved, because this was only a test.
     assert!(app.bootstrap().connections.iter().all(|c| c.kind != ProviderKind::OpenAiCompatible));
     app.close().await;

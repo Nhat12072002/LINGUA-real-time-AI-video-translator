@@ -223,10 +223,8 @@ impl App {
             }
         };
         let latency_ms = started.elapsed().as_millis() as u32;
-        // A server refuses a request without a key like one with a wrong key.
-        let is_about_key = |error: &AppError| matches!(error.code, ErrorCode::InvalidApiKey | ErrorCode::MissingApiKey);
         let outcome = outcome.map_err(|error| match config.require_key() {
-            Err(missing) if is_about_key(&error) => missing.with_hint(
+            Err(missing) if error.code == ErrorCode::MissingApiKey => missing.with_hint(
                 "Enter the key of this provider. LINGUA never sends a key that was entered for another address.",
             ),
             _ => error,
