@@ -8,7 +8,16 @@ import type { SpeakerProfile, TranscriptSegment } from "@/types";
 import { type Density, useControls, useListState } from "./controls";
 import { copyText } from "./copy";
 import { Highlight } from "./highlight";
-import { canRetranslate, canSpeak, goesOn, isBeingTranslated, isBeingWritten, isSpeaking, isTargetLanguage } from "./line";
+import {
+  canRetranslate,
+  canSpeak,
+  goesOn,
+  isBeingTranslated,
+  isBeingWritten,
+  isOriginalOnly,
+  isSpeaking,
+  isTargetLanguage,
+} from "./line";
 import { LineActions } from "./line-actions";
 import { LineEditor } from "./line-editor";
 import { LineMarks, TranslationState, usePreview } from "./line-state";
@@ -76,14 +85,18 @@ export const TranscriptLine = memo(function TranscriptLine({
       return;
     }
     if (speaking || editing) return;
+    // A key that is held down acts once. The voice would start and stop, and the editor open and close, again and again.
+    const once = (action: () => void) => {
+      event.preventDefault();
+      if (!event.repeat) action();
+    };
     const copied = line.translatedText || line.originalText;
-    if (event.key === "Enter" || event.key === "F2") controls.openEditor(line.id);
-    else if (event.key === " " && preview !== null) controls.stop();
-    else if (event.key === " " && canSpeak(line)) controls.play(line);
+    if (event.key === "Enter" || event.key === "F2") once(() => controls.openEditor(line.id));
+    else if (event.key === " " && preview !== null) once(controls.stop);
+    else if (event.key === " " && canSpeak(line)) once(() => controls.play(line));
     else if (event.key === "c" && event.ctrlKey && window.getSelection()?.isCollapsed !== false && copied) {
-      void copyText(copied, line.translatedText ? "Translation copied" : "Original copied");
-    } else return;
-    event.preventDefault();
+      once(() => void copyText(copied, line.translatedText ? "Translation copied" : "Original copied"));
+    }
   };
 
   return (
@@ -202,8 +215,7 @@ function Texts({ line, busy, comfortable, onRetry }: TextsProps) {
   const original = <Highlight text={line.originalText} lineId={line.id} />;
   const speaking = isSpeaking(line);
 
-  // Spoken in the target language, or the translation is off: the original is all there is.
-  if (line.translationStatus === "skipped" && !line.translatedText && line.transcriptionStatus !== "failed" && !busy) {
+  if (isOriginalOnly(line) && !busy) {
     return (
       <>
         {isTargetLanguage(line) && <AlreadyTranslated code={line.targetLanguage} className={second} />}

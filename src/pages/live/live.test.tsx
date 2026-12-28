@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -16,8 +16,13 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(60);
   useSidebarState.setState(useSidebarState.getInitialState(), true);
+  // The first moment after a start or a stop is only over when a test says so.
+  vi.useFakeTimers({ toFake: ["performance"] });
 });
-afterEach(disconnect);
+afterEach(() => {
+  disconnect();
+  vi.useRealTimers();
+});
 
 type Options = NonNullable<Parameters<typeof startApp>[0]>;
 
@@ -73,9 +78,25 @@ it("starts, says that the first start takes a while, and can be cancelled", asyn
   expect(session()).toHaveTextContent("The first start can take about ten seconds");
   await act(() => backend.emit({ type: "status", status: exampleStatus("starting", { detail: "Loading the speech model" }) }));
   expect(session()).toHaveTextContent("Loading the speech model");
+  vi.advanceTimersByTime(1000);
   await user.click(button("Cancel"));
   expect(backend.argsOf("stop_session")).toHaveLength(1);
   await waitFor(() => expect(button("Start translating")).toBeEnabled());
+});
+
+it("does what the first click of a double click says, and not its opposite as well", async () => {
+  const { user, backend } = await openPage({
+    state: { status: exampleStatus("listening"), segments: [exampleLine()] },
+    commands: { stop_session: () => exampleStatus("idle"), start_session: () => new Promise(() => {}) },
+  });
+  await user.dblClick(button("Stop"));
+  expect(button("Start translating")).toBeEnabled();
+  expect(backend.argsOf("start_session")).toEqual([]);
+
+  vi.advanceTimersByTime(1000);
+  await user.dblClick(button("Start translating"));
+  expect(button("Cancel")).toBeEnabled();
+  expect(backend.argsOf("stop_session")).toHaveLength(1);
 });
 
 it("says what it listens to and which services get the sound and the text", async () => {
@@ -156,6 +177,18 @@ it("offers search and export only when there is a dialogue", async () => {
   expect(button("Export")).toBeEnabled();
 });
 
+it("goes from the timeline to a line of the transcript", async () => {
+  const segments = [1, 2, 3].map((sequence) =>
+    exampleLine({ id: `${sequence}`, sequence, startMs: sequence * 20_000, endMs: sequence * 20_000 + 2000 }),
+  );
+  await openPage({ state: { status: exampleStatus("idle"), segments } });
+  const timeline = screen.getByRole("img", { name: "Timeline from 0:00 to 3:00, 3 lines" });
+  // One pixel for each second.
+  timeline.getBoundingClientRect = () => new DOMRect(0, 0, 180, 28);
+  fireEvent.click(timeline, { clientX: 41 });
+  expect(document.activeElement).toHaveAttribute("data-line", "2");
+});
+
 it("shows a dash until something is measured, and marks lines that were given up", async () => {
   const { backend } = await openPage({ state: { status: exampleStatus("listening") } });
   expect(performance()).toHaveTextContent("Recognition–");
@@ -168,6 +201,16 @@ it("shows a dash until something is measured, and marks lines that were given up
   await act(() => backend.emit({ type: "status", status: exampleStatus("idle") }));
   expect(performance()).toHaveTextContent("Recognition335 ms");
   expect(performance()).not.toHaveTextContent("Processor");
+});
+
+it("does not call a time the slowest when single lines took longer", async () => {
+  const { backend } = await openPage({ state: { status: exampleStatus("listening") } });
+  const recognition = { lastMs: 3200, averageMs: 700, p95Ms: 1400, samples: 60 };
+  await act(() => backend.emit({ type: "metrics", metrics: { ...metrics, recognition } }));
+  expect(within(performance()).getByTitle(/^Time to understand a line/)).toHaveAttribute(
+    "title",
+    "Time to understand a line. Average 700 ms, last 3.2 s. The slowest 5% took 1.4 s or longer.",
+  );
 });
 
 it("has no numbers before the first session", async () => {

@@ -2,6 +2,7 @@ import { LoaderCircle, Play, Square } from "lucide-react";
 import type { CSSProperties } from "react";
 import { colorOf } from "@/components/avatar";
 import { IconButton } from "@/components/ui/button";
+import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { playSample, speaks, stopSample, useSampleState } from "@/stores/voices";
 import type { Voice } from "@/types";
@@ -40,7 +41,7 @@ export function VoicePreviewButton({ voice, language, text = null, size = "sm", 
         variant="secondary"
         size={size}
         tabIndex={tabIndex}
-        onClick={() => void playSample(voice, sampleLanguage(voice, language), text)}
+        onClick={onFirstClick(() => void playSample(voice, sampleLanguage(voice, language), text))}
         // Each voice has a colour of its own, which makes a long list easier to look through.
         style={{ "--voice": colorOf(voice.name) } as CSSProperties}
         className={cn(
@@ -58,7 +59,7 @@ export function VoicePreviewButton({ voice, language, text = null, size = "sm", 
       variant="secondary"
       size={size}
       tabIndex={tabIndex}
-      onClick={() => void stopSample()}
+      onClick={onFirstClick(() => void stopSample())}
       // Teal means that sound is live right now.
       className={cn(look, loading ? "[&_svg]:size-3.5 [&_svg]:animate-spin" : "border-teal/50 bg-teal/13 text-teal hover:bg-teal/20 [&_svg]:fill-current")}
     />

@@ -24,7 +24,7 @@ The running session (live translator): `<LiveTranscript search={search} />`. It 
 
 | Component or hook | Props | Purpose |
 | --- | --- | --- |
-| `LiveTranscript` | `density?` (`"comfortable"`), `search?`, `empty?`, `onActiveChange?(id)` | Lines of the running or the last session. Follows the newest line until the user scrolls up |
+| `LiveTranscript` | `density?` (`"comfortable"`), `search?`, `empty?`, `onActiveChange?(id)`, `ref?` | Lines of the running or the last session. Follows the newest line until the user scrolls up |
 | `StoredTranscript` | the same, `density?` (`"compact"`), and `segments`, `speakers`, `onChange(line)`, `onSpeaker(speaker)` | Lines from an array, in the order of the dialogue. It may be a part of the session |
 | `TranscriptSkeleton` | | Place of a stored transcript that is loading |
 | `useStoredSession(id)` | | Everything from `useAsync` with the `SessionDetail` as `data`, plus `onChange` and `onSpeaker`. Follows the events too, so a session that still runs stays current |
@@ -40,5 +40,5 @@ Good to know:
 - Everything a user can do with a line is built in: copy, edit, translate again, play the voice, change the speaker, add to the glossary. Errors are shown in place or as a toast.
 - `onChange` gets a line as the backend has saved it. Put it into your data, or the row keeps its old text. `useStoredSession` does that. A live transcript needs no callback, because its changes arrive as events.
 - Keep the line objects of `segments`. A row draws only when its object is another one, so never copy all lines for one change.
-- `onActiveChange` tells which row has the focus or had it last.
+- `onActiveChange` tells which row has the focus or had it last. The other way round, `ref.current.goTo(id)` brings a line on screen and gives its row the focus.
 - Keys on a row: arrows, Home and End move, Enter or F2 edits, Space plays and stops the voice, Ctrl+C copies the translation.

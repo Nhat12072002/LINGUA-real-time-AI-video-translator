@@ -49,7 +49,7 @@ export interface TranslationStateProps {
   line: TranscriptSegment;
   /** A new translation was asked for. */
   busy: boolean;
-  onRetry: () => void;
+  onRetry?: () => void;
 }
 
 /** Stands where the translation will be, and says why there is none. */
@@ -110,8 +110,9 @@ function voiceMark(line: TranscriptSegment, preview: ReturnType<typeof usePrevie
       return { icon: "dot", text: "Playing", tone: "live" };
     case "played":
       return { icon: Volume2, text: "Voice played", iconOnly: true };
+    // Too late, switched off, stopped, broken off: the state is the same, so the text fits all of them.
     case "skipped":
-      return { icon: VolumeX, text: "Voice skipped", detail: "It came too late to be useful" };
+      return { icon: VolumeX, text: "Voice skipped", detail: "This line was not spoken, or not to its end" };
     case "failed":
       return { icon: VolumeX, text: "Voice failed", detail: line.error ?? undefined, tone: "warning" };
     case "off":

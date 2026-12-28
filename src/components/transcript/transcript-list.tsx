@@ -3,10 +3,12 @@ import { ArrowDown } from "lucide-react";
 import {
   type KeyboardEvent,
   type ReactNode,
+  type Ref,
   type RefObject,
   useCallback,
   useDeferredValue,
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -14,6 +16,7 @@ import {
 } from "react";
 import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
+import { useStrayPress } from "@/lib/click";
 import { formatNumber } from "@/lib/format";
 import type { SpeakerProfile, TranscriptSegment } from "@/types";
 import { ControlsContext, type Density, type ListControls } from "./controls";
@@ -24,10 +27,17 @@ import { findLines } from "./search";
 const NEAR_END = 24;
 /** First guess of the height of a row, until it is measured. */
 const ROW_HEIGHT: Record<Density, number> = { comfortable: 94, compact: 62 };
-/** Keeps the line a user goes to away from the edge. */
+/** The button "Jump to latest" lies this close to the lower edge. A line that the user goes to stays above it. */
 const EDGE = 48;
 
+/** For another part of the page that shows the same lines. */
+export interface TranscriptHandle {
+  /** Brings a line on screen and gives its row the focus. */
+  goTo: (id: string) => void;
+}
+
 export interface TranscriptListProps {
+  ref?: Ref<TranscriptHandle>;
   controls: ListControls;
   ids: readonly string[];
   /** The lines to search in. Empty while nothing is searched. */
@@ -44,9 +54,11 @@ export interface TranscriptListProps {
 export function TranscriptList(props: TranscriptListProps) {
   const { controls, ids, empty, speakers } = props;
   const focusLine = useRef<(id: string) => void>(() => {});
+  // Behind a button like "Jump to latest" is text. The press would mark a word, and marked text stops the list.
+  const onMouseDown = useStrayPress((event) => event.preventDefault());
   return (
     <ControlsContext value={controls}>
-      <div className="@container relative h-full min-h-0">
+      <div className="@container relative h-full min-h-0" onMouseDown={onMouseDown}>
         {ids.length === 0 ? (
           <div className="flex h-full items-center justify-center overflow-y-auto">{empty}</div>
         ) : (
@@ -60,6 +72,7 @@ export function TranscriptList(props: TranscriptListProps) {
 
 /** Only the rows on screen exist. Each one is measured, because their heights differ. */
 function Rows({
+  ref,
   controls,
   ids,
   searched,
@@ -77,8 +90,9 @@ function Rows({
   const editing = useStore(state, (s) => s.editing);
   const menuOpen = useStore(state, (s) => s.menuOpen);
   const selecting = useSelectionInside(scroller);
+  const writing = active !== null && editing.includes(active);
   // Nothing moves on its own while the user works with a row or selects text.
-  const follows = live && !menuOpen && !selecting && editing.length === 0;
+  const follows = live && !menuOpen && !selecting && !writing;
 
   const lastId = ids.at(-1) ?? "";
   const entry = active !== null && indexes.has(active) ? active : ((live ? lastId : ids[0]) ?? "");
@@ -94,7 +108,6 @@ function Rows({
     overscan: 6,
     paddingStart: 8,
     paddingEnd: 16,
-    scrollPaddingStart: EDGE,
     scrollPaddingEnd: EDGE,
     anchorTo: follows ? "end" : "start",
     followOnAppend: follows,
@@ -141,14 +154,23 @@ function Rows({
   // The row may only exist after the next render.
   useLayoutEffect(focusWanted);
 
-  const goTo = (id: string) => {
+  /** Puts a row in the middle, unless all of it can be read where it is. */
+  const show = (index: number) => {
+    const row = virtualizer.measurementsCache[index];
+    const top = virtualizer.scrollOffset ?? 0;
+    const bottom = top + (scroller.current?.clientHeight ?? 0) - EDGE;
+    if (!row || row.start < top || row.end > bottom) virtualizer.scrollToIndex(index, { align: "center" });
+  };
+
+  const goTo = (id: string, bring: (index: number) => void) => {
     const index = indexes.get(id);
     if (index === undefined) return;
     wanted.current = id;
     state.setState({ active: id });
-    virtualizer.scrollToIndex(index);
+    bring(index);
     focusWanted();
   };
+  useImperativeHandle(ref, () => ({ goTo: (id) => goTo(id, show) }));
   useLayoutEffect(() => {
     focusLine.current = focusRow;
   });
@@ -162,12 +184,7 @@ function Rows({
     searched,
     firstVisible: () => virtualizer.range?.startIndex ?? 0,
     indexes,
-    show: (index) => {
-      const row = virtualizer.measurementsCache[index];
-      const top = virtualizer.scrollOffset ?? 0;
-      const height = scroller.current?.clientHeight ?? 0;
-      if (!row || row.start < top || row.end > top + height) virtualizer.scrollToIndex(index, { align: "center" });
-    },
+    show,
   });
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -177,7 +194,8 @@ function Rows({
     if (next === undefined) return;
     event.preventDefault();
     const id = ids[next];
-    if (id !== undefined) goTo(id);
+    // Row by row the list moves only as far as it has to.
+    if (id !== undefined) goTo(id, (row) => virtualizer.scrollToIndex(row));
   };
 
   return (
@@ -220,6 +238,8 @@ function Rows({
             size="sm"
             className="fade-in-0 slide-in-from-bottom-1 pointer-events-auto animate-in rounded-full bg-popup px-3.5 shadow-popup duration-150"
             onClick={() => {
+              // Marked text would keep the list from following again.
+              document.getSelection()?.removeAllRanges();
               // This button is about to disappear, and the focus with it.
               wanted.current = lastId;
               state.setState({ active: lastId });

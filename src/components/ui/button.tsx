@@ -1,6 +1,6 @@
 import { cva, type VariantProps } from "class-variance-authority";
 import type { LucideIcon } from "lucide-react";
-import type { ComponentProps, MouseEvent } from "react";
+import type { ComponentProps, KeyboardEvent, MouseEvent } from "react";
 import { cn } from "@/lib/cn";
 import { Spinner } from "./spinner";
 import { Tooltip, type TooltipProps } from "./tooltip";
@@ -41,6 +41,11 @@ const ignoreClick = (event: MouseEvent) => {
   event.stopPropagation();
 };
 
+/** A key that is held down presses a button once, because the button may have become its opposite meanwhile. */
+const pressOnce = (event: KeyboardEvent) => {
+  if (event.key === "Enter" && event.repeat) event.preventDefault();
+};
+
 export function Button({
   variant,
   size,
@@ -57,6 +62,7 @@ export function Button({
       type={type}
       className={cn(button({ variant, size }), className)}
       onClick={busy ? ignoreClick : onClick}
+      onKeyDown={pressOnce}
       aria-busy={busy || undefined}
       aria-disabled={busy || undefined}
       {...props}
@@ -106,6 +112,7 @@ export function IconButton({
         aria-busy={busy || undefined}
         aria-disabled={off || undefined}
         onClick={off ? ignoreClick : onClick}
+        onKeyDown={pressOnce}
         className={cn(
           button({ variant, size }),
           size === "sm" ? "w-7 px-0" : "w-8.5 px-0",

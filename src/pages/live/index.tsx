@@ -1,9 +1,13 @@
 import { PanelRight, Play, Square } from "lucide-react";
+import { useRef } from "react";
 import { SpeedOffer } from "@/components/models/speed-offer";
 import { Page } from "@/components/page";
+import type { TranscriptHandle } from "@/components/transcript/transcript-list";
 import { Button, IconButton } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { AiVoiceNote } from "@/components/voices/ai-voice-note";
+import { onFirstClick } from "@/lib/click";
+import { cn } from "@/lib/cn";
 import { useBackend } from "@/stores/backend";
 import { useSession } from "@/stores/session";
 import { useSettings } from "@/stores/settings";
@@ -16,6 +20,7 @@ import { Sidebar } from "./sidebar";
 import { useSidebar } from "./sidebar-state";
 import { useSound } from "./sound";
 import { Stage, useStartKeys } from "./stage";
+import { Timeline } from "./timeline";
 import { Toolbar } from "./toolbar";
 
 export default function LivePage() {
@@ -25,6 +30,7 @@ export default function LivePage() {
   const { isOpen, toggle } = useSidebar();
   const isEmpty = useBackend((backend) => backend.lineIds.length === 0);
   const hasVoice = useSettings((settings) => settings.features.voice);
+  const transcript = useRef<TranscriptHandle>(null);
   // A dialogue that is already there is worth more room than the way to the next one.
   const showsNeeds = !active && isEmpty && missing.length > 0;
   return (
@@ -52,7 +58,8 @@ export default function LivePage() {
           <Stage sound={sound} />
           <Problems sound={sound} showNeeds={!showsNeeds} />
           {!active && <SpeedOffer className="shrink-0" />}
-          {showsNeeds ? <Needs /> : <Dialogue sound={sound} />}
+          {showsNeeds ? <Needs /> : <Dialogue sound={sound} transcript={transcript} />}
+          <Timeline onGoTo={(id) => transcript.current?.goTo(id)} />
           <Performance />
           {hasVoice && !isOpen && <AiVoiceNote className="shrink-0" />}
         </Page>
@@ -62,6 +69,9 @@ export default function LivePage() {
   );
 }
 
+/** As wide as its longest text, so that no other button moves under the mouse when the text changes. */
+const START_WIDTH = "min-w-45";
+
 function StartButton() {
   const { starting, stopping, active, start, stop } = useSession();
   const { missing } = useSetup();
@@ -70,7 +80,14 @@ function StartButton() {
     return (
       <Tooltip label={keys && "Start"} shortcut={keys}>
         {/* The page says what is missing. */}
-        <Button variant="primary" size="lg" icon={Play} disabled={missing.length > 0} onClick={() => void start()}>
+        <Button
+          variant="primary"
+          size="lg"
+          icon={Play}
+          disabled={missing.length > 0}
+          className={START_WIDTH}
+          onClick={onFirstClick(() => void start())}
+        >
           Start translating
         </Button>
       </Tooltip>
@@ -83,8 +100,8 @@ function StartButton() {
         size="lg"
         icon={starting ? undefined : Square}
         busy={stopping}
-        className={stopping ? undefined : "[&_svg]:size-3.5 [&_svg]:fill-current"}
-        onClick={() => void stop()}
+        className={cn(START_WIDTH, !stopping && "[&_svg]:size-3.5 [&_svg]:fill-current")}
+        onClick={onFirstClick(() => void stop())}
       >
         {starting ? "Cancel" : stopping ? "Stopping" : "Stop"}
       </Button>

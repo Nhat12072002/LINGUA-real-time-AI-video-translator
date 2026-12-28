@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { IconButton, type IconButtonProps } from "@/components/ui/button";
 import { DropdownMenu, type MenuAction } from "@/components/ui/dropdown-menu";
+import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import type { GlossaryInput, TranscriptSegment } from "@/types";
 import { useControls, useHoldList, useListState } from "./controls";
@@ -105,10 +106,24 @@ export function LineActions({ line, tabbable, className }: { line: TranscriptSeg
   return (
     <div role="group" aria-label="Actions" className={cn("flex items-center", className)}>
       {preview !== null ? (
-        <IconButton icon={Square} size="sm" label="Stop voice" shortcut="Space" tabIndex={tabIndex} onClick={controls.stop} />
+        <IconButton
+          icon={Square}
+          size="sm"
+          label="Stop voice"
+          shortcut="Space"
+          tabIndex={tabIndex}
+          onClick={onFirstClick(controls.stop)}
+        />
       ) : (
         speakable && (
-          <IconButton icon={Play} size="sm" label="Play voice" shortcut="Space" tabIndex={tabIndex} onClick={() => controls.play(line)} />
+          <IconButton
+            icon={Play}
+            size="sm"
+            label="Play voice"
+            shortcut="Space"
+            tabIndex={tabIndex}
+            onClick={onFirstClick(() => controls.play(line))}
+          />
         )
       )}
       {(translatedText || hasOriginal) && (

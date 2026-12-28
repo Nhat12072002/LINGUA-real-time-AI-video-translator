@@ -1,5 +1,5 @@
 /** Which lines of a session the editor shows. */
-import { isCorrected } from "@/components/transcript/line";
+import { hasFailed, isCorrected } from "@/components/transcript/line";
 import { formatNumber } from "@/lib/format";
 import { speakerName } from "@/stores/hooks";
 import type { SpeakerProfile, TranscriptSegment } from "@/types";
@@ -7,14 +7,12 @@ import type { SpeakerProfile, TranscriptSegment } from "@/types";
 /** A speaker id, or one of the fixed choices. */
 export type LineFilter = "all" | "problems" | "corrected" | "nobody" | (string & {});
 
-const hasProblem = (line: TranscriptSegment) => line.transcriptionStatus === "failed" || line.translationStatus === "failed";
-
 export function belongsTo(filter: LineFilter, line: TranscriptSegment): boolean {
   switch (filter) {
     case "all":
       return true;
     case "problems":
-      return hasProblem(line);
+      return hasFailed(line);
     case "corrected":
       return isCorrected(line);
     case "nobody":

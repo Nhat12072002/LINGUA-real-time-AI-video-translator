@@ -1,5 +1,5 @@
 import { AudioLines, Captions } from "lucide-react";
-import { memo, type ReactNode, useMemo, useState } from "react";
+import { memo, type ReactNode, type Ref, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useBackend } from "@/stores/backend";
@@ -8,10 +8,11 @@ import type { TranscriptSegment } from "@/types";
 import { type Density, useCreateControls } from "./controls";
 import { createSearch, type TranscriptSearchState } from "./search";
 import { TranscriptLine } from "./transcript-line";
-import { TranscriptList } from "./transcript-list";
+import { type TranscriptHandle, TranscriptList } from "./transcript-list";
 
 /** What both kinds of transcript have in common. */
 export interface TranscriptOptions {
+  ref?: Ref<TranscriptHandle>;
   density?: Density;
   /** From `useTranscriptSearch()`, shared with a `<TranscriptSearch/>`. */
   search?: TranscriptSearchState;
@@ -30,7 +31,7 @@ export function LiveTranscript(options: TranscriptOptions) {
   return <LiveList key={session} {...options} />;
 }
 
-function LiveList({ density = "comfortable", search, empty, onActiveChange }: TranscriptOptions) {
+function LiveList({ ref, density = "comfortable", search, empty, onActiveChange }: TranscriptOptions) {
   const [ownSearch] = useState(createSearch);
   const usedSearch = search ?? ownSearch;
   // The answer of a command is not needed: every change arrives as an event.
@@ -44,6 +45,7 @@ function LiveList({ density = "comfortable", search, empty, onActiveChange }: Tr
 
   return (
     <TranscriptList
+      ref={ref}
       controls={controls}
       ids={ids}
       searched={searched}

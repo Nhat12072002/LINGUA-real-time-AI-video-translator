@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -67,6 +67,17 @@ it("plays a sample of one voice at a time and stops it", async () => {
   // The line of a transcript with the same voice is no sample.
   await act(() => backend.emit({ type: "voice_preview", voice: VOICES[0]!, segmentId: "a", state: "playing" }));
   expect(button("Calm", "Listen to Calm")).toBeInTheDocument();
+});
+
+it("plays a sample after a double click", async () => {
+  const { backend, sample } = await open();
+  await screen.findByRole("article", { name: "Calm" });
+  fireEvent.click(button("Calm", "Listen to Calm"), { detail: 1 });
+  await sample(VOICES[0]!, "loading");
+  fireEvent.click(button("Calm", "Cancel the sample of Calm"), { detail: 2 });
+  expect(backend.argsOf("stop_preview")).toEqual([]);
+  await userEvent.click(button("Calm", "Cancel the sample of Calm"));
+  expect(backend.argsOf("stop_preview")).toHaveLength(1);
 });
 
 it("shows the download of a model and what went wrong with it", async () => {

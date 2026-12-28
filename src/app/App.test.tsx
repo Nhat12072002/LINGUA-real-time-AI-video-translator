@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { showNotice } from "@/lib/notify";
 import { navigate } from "@/stores/router";
 import { disconnect, start } from "@/stores/start";
@@ -11,6 +12,7 @@ import { App } from "./App";
 import { describePrivacy } from "./CaptureIndicator";
 import { PageBoundary } from "./PageBoundary";
 import { preloadPages } from "./pages";
+import { TitleBar } from "./TitleBar";
 
 beforeEach(() => {
   // jsdom has no canvas. The meters then draw nothing.
@@ -52,6 +54,26 @@ it("says on every page what it listens to, and stops with one click", async () =
   await userEvent.click(screen.getByRole("button", { name: "Stop" }));
   expect(backend.argsOf("stop_session")).toHaveLength(1);
   await waitFor(() => expect(screen.queryByRole("group", { name: "Audio capture" })).not.toBeInTheDocument());
+});
+
+it("does not maximise the window after a double click on the stop button", async () => {
+  await startApp({ state: { status: exampleStatus("listening") } });
+  render(<TitleBar />, { wrapper: TooltipProvider });
+  // Tauri listens here. A second press that arrives maximises the window.
+  const arrived = vi.fn();
+  document.addEventListener("mousedown", arrived);
+  const bar = document.querySelector("[data-tauri-drag-region]")!;
+  try {
+    fireEvent.mouseDown(screen.getByRole("button", { name: "Stop" }), { detail: 1 });
+    fireEvent.mouseDown(bar, { detail: 2 });
+    expect(arrived).toHaveBeenCalledTimes(1);
+    // A double click on the bar itself still does it.
+    fireEvent.mouseDown(bar, { detail: 1 });
+    fireEvent.mouseDown(bar, { detail: 2 });
+    expect(arrived).toHaveBeenCalledTimes(3);
+  } finally {
+    document.removeEventListener("mousedown", arrived);
+  }
 });
 
 it("names the services that receive sound or text", () => {

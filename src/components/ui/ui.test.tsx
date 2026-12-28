@@ -72,6 +72,22 @@ it("ignores clicks while a button is busy, and keeps the focus on it", async () 
   expect(button).toHaveFocus();
 });
 
+it("presses a button once while the Enter key is held down", async () => {
+  const save = vi.fn();
+  const mark = vi.fn();
+  show(
+    <>
+      <Button onClick={save}>Save</Button>
+      <IconButton icon={Star} label="Mark" onClick={mark} />
+    </>,
+  );
+  await userEvent.tab();
+  await userEvent.keyboard("{Enter>3/}");
+  await userEvent.tab();
+  await userEvent.keyboard("{Enter>3/}{Enter}");
+  expect([save.mock.calls.length, mark.mock.calls.length]).toEqual([1, 2]);
+});
+
 it("explains an icon button also when it is disabled", async () => {
   const onClick = vi.fn();
   show(<IconButton icon={Star} label="Nothing to swap" disabled onClick={onClick} />);

@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createRef } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import * as format from "@/lib/format";
@@ -10,6 +11,7 @@ import type { SegmentPatch, SpeakerProfile, TranscriptSegment } from "@/types";
 import { LiveTranscript } from "./live-transcript";
 import { useTranscriptSearch } from "./search";
 import { StoredTranscript } from "./stored-transcript";
+import type { TranscriptHandle } from "./transcript-list";
 import { TranscriptSearch } from "./transcript-search";
 import { useStoredSession } from "./useStoredSession";
 
@@ -20,7 +22,10 @@ beforeEach(() => {
   vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(800);
   vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(60);
 });
-afterEach(disconnect);
+afterEach(() => {
+  disconnect();
+  vi.useRealTimers();
+});
 
 const speaker = (number: number, name: string | null = null): SpeakerProfile => ({
   id: `speaker-${number}`,
@@ -126,6 +131,17 @@ it("sends nothing when the editor is cancelled", async () => {
   expect(backend.argsOf("update_segment")).toEqual([]);
 });
 
+it("opens the editor once and saves once while Enter is held down", async () => {
+  const { user, backend } = await openStored([translated()]);
+  focusRow();
+  await user.keyboard("{Enter>2/}");
+  expect(field("Translation")).toHaveFocus();
+  await user.keyboard(" Nhanh lên{Enter>2/}");
+  await waitFor(() => expect(row()).toHaveFocus());
+  expect(row()).toHaveTextContent("Anh làm gì ở đây? Nhanh lên");
+  expect(backend.argsOf("update_segment")).toHaveLength(1);
+});
+
 it("keeps the text of the user when saving fails, also when Escape is pressed meanwhile", async () => {
   let fail: () => void = () => {};
   const { user } = await openStored([translated()], {
@@ -184,6 +200,33 @@ it("plays the voice of a line, stops it and creates it again", async () => {
   await openMenu(user);
   await choose(user, /Create voice again/);
   expect(backend.argsOf("speak_segment")[1]).toEqual({ id: "a", regenerate: true });
+});
+
+it("claims no reason for a voice that was skipped, because there are several", async () => {
+  await openStored([translated({ voiceStatus: "skipped" })]);
+  expect(within(row()).getByTitle("This line was not spoken, or not to its end")).toHaveTextContent("Voice skipped");
+});
+
+it("goes on playing after a double click and while the space bar is held down", async () => {
+  const voice = { connectionId: "local", voiceId: "v" };
+  const { user, backend } = await openStored([translated()], {
+    speak_segment: () => backend.emit({ type: "voice_preview", voice, segmentId: "a", state: "loading" }),
+  });
+  const press = (name: string, detail: number) =>
+    act(async () => fireEvent.click(within(row()).getByRole("button", { name }), { detail }));
+  await press("Play voice", 1);
+  await press("Stop voice", 2);
+  expect(backend.argsOf("stop_preview")).toEqual([]);
+  await press("Stop voice", 1);
+  expect(backend.argsOf("stop_preview")).toHaveLength(1);
+
+  await act(() => backend.emit({ type: "voice_preview", voice, segmentId: "a", state: "stopped" }));
+  await press("Play voice", 2);
+  expect(backend.argsOf("speak_segment")).toHaveLength(1);
+  focusRow();
+  await user.keyboard("{ >3/}");
+  expect(backend.argsOf("speak_segment")).toHaveLength(2);
+  expect(backend.argsOf("stop_preview")).toHaveLength(1);
 });
 
 it("asks before a translation that the user wrote is replaced", async () => {
@@ -264,13 +307,36 @@ it("moves between the lines with the arrow keys", async () => {
 
 async function openLive(segments: TranscriptSegment[]) {
   const backend = await startApp({ state: { status: exampleStatus("listening"), segments } });
+  const transcript = createRef<TranscriptHandle>();
   render(
     <TooltipProvider>
-      <LiveTranscript />
+      <LiveTranscript ref={transcript} />
     </TooltipProvider>,
   );
   const say = (line: TranscriptSegment) => act(() => backend.emit({ type: "segment", segment: line }));
-  return { backend, say };
+  return { backend, transcript, say };
+}
+
+/** The live list with the height of one row or more. jsdom does not scroll by itself. */
+async function openShortList(segments: TranscriptSegment[], height = 60) {
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(height);
+  vi.useFakeTimers();
+  const { transcript, say } = await openLive(segments);
+  const feed = screen.getByRole("feed");
+  const list = feed.firstElementChild as HTMLElement;
+  Object.defineProperty(feed, "scrollHeight", { get: () => Number.parseFloat(list.style.height) });
+  feed.scrollTo = (place?: ScrollToOptions | number) => {
+    feed.scrollTop = typeof place === "object" ? (place.top ?? 0) : 0;
+    feed.dispatchEvent(new Event("scroll"));
+  };
+  // A selection is reported a moment later, and the list needs some frames to arrive.
+  const settle = () => act(() => vi.advanceTimersByTime(500));
+  const next = async (sequence: number) => {
+    await say(translated({ id: `${sequence}`, sequence }));
+    settle();
+  };
+  settle();
+  return { transcript, feed, settle, next, end: () => feed.scrollHeight - feed.clientHeight };
 }
 
 it("draws only the row whose line has changed", async () => {
@@ -319,6 +385,76 @@ it("counts the lines that arrive while the user reads further up", async () => {
   await say(translated({ id: "b", sequence: 2 }));
   await say(translated({ id: "c", sequence: 3 }));
   expect(screen.getByRole("button", { name: "Jump to latest 2 new lines" })).toBeInTheDocument();
+});
+
+it.each([
+  [
+    "words are marked",
+    () => {
+      const words = screen.getByText("What are you doing here?").firstChild!;
+      window.getSelection()?.setBaseAndExtent(words, 0, words, 4);
+    },
+  ],
+  ["an editor is open", () => fireEvent.keyDown(row(), { key: "Enter" })],
+])("stands still while %s, and follows again after the jump to the latest line", async (_, work) => {
+  // Unlike a browser, jsdom removes the selection when a row gets the focus.
+  vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(() => {});
+  const { feed, settle, next, end } = await openShortList([translated()]);
+  act(work);
+  settle();
+  const before = feed.scrollTop;
+  await next(2);
+  await next(3);
+  expect(feed.scrollTop).toBe(before);
+  fireEvent.click(screen.getByRole("button", { name: /^Jump to latest/ }));
+  settle();
+  expect(feed.scrollTop).toBe(end());
+  await next(4);
+  expect(feed.scrollTop).toBe(end());
+});
+
+it("marks no word when the button of a double click is gone by the second press", async () => {
+  await openLive([translated()]);
+  const feed = screen.getByRole("feed");
+  Object.defineProperty(feed, "scrollHeight", { value: 2000 });
+  act(() => feed.dispatchEvent(new Event("scroll")));
+  const words = screen.getByText("What are you doing here?");
+  // The browser marks a word unless the press is cancelled. Marked text would keep the list from following.
+  fireEvent.mouseDown(screen.getByRole("button", { name: /^Jump to latest/ }), { detail: 1 });
+  expect(fireEvent.mouseDown(words, { detail: 2 })).toBe(false);
+  // Everywhere else a double click marks a word as usual.
+  expect(fireEvent.mouseDown(words, { detail: 1 })).toBe(true);
+  expect(fireEvent.mouseDown(words, { detail: 2 })).toBe(true);
+});
+
+const fortyLines = () =>
+  Array.from({ length: 40 }, (_, index) => translated({ id: `${index + 1}`, sequence: index + 1 }));
+
+it("goes to a line that another part of the page names, and stays there while the dialogue goes on", async () => {
+  const { transcript, feed, settle, next, end } = await openShortList(fortyLines());
+  expect(feed.scrollTop).toBe(end());
+  act(() => transcript.current?.goTo("5"));
+  settle();
+  expect(document.activeElement).toHaveAttribute("data-line", "5");
+  const there = feed.scrollTop;
+  expect(there).toBeLessThan(end() / 2);
+  await next(41);
+  expect(feed.scrollTop).toBe(there);
+  expect(document.activeElement).toHaveAttribute("data-line", "5");
+});
+
+it("moves the list only for a line that is out of sight or under the jump button", async () => {
+  const { transcript, feed, settle } = await openShortList(fortyLines(), 200);
+  const goTo = (id: string) => {
+    act(() => transcript.current?.goTo(id));
+    settle();
+    return feed.scrollTop;
+  };
+  // Three rows of 60 px have room, and this one is in the middle.
+  const before = goTo("5");
+  expect(goTo("4")).toBe(before);
+  // The button covers the lower half of the next one.
+  expect(goTo("6")).toBe(before + 60);
 });
 
 it("stays at the newest line when the list gets smaller", async () => {

@@ -4,6 +4,7 @@ import { Button, IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/input";
+import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { useBackend } from "@/stores/backend";
 import { useLanguage } from "@/stores/hooks";
@@ -41,6 +42,9 @@ export interface VoiceComparisonProps {
   language: string;
 }
 
+/** As wide as its longest text, so that no other button moves under the mouse when the text changes. */
+const PLAY_LOOK = "min-w-44 [&_svg]:fill-current";
+
 /** The same sentence with two to four voices, their facts side by side, and a button to choose the winner. */
 export function VoiceComparison({ voices: refs, onChange, language }: VoiceComparisonProps) {
   const { voices: known } = useVoices();
@@ -72,11 +76,11 @@ export function VoiceComparison({ voices: refs, onChange, language }: VoiceCompa
       </Field>
       <div className="-mt-3 flex items-center gap-2">
         {series ? (
-          <Button size="sm" icon={Square} onClick={() => void stopSample()} className="[&_svg]:fill-current">
+          <Button size="sm" icon={Square} onClick={onFirstClick(() => void stopSample())} className={PLAY_LOOK}>
             Stop
           </Button>
         ) : (
-          <Button size="sm" icon={Play} disabled={voices.length < 2} onClick={() => void playAll()} className="[&_svg]:fill-current">
+          <Button size="sm" icon={Play} disabled={voices.length < 2} onClick={onFirstClick(() => void playAll())} className={PLAY_LOOK}>
             Play one after the other
           </Button>
         )}

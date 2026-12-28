@@ -1,7 +1,9 @@
 import { AudioLines, Captions, Download, History, type LucideIcon, VolumeX } from "lucide-react";
+import type { Ref } from "react";
 import { ExportDialog } from "@/components/transcript/export-dialog";
 import { LiveTranscript } from "@/components/transcript/live-transcript";
 import { useTranscriptSearch } from "@/components/transcript/search";
+import type { TranscriptHandle } from "@/components/transcript/transcript-list";
 import { TranscriptSearch } from "@/components/transcript/transcript-search";
 import { Button, IconButton } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -13,7 +15,7 @@ import { useSettings } from "@/stores/settings";
 import type { Sound } from "./sound";
 
 /** The transcript of the running session or of the last one, with search and export. */
-export function Dialogue({ sound }: { sound: Sound }) {
+export function Dialogue({ sound, transcript }: { sound: Sound; transcript: Ref<TranscriptHandle> }) {
   const search = useTranscriptSearch();
   const { active } = useSession();
   const sessionId = useBackend((backend) => (backend.lineIds.length > 0 ? backend.lineSession : null));
@@ -42,7 +44,7 @@ export function Dialogue({ sound }: { sound: Sound }) {
         </header>
       )}
       <div className="min-h-0 flex-1">
-        <LiveTranscript search={search} empty={<Nothing sound={sound} />} />
+        <LiveTranscript ref={transcript} search={search} empty={<Nothing sound={sound} />} />
       </div>
     </Panel>
   );

@@ -118,7 +118,7 @@ export const SCENARIOS = {
         translation: { ...first.settings.translation, targetLanguage: "de" },
       },
       status: listening({
-        startedAt: data.NOW - 4 * 3_600_000,
+        startedAt: data.NOW - (data.longDialogue.at(-1)?.endMs ?? 0),
         capture: {
           source: { type: "application", processId: 4120, executable: "player.exe", name: data.LONG_NAME },
           label: data.LONG_NAME,

@@ -124,6 +124,32 @@ it("shows only the lines without a translation, and keeps one that was just corr
   expect(screen.getByRole("combobox", { name: "Lines to show" })).toHaveTextContent("Without translation (0)");
 });
 
+it("keeps what was typed when the line is filtered away and comes back", async () => {
+  const { user, backend } = await openStudio({ page: "studio", sessionId: "s1" });
+  const show = async (choice: RegExp) => {
+    await user.click(screen.getByRole("combobox", { name: "Lines to show" }));
+    await user.click(await screen.findByRole("option", { name: choice }));
+  };
+  const field = () => screen.getByRole("textbox", { name: "Translation" });
+  const edit = async () => {
+    const [row] = await rows();
+    act(() => row?.focus());
+    await user.keyboard("{Enter}");
+  };
+  await edit();
+  await user.type(field(), " Thật đấy");
+  await show(/Without translation/);
+  expect(screen.queryByRole("textbox", { name: "Translation" })).not.toBeInTheDocument();
+  await show(/All lines/);
+  expect(field()).toHaveValue("Anh quay lại rồi. Thật đấy");
+
+  // After the user has given it up, the editor starts with the saved text again.
+  await user.type(field(), "{Escape}");
+  await edit();
+  expect(field()).toHaveValue("Anh quay lại rồi.");
+  expect(backend.argsOf("update_segment")).toEqual([]);
+});
+
 it("shows the line that the user goes to as a subtitle", async () => {
   await openStudio({ page: "studio", sessionId: "s1" });
   const stage = await screen.findByRole("figure", { name: "The chosen line as a subtitle" });
@@ -150,6 +176,7 @@ it("offers a speaker only voices for the language of the session", async () => {
   const list = await screen.findByRole("listbox");
   expect(await within(list).findByRole("option", { name: /Sarah/ })).toBeInTheDocument();
   expect(within(list).queryByRole("option", { name: /Hans/ })).not.toBeInTheDocument();
+  expect(within(list).getByRole("option", { name: /^Automatic/ })).toHaveTextContent("The voice for Vietnamese");
   await user.click(within(list).getByRole("option", { name: /Sarah/ }));
   await waitFor(() =>
     expect(backend.argsOf("update_speaker")).toEqual([
@@ -165,6 +192,17 @@ it("edits the last session also when no history is kept, but does not offer what
   expect(await screen.findByText("Not saved")).toBeVisible();
   expect(await rows()).toHaveLength(3);
   expect(screen.queryByRole("button", { name: "More actions for this session" })).not.toBeInTheDocument();
+});
+
+it("says before the first session how long it can be edited when no history is kept", async () => {
+  const settings = defaultSettings();
+  settings.privacy.saveHistory = false;
+  const { user } = await openStudio(
+    { page: "studio" },
+    { state: { settings }, commands: { list_sessions: () => ({ sessions: [], total: 0 }) } },
+  );
+  await user.click(screen.getByRole("tab", { name: "Edit and export" }));
+  expect(await screen.findByText(/can be edited here until the next one starts or LINGUA is closed/)).toBeVisible();
 });
 
 it("says what to do without a session, and when a session was deleted", async () => {

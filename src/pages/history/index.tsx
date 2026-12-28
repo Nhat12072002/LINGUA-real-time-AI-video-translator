@@ -146,7 +146,7 @@ function NotSaving({ unsaved }: { unsaved: string | null }) {
         New sessions are not saved.{" "}
         <span className="text-ink-2">
           {unsaved
-            ? "The last one stays in the studio until you close LINGUA."
+            ? "The last one stays in the studio until the next session starts or LINGUA is closed."
             : "The ones below stay until you delete them."}
         </span>
       </p>
@@ -184,8 +184,8 @@ function NothingStored({ saving, unsaved }: { saving: boolean; unsaved: string |
       title="Your sessions are not saved"
       description={
         unsaved
-          ? "You have switched the history off. The last session stays in the studio until you close LINGUA."
-          : "You have switched the history off, so nothing is kept after LINGUA is closed. You can change that in the privacy settings."
+          ? "You have switched the history off. The last session stays in the studio until the next one starts or LINGUA is closed."
+          : "You have switched the history off, so a session is gone when the next one starts or LINGUA is closed. You can change that in the privacy settings."
       }
       action={
         <div className="flex gap-2">

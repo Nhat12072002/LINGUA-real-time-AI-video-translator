@@ -228,6 +228,16 @@ it("says that nothing is saved, and leads to the setting and to the last session
   expect(routerStore.getState().entries.at(-1)).toEqual({ page: "studio", sessionId: "last" });
 });
 
+it.each([
+  ["without any saved session", 0],
+  ["next to sessions that were saved before", 2],
+])("does not promise the last session for longer than it stays, %s", async (_, count) => {
+  const settings = defaultSettings();
+  settings.privacy.saveHistory = false;
+  await openHistory(count, { state: { settings, segments: [exampleLine({ sessionId: "last" })] } });
+  expect(await screen.findByText(/stays in the studio until the next (one|session) starts or LINGUA is closed/)).toBeVisible();
+});
+
 it("says when a session is gone, and when the history cannot be read", async () => {
   let broken = true;
   const { user } = await openHistory(1, {

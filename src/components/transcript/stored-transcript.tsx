@@ -26,6 +26,7 @@ export function StoredTranscript(props: StoredTranscriptProps) {
 }
 
 function StoredList({
+  ref,
   segments,
   speakers,
   onChange,
@@ -43,6 +44,7 @@ function StoredList({
 
   return (
     <TranscriptList
+      ref={ref}
       controls={controls}
       ids={ids}
       searched={segments}

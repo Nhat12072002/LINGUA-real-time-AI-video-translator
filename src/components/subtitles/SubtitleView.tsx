@@ -95,8 +95,8 @@ function Line({ line, settings }: { line: SubtitleLine; settings: SubtitleSettin
   const small = translation !== null || missing !== null;
 
   // Balancing the rows at the end would move words that somebody is reading.
-  const [wasWriting, setWasWriting] = useState(line.writing);
-  if (line.writing && !wasWriting) setWasWriting(true);
+  const translationGrew = useEver(line.writing);
+  const originalGrew = useEver(line.speaking);
 
   // The name belongs to the text that is on top at the moment.
   const nameOnTranslation = translation !== null && (settings.translationFirst || original === null);
@@ -106,7 +106,7 @@ function Line({ line, settings }: { line: SubtitleLine; settings: SubtitleSettin
       className="subtitles-slot"
       data-role="translation"
       data-writing={line.writing || undefined}
-      data-steady={wasWriting || undefined}
+      data-steady={translationGrew || undefined}
     >
       {nameOnTranslation && <Speaker name={speaker} />}
       {translation && <Text content={translation} />}
@@ -119,7 +119,13 @@ function Line({ line, settings }: { line: SubtitleLine; settings: SubtitleSettin
     </div>
   );
   const lower = original && (
-    <div key="original" className="subtitles-slot" data-role="original" data-small={small || undefined}>
+    <div
+      key="original"
+      className="subtitles-slot"
+      data-role="original"
+      data-small={small || undefined}
+      data-steady={originalGrew || undefined}
+    >
       {!nameOnTranslation && <Speaker name={speaker} />}
       <Text content={original} />
     </div>
@@ -137,6 +143,13 @@ function Line({ line, settings }: { line: SubtitleLine; settings: SubtitleSettin
       {settings.translationFirst ? [upper, lower] : [lower, upper]}
     </div>
   );
+}
+
+/** Whether something has been true at any time since the line appeared. */
+function useEver(value: boolean): boolean {
+  const [ever, setEver] = useState(value);
+  if (value && !ever) setEver(true);
+  return ever;
 }
 
 /** The layout writes the text into the page, because it may have to shorten it before the first paint. */
