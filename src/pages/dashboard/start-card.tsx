@@ -5,6 +5,7 @@ import { modeOf } from "@/components/controls/mode";
 import { Caution } from "@/components/controls/setting";
 import { keysOf } from "@/components/controls/shortcuts";
 import { LanguagePair } from "@/components/language-pair";
+import type { SetProgress } from "@/components/models/describe";
 import { TotalProgress, useModelSet } from "@/components/models/download-panel";
 import { useStartDownloads } from "@/components/models/store";
 import { Button } from "@/components/ui/button";
@@ -31,15 +32,15 @@ const RESULTS: Record<OperatingMode, (language: string) => string> = {
 export function StartCard({ sessions }: { sessions: readonly Session[] | undefined }) {
   const setup = useSetup();
   const { status } = useSession();
-  const download = useModelSet(setup.missingModels);
+  const { sum } = useModelSet(setup.missingModels);
   const { start: loadAgain } = useStartDownloads();
   const mode = useSettings((settings) => modeOf(settings.features));
   const target = useSettings((settings) => settings.translation.targetLanguage);
   const language = useLanguage(target)?.name ?? target;
   // Before the first check has finished nobody knows of a problem, and a normal start should not flicker.
   const blocked = setup.status !== null && !setup.ready;
-  const loading = blocked && download.sum.active > 0;
-  const failed = blocked ? download.sum.failed : [];
+  const loading = blocked && sum.active > 0;
+  const failed = blocked ? sum.failed : [];
   const reason = failed[0]?.error;
 
   return (
@@ -52,7 +53,7 @@ export function StartCard({ sessions }: { sessions: readonly Session[] | undefin
         sample={!blocked}
         text={
           blocked
-            ? whyBlocked(setup, download)
+            ? whyBlocked(setup, sum)
             : `Start LINGUA, then play a video in your browser or in a player. ${RESULTS[mode](language)}`
         }
         actions={blocked ? <SetupButton loading={loading} /> : <StartButton />}
@@ -67,7 +68,7 @@ export function StartCard({ sessions }: { sessions: readonly Session[] | undefin
         )}
         {loading && (
           <div className="mb-5">
-            <TotalProgress sum={download.sum} />
+            <TotalProgress sum={sum} />
           </div>
         )}
         <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-x-6 gap-y-3">
@@ -121,14 +122,13 @@ const SetupButton = ({ loading }: { loading: boolean }) => (
 );
 
 /** What is missing before the first translation. */
-function whyBlocked({ missing }: Setup, { models, sum }: ReturnType<typeof useModelSet>): string {
+function whyBlocked({ missing }: Setup, { active, idle, totalBytes, loadedBytes }: SetProgress): string {
   const problem = missing.find((state) => state.missingModels.length === 0)?.problem;
   if (problem) return `LINGUA cannot translate yet. ${problem.message}`;
-  // One that has failed or was cancelled does not arrive with the others.
-  if (sum.active > 0 && sum.active + sum.installed === models?.length) {
+  if (active > 0 && idle === 0) {
     return "You can start as soon as the download has finished. It goes on in the background.";
   }
-  const bytes = sum.totalBytes - sum.loadedBytes;
+  const bytes = totalBytes - loadedBytes;
   const size = bytes > 0 ? ` of ${formatBytes(bytes)}` : "";
   return `LINGUA needs a download${size} before it can translate. You download it once.`;
 }

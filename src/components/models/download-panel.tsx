@@ -60,8 +60,9 @@ function State({ model }: { model: LocalModel }) {
 }
 
 export function TotalProgress({ sum }: { sum: SetProgress }) {
-  const { loadedBytes, totalBytes, bytesPerSecond } = sum;
-  const remaining = formatRemaining(totalBytes - loadedBytes, bytesPerSecond);
+  const { loadedBytes, totalBytes, bytesPerSecond, idle } = sum;
+  // Nobody knows when a model arrives that is not on its way.
+  const remaining = idle === 0 ? formatRemaining(totalBytes - loadedBytes, bytesPerSecond) : null;
   return (
     <div>
       <Progress value={totalBytes === 0 ? null : loadedBytes / totalBytes} label="Download" />

@@ -127,7 +127,7 @@ async function openWithoutModels(translation: Partial<ServiceState> = {}) {
           state,
           downloadedBytes: 100_000_000,
           totalBytes: 500_000_000,
-          bytesPerSecond: 0,
+          bytesPerSecond: state === "downloading" ? 5_000_000 : 0,
           error: state === "failed" ? appError("offline", "The connection was lost.", "Check the internet connection.") : null,
         },
       }),
@@ -140,10 +140,13 @@ it("says why a download has failed, and tries it again", async () => {
   await report("listens", "downloading");
   await report("translates", "queued");
   expect(screen.getByText(SOON)).toBeInTheDocument();
+  expect(screen.getByText("About 3 min left")).toBeInTheDocument();
   await report("listens", "failed");
+  await report("translates", "downloading");
   // The other one still loads, but it is not enough.
   expect(screen.getByText("LINGUA needs a download of 900 MB before it can translate. You download it once.")).toBeInTheDocument();
   expect(screen.getByRole("progressbar")).toBeInTheDocument();
+  expect(screen.queryByText(/left$/)).not.toBeInTheDocument();
   expect(screen.getByRole("alert")).toHaveTextContent("The connection was lost.Check the internet connection.");
   await userEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect(backend.argsOf("download_models")).toEqual([{ ids: ["listens"] }]);
