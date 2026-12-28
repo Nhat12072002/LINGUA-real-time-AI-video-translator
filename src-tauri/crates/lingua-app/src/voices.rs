@@ -21,6 +21,8 @@ const REMEMBER_MS: i64 = 7 * 24 * 3_600_000;
 pub(crate) struct Listed {
     worker: Arc<dyn SpeechSynthesizer>,
     connection: Connection,
+    /// Other models have other voices, which speak other languages.
+    model: Option<String>,
     /// Ids the user has entered. The provider may accept a voice that it does not list.
     typed: Vec<String>,
     store: Arc<Store>,
@@ -36,10 +38,11 @@ impl Listed {
     pub fn new(
         worker: Arc<dyn SpeechSynthesizer>,
         connection: Connection,
+        model: Option<String>,
         typed: Vec<String>,
         store: Arc<Store>,
     ) -> Self {
-        Self { worker, connection, typed, store }
+        Self { worker, connection, model, typed, store }
     }
 
     /// The voices of this computer are asked for every time, because that costs nothing.
@@ -48,19 +51,19 @@ impl Listed {
     }
 
     async fn remembered(&self) -> AppResult<Option<(Vec<Voice>, i64)>> {
-        let (store, id) = (self.store.clone(), self.connection.id.clone());
-        let list = blocking(move || store.cached_voices(&id)).await?;
+        let (store, id, model) = (self.store.clone(), self.connection.id.clone(), self.model.clone());
+        let list = blocking(move || store.cached_voices(&id, model.as_deref())).await?;
         Ok(list.filter(|(voices, _)| !voices.is_empty()))
     }
 
     /// Asks the provider and remembers the answer.
     async fn ask(&self) -> AppResult<Vec<Voice>> {
         let mut voices = self.worker.voices().await?;
-        let (store, id) = (self.store.clone(), self.connection.id.clone());
+        let (store, id, model) = (self.store.clone(), self.connection.id.clone(), self.model.clone());
         let remember = !self.is_here();
         blocking(move || {
             if remember {
-                store.cache_voices(&id, &voices, unix_ms())?;
+                store.cache_voices(&id, model.as_deref(), &voices, unix_ms())?;
             }
             let favorites: HashSet<VoiceRef> = store.favorite_voices()?.into_iter().collect();
             for voice in &mut voices {

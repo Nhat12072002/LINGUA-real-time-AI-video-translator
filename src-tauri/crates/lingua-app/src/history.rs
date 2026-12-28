@@ -9,7 +9,7 @@ use lingua_store::export;
 use lingua_types::{
     AppError, AppResult, EngineState, ErrorCode, ExportOptions, GlossaryEntry, GlossaryInput, SegmentPatch, Session,
     SessionDetail, SessionPage, SessionQuery, Settings, SpeakerPatch, SpeakerProfile, TranscriptSegment,
-    TranslationStatus, UsageStatistics,
+    UsageStatistics,
 };
 use std::path::PathBuf;
 use tokio_util::sync::CancellationToken;
@@ -39,26 +39,21 @@ impl App {
     }
 
     pub async fn delete_session(&self, id: String) -> AppResult<()> {
-        self.0.journal.flush().await;
         if self.is_running(Some(&id)) {
             return Err(still_running());
         }
-        let gone = id.clone();
-        self.with_store(move |store| store.delete_session(&gone)).await?;
+        self.0.journal.forget(Some(&id)).await;
         self.0.engine.forget(Some(&id));
-        self.0.journal.forget(Some(&id));
-        Ok(())
+        self.with_store(move |store| store.delete_session(&id)).await
     }
 
     pub async fn delete_all_sessions(&self) -> AppResult<()> {
-        self.0.journal.flush().await;
         if self.is_running(None) {
             return Err(still_running());
         }
-        self.with_store(|store| store.delete_all_sessions()).await?;
+        self.0.journal.forget(None).await;
         self.0.engine.forget(None);
-        self.0.journal.forget(None);
-        Ok(())
+        self.with_store(|store| store.delete_all_sessions()).await
     }
 
     fn is_running(&self, id: Option<&str>) -> bool {
@@ -133,23 +128,30 @@ impl App {
         if let Some(line) = self.0.engine.edit(&id, &patch) {
             return Ok(line);
         }
-        self.change_stored(line, move |line| patch.apply(line)).await
+        self.change_stored(id, move |line| patch.apply(line)).await
     }
 
     async fn change_stored(
         &self,
-        mut line: TranscriptSegment,
-        edit: impl FnOnce(&mut TranscriptSegment),
+        id: String,
+        edit: impl FnOnce(&mut TranscriptSegment) + Send + 'static,
     ) -> AppResult<TranscriptSegment> {
-        let spoken = line.translated_text.clone();
-        edit(&mut line);
+        self.0.journal.flush().await;
+        let (line, spoken) = self
+            .with_store(move |store| {
+                let mut spoken = None;
+                let line = store.change_segment(&id, |line| {
+                    spoken.clone_from(&line.translated_text);
+                    edit(line);
+                })?;
+                Ok((line, spoken))
+            })
+            .await?;
         if line.translated_text != spoken {
             // The recording no longer says what the line says.
             self.0.engine.recordings().forget(&line.id);
         }
-        line.revision += 1;
-        line.updated_at = unix_ms();
-        self.with_store(move |store| store.save_segment(&line).map(|()| line)).await
+        Ok(line)
     }
 
     /// Translates a line again. In a running session the result arrives as an event.
@@ -157,15 +159,13 @@ impl App {
         if let Some(line) = self.0.engine.retranslate(&id) {
             return Ok(line);
         }
-        let line = self.line(&id).await?;
-        let translation = self.translate_again(&line).await?;
-        if let Some(line) = self.0.engine.set_translation(&id, &translation) {
+        let asked = self.line(&id).await?;
+        let translation = self.translate_again(&asked).await?;
+        if let Some(line) = self.0.engine.set_translation(&asked, &translation) {
             return Ok(line);
         }
-        self.change_stored(line, |line| {
-            line.translated_text = Some(translation);
-            line.translation_status = TranslationStatus::Done;
-            line.error = None;
+        self.change_stored(id, move |line| {
+            line.accept_translation(&asked, &translation);
         })
         .await
     }
@@ -283,4 +283,65 @@ impl App {
 
 fn still_running() -> AppError {
     AppError::new(ErrorCode::InvalidInput, "This session is still running.").with_hint("Stop the translation first.")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{TestApp, line, session, speaker};
+    use lingua_types::{ConnectionInput, ProviderKind, ServiceChoice, ServiceModels, TranslationStatus};
+    use tokio::runtime::Handle;
+    use wiremock::{Mock, MockServer, Request, ResponseTemplate, matchers::method};
+
+    const ANSWER: &str =
+        r#"{"choices":[{"message":{"role":"assistant","content":"Tàu đến muộn."},"finish_reason":"stop"}]}"#;
+
+    /// Translates a stored line again. The user changes it while the translator works.
+    async fn translated_again_during(patch: SegmentPatch) -> TranscriptSegment {
+        let (test, server) = (TestApp::open(), MockServer::start().await);
+        let (app, store) = (&test.app, &test.app.0.store);
+        let connection = ConnectionInput {
+            id: None,
+            kind: ProviderKind::OpenAiCompatible,
+            name: "My server".into(),
+            endpoint: Some(server.uri()),
+            region: None,
+            timeout_ms: 5_000,
+            max_retries: 0,
+            models: ServiceModels::default(),
+            api_key: None,
+        };
+        let connection_id = app.save_connection(connection).await.unwrap().id;
+        let service = ServiceChoice { connection_id, model: Some("llama".into()) };
+        app.change_settings(|s| s.translation.service = service).await.unwrap();
+
+        let line = TranscriptSegment { translated_text: Some("Old".into()), ..line("s", 1, "The ship is late.") };
+        store.save_session(&session("s")).unwrap();
+        store.save_speaker(&speaker("s", "Lan")).unwrap();
+        store.save_segment(&line).unwrap();
+        let (user, runtime, id) = (app.clone(), Handle::current(), line.id.clone());
+        let translator = move |_: &Request| {
+            let change = || runtime.block_on(user.update_segment(id.clone(), patch.clone())).unwrap();
+            std::thread::scope(|threads| threads.spawn(change).join().unwrap());
+            ResponseTemplate::new(200).set_body_raw(ANSWER, "application/json")
+        };
+        Mock::given(method("POST")).respond_with(translator).mount(&server).await;
+
+        let shown = app.retranslate_segment(line.id).await.unwrap();
+        assert_eq!(store.segment(&shown.id).unwrap(), shown);
+        shown
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_translator_does_not_replace_what_the_user_writes_meanwhile() {
+        let text = |text: &str| Some(text.to_owned());
+        let line = translated_again_during(SegmentPatch { speaker_id: text("s/speaker"), ..Default::default() }).await;
+        assert_eq!((line.translated_text, line.speaker_id), (text("Tàu đến muộn."), text("s/speaker")));
+
+        let line = translated_again_during(SegmentPatch { original_text: text("No."), ..Default::default() }).await;
+        assert_eq!((line.original_text.as_str(), line.translated_text), ("No.", text("Old")));
+
+        let line = translated_again_during(SegmentPatch { translated_text: text("Mine"), ..Default::default() }).await;
+        assert_eq!((line.translated_text, line.translation_status), (text("Mine"), TranslationStatus::Edited));
+    }
 }

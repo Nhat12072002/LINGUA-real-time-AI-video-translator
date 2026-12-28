@@ -160,6 +160,14 @@ A local voice speaks a line piece by piece, and the first piece is played while 
 
 Audio is never written to disk.
 
+A thread of its own writes the history (`lingua-app/src/journal.rs`), so the engine never waits for the disk. What the database cannot take, because the disk is full or another program uses the file, waits in memory and is tried again every few seconds. When the user switches the history on, the session that runs, or the last one, joins it with everything that was said so far.
+
+After a crash, the next start completes the session that was left open. It ends with its last line and gets a title, and a line that was not translated yet can be translated again.
+
+A damaged database must not keep LINGUA from starting. The start therefore reads every table that it cannot do without. When one of them is damaged, the file moves aside as `lingua.db.damaged-…`, a new one takes its place, and LINGUA says so.
+
+The voices of an online provider are remembered for a week. Another model has other voices, which speak other languages, so the list counts only for the model that it was fetched for.
+
 ## Windows and IPC
 
 There are two windows. `main` is the application. `overlay` shows the subtitles: transparent, always on top, without a taskbar entry, and it never takes the keyboard focus. Position and size are remembered. While the overlay is locked it can let the mouse through to the video.
@@ -224,6 +232,7 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 
 - `reset_settings` always goes through. When another program uses one of the default shortcuts, LINGUA only warns about it, as it does at the start.
 - `test_connection` works before a connection is saved. With an `id` and without a key it uses the stored key.
+- A stored key goes only to the address it was entered for: the same scheme, host and port. When `save_connection` gets another address and no key, the old key is deleted. An empty `apiKey` deletes it too.
 - `preview_voice` and `speak_segment` play through their own small player. While a session runs, its voice waits until the sample is over.
 - `pause_shortcuts` is for the field that records new keys: known ones would do their work instead of reaching the page.
 - `open_url` accepts only the addresses that LINGUA itself shows: pages of the providers and the models. Explorer opens them. A browser that LINGUA starts would be one of its child processes, and LINGUA does not listen to those.

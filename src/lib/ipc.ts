@@ -75,7 +75,7 @@ export const ipc = {
 
   saveConnection: (input: ConnectionInput) => call<Connection>("save_connection", { input }),
   deleteConnection: (id: string) => call("delete_connection", { id }),
-  /** Works before the connection is saved. With an id and no key, the stored key is used. */
+  /** Works before the connection is saved. With an id and no key, the stored key is used if it belongs to the address. */
   testConnection: (input: ConnectionInput) => call<ConnectionTest>("test_connection", { input }),
   listServiceModels: (connectionId: string, service: ServiceKind) =>
     call<ModelOption[]>("list_service_models", { connectionId, service }),

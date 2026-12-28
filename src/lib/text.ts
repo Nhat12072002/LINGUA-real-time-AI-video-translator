@@ -1,6 +1,12 @@
-/** Lower case without accents, so that "tieng viet" finds "Tiếng Việt". */
+/**
+ * Lower case without accents, so that "tieng viet" finds "Tiếng Việt". Quotation marks and hyphens
+ * become those of a keyboard, because translators write others than people type.
+ */
 export function fold(text: string): string {
   return text
+    .replace(/[‘’‚ʼ]/g, "'")
+    .replace(/[“”„]/g, '"')
+    .replace(/[\u2010\u2011]/g, "-")
     .normalize("NFD")
     .replace(/\p{Diacritic}/gu, "")
     .replace(/[đĐ]/g, "d")

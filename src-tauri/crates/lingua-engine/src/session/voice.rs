@@ -87,8 +87,13 @@ impl Voice {
         if voices.is_empty() {
             let name = find_language(&language).map_or(language.as_str(), |l| l.name);
             let message = format!("{} has no voice for {name}.", service.info.name);
-            return Err(AppError::new(ErrorCode::UnsupportedLanguage, message)
-                .with_hint("Choose another provider or download a voice in the voice library."));
+            // The languages of an online provider depend on its model.
+            let hint = if service.info.model.is_some() && !service.info.is_local {
+                "Choose another model for the voice, another provider, or another language."
+            } else {
+                "Choose another provider or download a voice in the voice library."
+            };
+            return Err(AppError::new(ErrorCode::UnsupportedLanguage, message).with_hint(hint));
         }
         let (messages, inbox) = mpsc::unbounded_channel();
         let voice = Arc::new(Self {
@@ -243,7 +248,9 @@ impl Voice {
         if all.is_empty() {
             return Err(AppError::new(ErrorCode::InvalidResponse, "The provider returned no audio."));
         }
-        session.recordings.put(&segment_id, Recording { samples: all.into(), rate: stream.rate });
+        let voice = VoiceRef { connection_id: self.service.info.connection_id.clone(), voice_id: request.voice_id };
+        let has_speed = self.service.worker.capabilities().speed;
+        session.recordings.put(&segment_id, Recording { samples: all.into(), rate: stream.rate, voice, has_speed });
         Ok(())
     }
 }

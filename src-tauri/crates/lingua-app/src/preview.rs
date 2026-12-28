@@ -44,11 +44,10 @@ impl Turn {
 /// Where the sound comes from.
 enum Material {
     Recording(Recording),
-    Generate(SpeechRequest),
+    Generate(Arc<dyn SpeechSynthesizer>, SpeechRequest),
 }
 
 struct Part {
-    worker: Arc<dyn SpeechSynthesizer>,
     voice: VoiceRef,
     segment_id: Option<String>,
     material: Material,
@@ -64,24 +63,30 @@ impl App {
         let text = text.map(|t| t.trim().chars().take(LONGEST_SAMPLE).collect::<String>());
         let text = text.filter(|t| !t.is_empty()).unwrap_or_else(|| sample_text(&language));
         let request = request(&settings, worker.as_ref(), text, language, &voice);
-        self.perform(Part { worker, voice, segment_id: None, material: Material::Generate(request) }).await
+        self.perform(Part { voice, segment_id: None, material: Material::Generate(worker, request) }).await
     }
 
     /// Speaks a translated line. What was heard before is played again, unless `regenerate` asks for new audio.
     pub async fn speak_segment(&self, id: String, regenerate: bool) -> AppResult<()> {
+        let part = self.spoken_line(id, regenerate).await?;
+        self.perform(part).await
+    }
+
+    async fn spoken_line(&self, id: String, regenerate: bool) -> AppResult<Part> {
         let settings = self.settings();
         let line = self.line(&id).await?;
         let Some(text) = line.translated_text.clone().filter(|t| !t.trim().is_empty()) else {
             return Err(AppError::new(ErrorCode::InvalidInput, "This line has no translation that could be spoken."));
         };
+        // Playing a recording sends nothing, so it does not matter whether its provider may still be used.
+        if let Some(recording) = self.0.engine.recordings().get(&id).filter(|_| !regenerate) {
+            let voice = recording.voice.clone();
+            return Ok(Part { voice, segment_id: Some(id), material: Material::Recording(recording) });
+        }
         let voice = self.voice_for(&settings, &line).await?;
         let worker = self.speaker(&settings, &voice)?;
-        let recording = self.0.engine.recordings().get(&id).filter(|_| !regenerate);
-        let material = match recording {
-            Some(recording) => Material::Recording(recording),
-            None => Material::Generate(request(&settings, worker.as_ref(), text, line.target_language.clone(), &voice)),
-        };
-        self.perform(Part { worker, voice, segment_id: Some(id), material }).await
+        let request = request(&settings, worker.as_ref(), text, line.target_language, &voice);
+        Ok(Part { voice, segment_id: Some(id), material: Material::Generate(worker, request) })
     }
 
     pub fn stop_preview(&self) {
@@ -103,16 +108,20 @@ impl App {
     }
 
     /// The voice of the speaker, else the one the user has chosen for the language, else a fitting one.
+    /// A voice does not count when its provider was deleted, or is not allowed at the moment.
     async fn voice_for(&self, settings: &Settings, line: &TranscriptSegment) -> AppResult<VoiceRef> {
         let language = &line.target_language;
         let speaker = match &line.speaker_id {
             Some(id) => self.speaker_profile(id).await.ok(),
             None => None,
         };
-        let own = speaker.as_ref().and_then(|s| s.voice.clone());
-        let preferred = settings.dubbing.voices.get(language).cloned();
-        if let Some(voice) = own.or(preferred).filter(|v| self.0.desk.account(&v.connection_id).is_some()) {
-            return Ok(voice);
+        let usable = |voice: &&VoiceRef| {
+            self.0.desk.account(&voice.connection_id).is_some_and(|a| permit(settings, &a.connection).is_ok())
+        };
+        let own = speaker.as_ref().and_then(|s| s.voice.as_ref());
+        let preferred = settings.dubbing.voices.get(language);
+        if let Some(voice) = own.filter(usable).or(preferred.filter(usable)) {
+            return Ok(voice.clone());
         }
         let mut settings = settings.clone();
         settings.translation.target_language.clone_from(language);
@@ -122,7 +131,7 @@ impl App {
         let gender = speaker.map_or(Gender::Unknown, |s| s.voice_type);
         let mode = settings.recognition.latency_mode;
         pick_voice(&voices.iter().collect::<Vec<_>>(), gender, None, &HashMap::new(), mode)
-            .ok_or_else(|| no_voice(&service.info.name, language))
+            .ok_or_else(|| no_voice(&service.info, language))
     }
 
     fn program(&self) -> MutexGuard<'_, Program> {
@@ -198,9 +207,11 @@ impl App {
     ) -> AppResult<()> {
         let settings = self.settings();
         let tuning = &settings.dubbing.tuning;
-        let (is_new, mut stream) = match part.material {
-            Material::Recording(r) => (false, SpeechStream::complete(r.samples.to_vec(), r.rate)),
-            Material::Generate(request) => (true, part.worker.synthesize(&request, cancel).await?),
+        let (is_new, has_speed, mut stream) = match part.material {
+            Material::Recording(r) => (false, r.has_speed, SpeechStream::complete(r.samples.to_vec(), r.rate)),
+            Material::Generate(worker, request) => {
+                (true, worker.capabilities().speed, worker.synthesize(&request, cancel).await?)
+            }
         };
 
         let (events, mut heard) = mpsc::unbounded_channel();
@@ -214,7 +225,7 @@ impl App {
             rate: stream.rate,
             audio,
             // Where the provider cannot change the speed, the player does.
-            speed: if part.worker.capabilities().speed { 1.0 } else { tuning.speed },
+            speed: if has_speed { 1.0 } else { tuning.speed },
             pitch: tuning.pitch,
             gain: tuning.volume,
         });
@@ -242,7 +253,8 @@ impl App {
                     None => {
                         sender = None;
                         if let Some(id) = part.segment_id.as_ref().filter(|_| is_new) {
-                            let recording = Recording { samples: std::mem::take(&mut all).into(), rate: stream.rate };
+                            let (samples, voice) = (std::mem::take(&mut all).into(), part.voice.clone());
+                            let recording = Recording { samples, rate: stream.rate, voice, has_speed };
                             self.0.engine.recordings().put(id, recording);
                         }
                     }
@@ -324,4 +336,50 @@ fn sample_text(language: &str) -> String {
         other => return format!("{}. 1, 2, 3, 4, 5.", find_language(other).map_or(other, |l| l.native_name)),
     };
     text.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{TestApp, account, line, session, speaker};
+    use lingua_types::{ProviderKind, SpeakerProfile, WINDOWS_CONNECTION_ID};
+
+    fn voice_of(connection_id: &str) -> VoiceRef {
+        VoiceRef { connection_id: connection_id.into(), voice_id: "anna".into() }
+    }
+
+    #[tokio::test]
+    async fn a_voice_that_cannot_be_used_gives_way_to_the_one_of_the_language() {
+        let test = TestApp::open();
+        let (app, store) = (&test.app, &test.app.0.store);
+        let lan = SpeakerProfile { voice: Some(voice_of("cloud")), ..speaker("s", "Lan") };
+        store.save_session(&session("s")).unwrap();
+        store.save_speaker(&lan).unwrap();
+        let line = TranscriptSegment { speaker_id: Some(lan.id), ..line("s", 1, "Hello") };
+        let mut settings = Settings::default();
+        settings.dubbing.voices.insert(line.target_language.clone(), voice_of(WINDOWS_CONNECTION_ID));
+
+        let of_language = voice_of(WINDOWS_CONNECTION_ID);
+        assert_eq!(app.voice_for(&settings, &line).await.unwrap(), of_language, "her provider was deleted");
+        app.0.desk.put(account("cloud", ProviderKind::ElevenLabs));
+        assert_eq!(app.voice_for(&settings, &line).await.unwrap(), voice_of("cloud"));
+        settings.privacy.local_only = true;
+        assert_eq!(app.voice_for(&settings, &line).await.unwrap(), of_language, "nothing may leave the computer");
+    }
+
+    #[tokio::test]
+    async fn a_line_can_be_heard_again_without_its_provider() {
+        let test = TestApp::open();
+        let (app, store) = (&test.app, &test.app.0.store);
+        let line = TranscriptSegment { translated_text: Some("Xin chào".into()), ..line("s", 1, "Hello") };
+        store.save_session(&session("s")).unwrap();
+        store.save_segment(&line).unwrap();
+        let recording =
+            Recording { samples: [0.5; 10].into(), rate: 24_000, voice: voice_of("deleted"), has_speed: true };
+        app.0.engine.recordings().put(&line.id, recording);
+
+        let part = app.spoken_line(line.id.clone(), false).await.unwrap();
+        assert!(matches!(part.material, Material::Recording(_)) && part.voice == voice_of("deleted"));
+        assert!(app.spoken_line(line.id, true).await.is_err(), "no other voice is installed");
+    }
 }

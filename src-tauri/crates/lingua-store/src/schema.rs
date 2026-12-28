@@ -5,7 +5,9 @@ use lingua_types::{AppError, ErrorCode};
 use rusqlite::{Connection, TransactionBehavior};
 
 /// Step `n` leads from version `n` to version `n + 1`. A released step is never changed.
-pub const MIGRATIONS: &[&str] = &["CREATE TABLE settings (
+pub const MIGRATIONS: &[&str] = &[FIRST_TABLES, MODEL_OF_VOICES, NO_OPEN_LINES, PLAIN_SIGNS];
+
+const FIRST_TABLES: &str = "CREATE TABLE settings (
         section TEXT NOT NULL PRIMARY KEY,
         value TEXT NOT NULL
     ) STRICT, WITHOUT ROWID;
@@ -116,7 +118,28 @@ pub const MIGRATIONS: &[&str] = &["CREATE TABLE settings (
     -- Everything the statistics need, so that they never read the text.
     CREATE INDEX segment_totals ON segments (session_id, end_ms, word_count, voice_status, subtitle_delay_ms);
     -- Holds only what the search reads. Searching the table itself takes five times as long.
-    CREATE INDEX segment_search ON segments (session_id, search_text);"];
+    CREATE INDEX segment_search ON segments (session_id, search_text);";
+
+/// Which languages a voice speaks depends on the model that the list was made for.
+const MODEL_OF_VOICES: &str = "ALTER TABLE cached_voices ADD COLUMN model TEXT;";
+
+/// Lines of the first version could stay open after a crash, as if somebody still worked on them.
+const NO_OPEN_LINES: &str = "UPDATE segments SET revision = revision + 1,
+        translation_status = CASE WHEN translated_text IS NULL THEN 'failed' ELSE 'done' END,
+        error = CASE WHEN translated_text IS NULL THEN 'LINGUA was stopped before this line was translated.' END
+    WHERE translation_status IN ('pending', 'draft', 'translating');
+    UPDATE segments SET revision = revision + 1, voice_status = 'skipped'
+    WHERE voice_status IN ('pending', 'generating', 'ready', 'playing');";
+
+/// What `text::fold` does with typographic signs, for the texts that were stored without it.
+/// The sign that looks like a hyphen is U+2010.
+const PLAIN_SIGNS: &str = r#"
+    UPDATE sessions SET search_text = replace(replace(replace(replace(replace(replace(replace(replace(search_text,
+        '‘', ''''), '’', ''''), '‚', ''''), 'ʼ', ''''), '“', '"'), '”', '"'), '„', '"'), '‐', '-')
+    WHERE search_text GLOB '*[‘’‚ʼ“”„‐]*';
+    UPDATE segments SET search_text = replace(replace(replace(replace(replace(replace(replace(replace(search_text,
+        '‘', ''''), '’', ''''), '‚', ''''), 'ʼ', ''''), '“', '"'), '”', '"'), '„', '"'), '‐', '-')
+    WHERE search_text GLOB '*[‘’‚ʼ“”„‐]*';"#;
 
 fn version(db: &Connection) -> DbResult<usize> {
     Ok(db.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))? as usize)
@@ -150,6 +173,9 @@ pub fn migrate(db: &mut Connection, steps: &[&str]) -> DbResult<()> {
 mod tests {
     use super::*;
     use crate::{Store, testing::TempFolder};
+    use lingua_types::SessionQuery;
+    use lingua_types::TranslationStatus::{Done, Failed};
+    use lingua_types::VoiceStatus::Pending;
 
     const FIRST: &str = "CREATE TABLE t (a TEXT) STRICT; INSERT INTO t VALUES ('kept');";
     const SECOND: &str = "ALTER TABLE t ADD COLUMN b INTEGER NOT NULL DEFAULT 7;";
@@ -177,6 +203,51 @@ mod tests {
         assert_eq!(db.query_row("SELECT a FROM t", [], |r| r.get::<_, String>(0)).unwrap(), "kept");
         migrate(&mut db, &[FIRST, SECOND]).unwrap();
         assert_eq!(version(&db).unwrap(), 2);
+    }
+
+    /// What the first version has left on a computer where it was killed during a session.
+    const EARLIER_DATA: &str = r#"
+        INSERT INTO settings (section, value) VALUES ('general', '{"setupDone":true}');
+        INSERT INTO cached_voices (connection_id, voices, fetched_at) VALUES ('mine', '[]', 1);
+        INSERT INTO favorite_voices (connection_id, voice_id) VALUES ('mine', 'F1');
+        INSERT INTO sessions (id, title, search_text, target_language, capture_label, features, started_at, ended_at)
+        SELECT column1, 'L’homme', 'l’homme', 'vi', 'All applications',
+            '{"originalSubtitles":true,"translatedSubtitles":true,"voice":true}', column2, column3
+        FROM (VALUES ('ended', 1000, 9000), ('killed', 10000, NULL));
+        INSERT INTO speakers (id, session_id, number, name, voice_type, voice_locked, speech_ms)
+        VALUES ('lan', 'ended', 1, 'Lan', 'female', 0, 1000);
+        INSERT INTO segments (id, session_id, sequence, revision, start_ms, end_ms, original_text, translated_text,
+            target_language, speaker_id, transcription_status, translation_status, voice_status, words, created_at,
+            updated_at, word_count, search_text)
+        SELECT column1, column2, column3, 4, 0, 5000, 'Don’t, “Lan”.', column4, 'vi', 'lan', 'final', column5, column6,
+            '[]', 1, 1, 2, 'don’t, “lan”.' || char(10) || coalesce(lower(column4), '')
+        FROM (VALUES ('a', 'ended', 1, 'Đừng', 'done', 'played'), ('b', 'ended', 2, 'Nửa câu', 'draft', 'pending'),
+            ('c', 'ended', 3, NULL, 'translating', 'off'), ('d', 'killed', 1, NULL, 'pending', 'pending'));"#;
+
+    #[test]
+    fn a_file_of_the_first_version_keeps_every_line() {
+        let folder = TempFolder::new();
+        let path = folder.path().join("lingua.db");
+        let mut first = Connection::open(&path).unwrap();
+        first.execute_batch("PRAGMA journal_mode = WAL;").unwrap();
+        migrate(&mut first, &MIGRATIONS[..1]).unwrap();
+        first.execute_batch(EARLIER_DATA).unwrap();
+        drop(first);
+
+        let store = Store::open(&path).unwrap().store;
+        assert!(store.settings().unwrap().general.setup_done);
+        assert_eq!(store.favorite_voices().unwrap().len(), 1);
+        let ended = store.session("ended").unwrap();
+        assert_eq!((ended.session.title.as_str(), ended.speakers[0].name.as_deref()), ("L’homme", Some("Lan")));
+        let lines: Vec<_> =
+            ended.segments.iter().map(|l| (l.translated_text.as_deref(), l.translation_status)).collect();
+        assert_eq!(lines, [(Some("Đừng"), Done), (Some("Nửa câu"), Done), (None, Failed)]);
+        assert!(ended.segments.iter().all(|l| l.original_text == "Don’t, “Lan”." && l.voice_status != Pending));
+        assert_eq!(store.session("killed").unwrap().segments.len(), 1);
+        for text in ["l'homme", "don't", "\"lan\""] {
+            let query = SessionQuery { text: Some(text.into()), ..Default::default() };
+            assert_eq!(store.sessions(&query).unwrap().total, 2, "{text}");
+        }
     }
 
     #[test]

@@ -33,18 +33,11 @@ pub(crate) type DbResult<T> = Result<T, Failure>;
 impl Store {
     /// Opens the database and brings it up to date. Creates it when it is missing.
     pub fn open(path: &Path) -> AppResult<Opened> {
-        if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder).map_err(folder_error)?;
-        }
-        match connect(path) {
-            Ok(db) => Ok(Opened { store: Self::new(db), moved_aside: None }),
-            Err(failure) if failure.is_damage() => {
-                let aside = move_aside(path)?;
-                tracing::warn!("the database was damaged and has been replaced by a new one");
-                Ok(Opened { store: Self::new(connect(path)?), moved_aside: Some(aside) })
-            }
-            Err(failure) => Err(failure.into()),
-        }
+        open(path).map_err(|error| {
+            // Without a database LINGUA does not start, so it has no window that could show the folder.
+            let hint = error.hint.clone().unwrap_or_default();
+            error.with_hint(format!("{hint}\n\nThe database is {}", path.display()))
+        })
     }
 
     /// A database that disappears with the value.
@@ -89,8 +82,31 @@ fn in_transaction<T>(db: &mut Connection, work: impl FnOnce(&Transaction) -> DbR
     Ok(result)
 }
 
+fn open(path: &Path) -> AppResult<Opened> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).map_err(folder_error)?;
+    }
+    match connect(path) {
+        Ok(db) => Ok(Opened { store: Store::new(db), moved_aside: None }),
+        Err(failure) if failure.is_damage() => {
+            let aside = move_aside(path)?;
+            tracing::warn!("the database was damaged and has been replaced by a new one");
+            Ok(Opened { store: Store::new(connect(path)?), moved_aside: Some(aside) })
+        }
+        Err(failure) => Err(failure.into()),
+    }
+}
+
 fn connect(path: &Path) -> DbResult<Connection> {
-    prepare(Connection::open(path)?)
+    let db = prepare(Connection::open(path)?)?;
+    // Damage can be anywhere in the file. When it is in one of these tables, LINGUA cannot start or
+    // cannot keep a history, so it has to show now.
+    for table in ["settings", "connections", "glossary", "sessions"] {
+        let mut statement = db.prepare(&format!("SELECT * FROM {table}"))?;
+        let mut rows = statement.query([])?;
+        while rows.next()?.is_some() {}
+    }
+    Ok(db)
 }
 
 fn prepare(mut db: Connection) -> DbResult<Connection> {
@@ -205,10 +221,12 @@ impl From<Failure> for AppError {
         let new = |message| AppError::new(ErrorCode::Database, message);
         match error.sqlite_error_code() {
             Some(SqliteCode::DiskFull) => new("The disk is full, so LINGUA could not save its data.")
-                .with_hint("Free some space on the drive and try again."),
+                .with_hint("Free some space on the drive and try again.")
+                .retryable(true),
             Some(SqliteCode::ReadOnly | SqliteCode::CannotOpen | SqliteCode::PermissionDenied) => {
                 new("LINGUA cannot write to its data folder.")
                     .with_hint("Check that the folder is not read-only and that you may change files in it.")
+                    .retryable(true)
             }
             Some(SqliteCode::DatabaseBusy | SqliteCode::DatabaseLocked) => {
                 new("Another program is using the LINGUA database.")
@@ -336,6 +354,23 @@ mod tests {
     }
 
     #[test]
+    fn damage_in_a_table_that_lingua_needs_shows_at_the_start() {
+        for table in ["settings", "connections", "glossary", "sessions"] {
+            let folder = TempFolder::new();
+            let path = folder.path().join("lingua.db");
+            let store = Store::open(&path).unwrap().store;
+            let place = "SELECT rootpage, page_size FROM sqlite_master, pragma_page_size WHERE name = ?1";
+            let (page, size): (u32, u32) =
+                store.read(|db| Ok(db.query_row(place, [table], |r| Ok((r.get(0)?, r.get(1)?)))?)).unwrap();
+            drop(store);
+            let mut bytes = std::fs::read(&path).unwrap();
+            bytes[((page - 1) * size) as usize..(page * size) as usize].fill(0xAB);
+            std::fs::write(&path, bytes).unwrap();
+            assert!(Store::open(&path).unwrap().moved_aside.is_some(), "{table}");
+        }
+    }
+
+    #[test]
     fn a_folder_that_cannot_be_used_gets_its_own_message() {
         let folder = TempFolder::new();
         let file = folder.path().join("file");
@@ -346,7 +381,7 @@ mod tests {
         for error in [blocked, directory] {
             assert_eq!(error.code, ErrorCode::Database);
             assert_eq!(error.message, "LINGUA cannot write to its data folder.");
-            assert!(error.hint.is_some());
+            assert!(error.hint.unwrap().contains(folder.path().to_str().unwrap()), "the user has to find it");
         }
     }
 
@@ -379,6 +414,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::Database);
         assert_eq!(error.message, "The disk is full, so LINGUA could not save its data.");
+        assert!(error.retryable, "the user can free some space");
     }
 
     #[test]

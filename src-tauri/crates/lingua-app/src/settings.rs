@@ -1,9 +1,9 @@
 //! Settings: checked, stored and carried into everything that depends on them.
 
 use crate::App;
-use lingua_engine::ports::{Events, Journal as _};
+use lingua_engine::ports::Events;
 use lingua_types::{
-    AppError, AppEvent, AppResult, EngineState, ErrorCode, LOCAL_CONNECTION_ID, OutputFeatures, ServiceKind, Settings,
+    AppError, AppEvent, AppResult, ErrorCode, LOCAL_CONNECTION_ID, OutputFeatures, ServiceKind, Settings,
     SettingsPatch, Shortcut, SubtitleSettings, default_shortcuts, find_language,
 };
 use std::collections::HashSet;
@@ -66,7 +66,7 @@ impl App {
         if settings.privacy != old.privacy {
             self.0.journal.set_privacy(settings.privacy.clone());
             if settings.privacy.save_history && !old.privacy.save_history {
-                self.store_running_session();
+                self.0.journal.repeat(self.0.engine.speakers(), self.0.engine.segments());
             }
         }
         self.0.outbox.event(AppEvent::Settings { settings: settings.clone() });
@@ -89,15 +89,6 @@ impl App {
         .map(|(job, _)| job)
         .collect();
         runtime.keep_only(&jobs);
-    }
-
-    /// The history was switched on in the middle of a session, so its first lines are added now.
-    fn store_running_session(&self) {
-        if !matches!(self.0.engine.status().state, EngineState::Listening | EngineState::Stopping) {
-            return;
-        }
-        self.0.engine.speakers().iter().for_each(|speaker| self.0.journal.speaker(speaker));
-        self.0.engine.segments().iter().for_each(|line| self.0.journal.segment(line));
     }
 }
 

@@ -13,6 +13,8 @@ mod models;
 mod outbox;
 mod preview;
 mod settings;
+#[cfg(test)]
+mod testing;
 mod voices;
 
 use desk::Desk;
@@ -109,13 +111,20 @@ impl App {
         let Opened { store, moved_aside } = Store::open(&paths.database())?;
         if let Some(file) = moved_aside {
             let name = file.file_name().unwrap_or_default().to_string_lossy();
-            let message = format!("The old one was damaged. It is still in the data folder, as {name}.");
+            let message = format!(
+                "The old one was damaged. It is still in the data folder, as {name}. Add your online providers again. \
+                 Their old keys stay in the Credential Manager of Windows, as LINGUA/connection/…, until you delete \
+                 them there."
+            );
             news.push(Notice {
                 message: Some(message),
                 ..Notice::new(NoticeLevel::Warning, "LINGUA started with a new database")
             });
         }
-        store.close_unfinished_sessions()?;
+        // LINGUA can work without them.
+        if let Err(error) = journal::complete_crashed(&store) {
+            tracing::warn!(code = ?error.code, "the sessions that a crash left open could not be completed");
+        }
         let (accounts, problem) = connections::load(&store, keys.as_ref())?;
         news.extend(problem.map(|error| Notice::from_error("A stored key could not be read", &error)));
 
@@ -124,9 +133,12 @@ impl App {
         let known = accounts.iter().map(|a| a.connection.id.clone()).collect();
         if let Err(error) = settings::tidy(&mut settings, &known) {
             tracing::warn!(code = ?error.code, "the stored settings make no sense and start again");
-            let general = settings.general;
-            settings = Settings { general, ..Default::default() };
-            let message = "They were not valid any more. Your history, glossary and providers are still there.";
+            // Nobody may be recorded, or send something to the internet, only because of a reset.
+            settings = Settings { general: settings.general, privacy: settings.privacy, ..Default::default() };
+            // The first try may have ended before these two were repaired. Nothing is left to refuse.
+            settings::tidy(&mut settings, &known)?;
+            let message = "They were not valid any more. Your privacy settings, history, glossary and providers are \
+                still there.";
             news.push(Notice {
                 message: Some(message.into()),
                 ..Notice::new(NoticeLevel::Warning, "The settings were reset")
@@ -291,4 +303,42 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send 
     tokio::task::spawn_blocking(work)
         .await
         .unwrap_or_else(|_| Err(AppError::internal("LINGUA ran into a problem. The log file says more about it.")))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::{TestApp, line, session};
+    use lingua_types::{
+        PrivacySettings, SessionQuery, Settings, SubtitleSettings, TranscriptSegment, TranslationStatus,
+    };
+
+    #[tokio::test]
+    async fn a_session_that_a_crash_left_open_looks_like_any_other_after_the_start() {
+        let test = TestApp::open_with(|store| {
+            store.save_session(&session("nobody spoke")).unwrap();
+            store.save_session(&session("a")).unwrap();
+            let line = line("a", 1, "The ship is late.");
+            store.save_segment(&TranscriptSegment { translation_status: TranslationStatus::Pending, ..line }).unwrap();
+        });
+        let page = test.app.list_sessions(SessionQuery::default()).await.unwrap();
+        let sessions: Vec<_> = page.sessions.iter().map(|s| (s.title.as_str(), s.ended_at.is_some())).collect();
+        assert_eq!(sessions, [("The ship is late.", true)]);
+        let detail = test.app.get_session("a".into()).await.unwrap();
+        assert_eq!(detail.segments[0].translation_status, TranslationStatus::Failed);
+    }
+
+    #[tokio::test]
+    async fn settings_that_make_no_sense_are_reset_but_not_those_about_privacy() {
+        let privacy = PrivacySettings { save_history: false, history_days: Some(0), local_only: true };
+        let test = TestApp::open_with(|store| {
+            let mut settings = Settings { privacy: privacy.clone(), ..Default::default() };
+            settings.translation.target_language = "from a newer version".into();
+            settings.subtitles.font_size = 77;
+            store.save_settings(&settings).unwrap();
+        });
+        let settings = test.app.settings();
+        assert_eq!(settings.subtitles, SubtitleSettings::default());
+        // No days at all would delete everything.
+        assert_eq!(settings.privacy, PrivacySettings { history_days: None, ..privacy });
+    }
 }

@@ -115,13 +115,15 @@ impl Store {
         })
     }
 
-    /// The voices of the last [`Store::cache_voices`] and the time they were fetched.
-    /// `favorite` is always up to date.
-    pub fn cached_voices(&self, connection_id: &str) -> AppResult<Option<(Vec<Voice>, i64)>> {
+    /// The voices of the last [`Store::cache_voices`] and the time they were fetched. `None` when they
+    /// are those of another model. `favorite` is always up to date.
+    pub fn cached_voices(&self, connection_id: &str, model: Option<&str>) -> AppResult<Option<(Vec<Voice>, i64)>> {
         self.read(|db| {
             let cached = db
-                .prepare_cached("SELECT voices, fetched_at FROM cached_voices WHERE connection_id = ?1")?
-                .query_row([connection_id], |row| Ok((row.get::<_, Json<Vec<Voice>>>(0)?.0, row.get(1)?)))
+                .prepare_cached(
+                    "SELECT voices, fetched_at FROM cached_voices WHERE connection_id = ?1 AND model IS ?2",
+                )?
+                .query_row((connection_id, model), |row| Ok((row.get::<_, Json<Vec<Voice>>>(0)?.0, row.get(1)?)))
                 .optional();
             let (mut voices, fetched_at) = match cached {
                 Ok(Some(cached)) => cached,
@@ -142,13 +144,28 @@ impl Store {
         })
     }
 
-    pub fn cache_voices(&self, connection_id: &str, voices: &[Voice], fetched_at: i64) -> AppResult<()> {
+    /// Remembers what the provider offers for this model, instead of an earlier list.
+    pub fn cache_voices(
+        &self,
+        connection_id: &str,
+        model: Option<&str>,
+        voices: &[Voice],
+        fetched_at: i64,
+    ) -> AppResult<()> {
         self.write(|tx| {
             tx.prepare_cached(
-                "INSERT INTO cached_voices (connection_id, voices, fetched_at) VALUES (?1, ?2, ?3)
-                 ON CONFLICT (connection_id) DO UPDATE SET voices = excluded.voices, fetched_at = excluded.fetched_at",
+                "INSERT INTO cached_voices (connection_id, model, voices, fetched_at) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (connection_id) DO UPDATE SET model = excluded.model, voices = excluded.voices,
+                    fetched_at = excluded.fetched_at",
             )?
-            .execute((connection_id, Json(voices), fetched_at))?;
+            .execute((connection_id, model, Json(voices), fetched_at))?;
+            Ok(())
+        })
+    }
+
+    pub fn forget_voices(&self, connection_id: &str) -> AppResult<()> {
+        self.write(|tx| {
+            tx.prepare_cached("DELETE FROM cached_voices WHERE connection_id = ?1")?.execute([connection_id])?;
             Ok(())
         })
     }
@@ -254,13 +271,13 @@ mod tests {
         let store = Store::in_memory().unwrap();
         for id in ["a", "b"] {
             store.save_connection(&sample(id)).unwrap();
-            store.cache_voices(id, &[voice(id, "v")], 1).unwrap();
+            store.cache_voices(id, None, &[voice(id, "v")], 1).unwrap();
             store.set_favorite_voice(&voice(id, "v").reference(), true).unwrap();
         }
         store.delete_connection("a").unwrap();
         assert_eq!(store.connections().unwrap(), [sample("b")]);
-        assert_eq!(store.cached_voices("a").unwrap(), None);
-        assert!(store.cached_voices("b").unwrap().is_some());
+        assert_eq!(store.cached_voices("a", None).unwrap(), None);
+        assert!(store.cached_voices("b", None).unwrap().is_some());
         assert_eq!(store.favorite_voices().unwrap(), [voice("b", "v").reference()]);
         store.delete_connection("a").unwrap();
     }
@@ -288,21 +305,39 @@ mod tests {
     #[test]
     fn cached_voices_show_the_current_favorites() {
         let store = Store::in_memory().unwrap();
-        assert_eq!(store.cached_voices("a").unwrap(), None);
-        store.cache_voices("a", &[voice("a", "old")], 1).unwrap();
-        store.cache_voices("a", &[voice("a", "1"), voice("a", "2")], 77).unwrap();
+        assert_eq!(store.cached_voices("a", None).unwrap(), None);
+        store.cache_voices("a", None, &[voice("a", "old")], 1).unwrap();
+        store.cache_voices("a", None, &[voice("a", "1"), voice("a", "2")], 77).unwrap();
         store.set_favorite_voice(&voice("a", "2").reference(), true).unwrap();
         store.set_favorite_voice(&voice("b", "1").reference(), true).unwrap();
-        let (voices, fetched_at) = store.cached_voices("a").unwrap().unwrap();
+        let (voices, fetched_at) = store.cached_voices("a", None).unwrap().unwrap();
         assert_eq!(fetched_at, 77);
         assert_eq!(voices, [voice("a", "1"), Voice { favorite: true, ..voice("a", "2") }]);
+        store.forget_voices("a").unwrap();
+        assert_eq!(store.cached_voices("a", None).unwrap(), None);
+    }
+
+    #[test]
+    fn cached_voices_belong_to_the_model_they_were_fetched_for() {
+        let store = Store::in_memory().unwrap();
+        store.cache_voices("a", Some("flash"), &[voice("a", "1")], 1).unwrap();
+        assert!(store.cached_voices("a", Some("flash")).unwrap().is_some());
+        assert_eq!(store.cached_voices("a", Some("v4")).unwrap(), None);
+        assert_eq!(store.cached_voices("a", None).unwrap(), None);
+        store.cache_voices("a", Some("v4"), &[voice("a", "1")], 2).unwrap();
+        assert_eq!(store.cached_voices("a", Some("flash")).unwrap(), None);
     }
 
     #[test]
     fn unreadable_cached_voices_are_fetched_again() {
         let store = Store::in_memory().unwrap();
-        store.write(|tx| Ok(tx.execute("INSERT INTO cached_voices VALUES ('a', '[{}]', 1)", [])?)).unwrap();
-        assert_eq!(store.cached_voices("a").unwrap(), None);
+        store
+            .write(|tx| {
+                let sql = "INSERT INTO cached_voices (connection_id, voices, fetched_at) VALUES ('a', '[{}]', 1)";
+                Ok(tx.execute(sql, [])?)
+            })
+            .unwrap();
+        assert_eq!(store.cached_voices("a", None).unwrap(), None);
     }
 
     #[test]

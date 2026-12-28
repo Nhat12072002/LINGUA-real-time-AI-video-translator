@@ -145,8 +145,8 @@ pub fn count_words(text: &str) -> u32 {
     words
 }
 
-/// The form in which texts are compared: lower case, without accents, with single spaces.
-/// "Tiếng  Việt" and "tieng viet" are the same, and so are "đ" and "d".
+/// The form in which texts are compared: lower case, without accents, with single spaces and the
+/// signs of a keyboard. "Tiếng  Việt" and "tieng viet" are the same, and so are "đ" and "d".
 pub fn fold(text: &str) -> String {
     let split = if text.is_ascii() { text.to_owned() } else { normalize(NormalizationKD, text) };
     let mut plain = String::with_capacity(split.len());
@@ -161,6 +161,10 @@ pub fn fold(text: &str) -> String {
             'ß' => plain.push_str("ss"),
             'æ' => plain.push_str("ae"),
             'œ' => plain.push_str("oe"),
+            // Translators write these signs, but people type others.
+            '‘' | '’' | '‚' | 'ʼ' => plain.push('\''),
+            '“' | '”' | '„' => plain.push('"'),
+            '\u{2010}' => plain.push('-'),
             // Lower case of "İ" brings its dot back.
             c if is_accent(c) => {}
             c => plain.push(c),
@@ -210,6 +214,9 @@ mod tests {
             ("Ёлка", "елка"),
             ("ＡＢＣ　ｶﾞ", "abc ガ"),
             ("がっこう 한국어", "がっこう 한국어"),
+            ("Don’t say ‘no’, l’homme", "don't say 'no', l'homme"),
+            ("“Yes”, „ja“, ‚nein‘, donʼt", "\"yes\", \"ja\", 'nein', don't"),
+            ("well\u{2010}known, well\u{2011}known", "well-known, well-known"),
             (" \n ", ""),
             ("", ""),
         ] {

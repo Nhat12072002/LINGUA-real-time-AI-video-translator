@@ -243,8 +243,9 @@ impl Engine {
     }
 
     /// Stores a new translation of a line of the last session, which does not run any more.
-    pub fn set_translation(&self, segment_id: &str, translation: &str) -> Option<TranscriptSegment> {
-        self.session()?.set_translation(segment_id, translation)
+    /// `asked` is the line as it was when the translator got it.
+    pub fn set_translation(&self, asked: &TranscriptSegment, translation: &str) -> Option<TranscriptSegment> {
+        self.session()?.set_translation(asked, translation)
     }
 
     pub fn edit_speaker(&self, speaker_id: &str, patch: &SpeakerPatch) -> Option<SpeakerProfile> {

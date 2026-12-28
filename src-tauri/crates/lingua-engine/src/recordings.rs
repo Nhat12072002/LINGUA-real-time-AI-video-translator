@@ -1,3 +1,4 @@
+use lingua_types::VoiceRef;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
@@ -6,6 +7,9 @@ use std::sync::{Arc, Mutex};
 pub struct Recording {
     pub samples: Arc<[f32]>,
     pub rate: u32,
+    pub voice: VoiceRef,
+    /// The sound has the speed of the settings. Otherwise the player changes it.
+    pub has_speed: bool,
 }
 
 /// The last voice lines, so that they can be played again without a new request.
@@ -48,7 +52,12 @@ mod tests {
     #[test]
     fn keeps_the_newest_lines_within_the_limit() {
         let all = Recordings::default();
-        let voice = |n: usize| Recording { samples: vec![0.0; n].into(), rate: 24_000 };
+        let voice = |n: usize| Recording {
+            samples: vec![0.0; n].into(),
+            rate: 24_000,
+            voice: VoiceRef { connection_id: "local".into(), voice_id: "anna".into() },
+            has_speed: true,
+        };
         all.put("a", voice(MAX_SAMPLES / 2));
         all.put("b", voice(MAX_SAMPLES / 2));
         assert!(all.get("a").is_some());

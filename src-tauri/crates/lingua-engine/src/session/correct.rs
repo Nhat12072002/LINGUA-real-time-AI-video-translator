@@ -22,14 +22,13 @@ impl Session {
     }
 
     /// Takes over a translation that was made after the session had ended.
-    pub fn set_translation(&self, id: &str, translation: &str) -> Option<TranscriptSegment> {
+    pub fn set_translation(&self, asked: &TranscriptSegment, translation: &str) -> Option<TranscriptSegment> {
         let mut book = self.book();
-        let sequence = book.find(id)?.sequence;
-        self.recordings.forget(id);
+        let sequence = book.find(&asked.id)?.sequence;
         self.change_in(&mut book, sequence, |l| {
-            l.translated_text = Some(translation.to_owned());
-            l.translation_status = TranslationStatus::Done;
-            l.error = None;
+            if l.accept_translation(asked, translation) {
+                self.recordings.forget(&asked.id);
+            }
         })
     }
 

@@ -167,7 +167,8 @@ pub struct ConnectionInput {
     pub timeout_ms: u32,
     pub max_retries: u8,
     pub models: ServiceModels,
-    /// Write only. `None` keeps the stored key.
+    /// Write only. `None` keeps the stored key, unless the address now leads to another server. An
+    /// empty text takes the stored key away.
     pub api_key: Option<String>,
 }
 
