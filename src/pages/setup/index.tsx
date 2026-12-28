@@ -4,6 +4,7 @@ import { useModelSet } from "@/components/models/download-panel";
 import { joinWords } from "@/components/providers/services";
 import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
+import { onFirstClick } from "@/lib/click";
 import { useBackend } from "@/stores/backend";
 import { useLanguage } from "@/stores/hooks";
 import { navigate, resetRouter, type Route } from "@/stores/router";
@@ -141,7 +142,7 @@ export default function SetupPage() {
         </div>
         <footer className="flex shrink-0 items-center gap-2 border-line border-t py-4 pr-8 pl-1">
           {back && (
-            <Button variant="ghost" icon={ArrowLeft} className="-ml-3.5" onClick={() => open(back)}>
+            <Button variant="ghost" icon={ArrowLeft} className="-ml-3.5" onClick={onFirstClick(() => open(back))}>
               Back
             </Button>
           )}
@@ -153,7 +154,7 @@ export default function SetupPage() {
                   Start translating
                 </Button>
               )}
-              <Button variant={hasMainAction ? "secondary" : "primary"} onClick={() => open(next)}>
+              <Button variant={hasMainAction ? "secondary" : "primary"} onClick={onFirstClick(() => open(next))}>
                 Continue
                 <ArrowRight aria-hidden />
               </Button>

@@ -117,6 +117,24 @@ it("clears a search with Escape before the dialog around it closes", async () =>
   expect(onOpenChange).toHaveBeenCalledWith(false);
 });
 
+it("keeps a dialog open when the second click of a double click lands beside it", async () => {
+  vi.useFakeTimers({ toFake: ["performance"] });
+  const onOpenChange = vi.fn();
+  show(
+    <Dialog trigger={<Button>Add</Button>} title="Add a term" onOpenChange={onOpenChange}>
+      Text
+    </Dialog>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Add" }));
+  const beside = (await screen.findByRole("dialog")).previousElementSibling as Element;
+  await userEvent.click(beside);
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  vi.advanceTimersByTime(500);
+  await userEvent.click(beside);
+  expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
+  vi.useRealTimers();
+});
+
 it("lets a select hold null as a value", async () => {
   const onChange = vi.fn();
   show(

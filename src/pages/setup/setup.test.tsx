@@ -241,6 +241,16 @@ it("keeps every choice when the user goes back, and tells which step is open", a
   expect(button(/^Voice/)).toHaveAttribute("aria-current", "step");
 });
 
+it("shows every step to somebody who double-clicks", async () => {
+  await open();
+  await userEvent.dblClick(button("Continue"));
+  expect(await heading("Where should LINGUA work?")).toBeInTheDocument();
+  await userEvent.dblClick(button("Continue"));
+  expect(await heading("Do you want to hear the translation?")).toBeInTheDocument();
+  await userEvent.dblClick(button("Back"));
+  expect(await heading("Where should LINGUA work?")).toBeInTheDocument();
+});
+
 it("can be left at any time, and the next start then opens the dashboard", async () => {
   const { backend } = await open();
   await userEvent.click(button("Set up later"));

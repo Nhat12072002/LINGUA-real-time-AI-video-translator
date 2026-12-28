@@ -12,6 +12,9 @@ const backdrop = "fade-in-0 fixed inset-0 z-40 animate-in bg-backdrop duration-1
 const sheet =
   "fade-in-0 zoom-in-98 -translate-x-1/2 -translate-y-1/2 fixed top-[calc(50%+20px)] left-1/2 z-40 flex max-h-[calc(100vh-88px)] w-[calc(100vw-48px)] animate-in flex-col rounded-xl bg-popup shadow-popup duration-150 focus-visible:outline-none";
 
+/** The longest time between the two clicks of a double click, as Windows sets it. */
+const DOUBLE_CLICK_MS = 500;
+
 /** The title bar and toasts stay usable while a dialog is open. A click there must not close it. */
 function keepOpen(event: CustomEvent<{ originalEvent: Event }>) {
   const { target } = event.detail.originalEvent;
@@ -90,14 +93,20 @@ export function Dialog({
   size = "md",
 }: DialogProps) {
   const { remember, onCloseAutoFocus } = useReturnFocus();
+  const openedAt = useRef(0);
   return (
     <Radix.Root open={open} onOpenChange={onOpenChange}>
       {trigger && <Radix.Trigger asChild>{trigger}</Radix.Trigger>}
       <Radix.Portal>
         <Radix.Overlay className={backdrop} />
         <Radix.Content
-          onInteractOutside={keepOpen}
+          onInteractOutside={(event) => {
+            // The second click of a double click on the button that has opened the dialog.
+            if (performance.now() - openedAt.current < DOUBLE_CLICK_MS) event.preventDefault();
+            else keepOpen(event);
+          }}
           onOpenAutoFocus={(event) => {
+            openedAt.current = performance.now();
             remember();
             focusContent(event);
           }}
