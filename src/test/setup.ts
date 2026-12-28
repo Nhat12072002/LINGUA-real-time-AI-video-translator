@@ -42,3 +42,5 @@ Element.prototype.scrollIntoView ??= () => {};
 Element.prototype.hasPointerCapture ??= () => false;
 Element.prototype.setPointerCapture ??= () => {};
 Element.prototype.releasePointerCapture ??= () => {};
+// A toast waits while its window is hidden. Otherwise it is gone before a slow test gets to its button.
+Object.defineProperty(document, "hidden", { value: true, configurable: true });
