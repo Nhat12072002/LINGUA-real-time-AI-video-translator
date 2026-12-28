@@ -22,6 +22,7 @@ use journal::Journal;
 use lingua_audio::{devices, sessions};
 use lingua_engine::Engine;
 use lingua_engine::ports::{Events, Ports, Services, Sound, WindowsSound};
+use lingua_engine::speakers::first_voices;
 use lingua_local::catalog::CATALOG;
 use lingua_local::download::{ModelStore, download_client};
 use lingua_local::runtime::LocalRuntime;
@@ -230,8 +231,26 @@ impl App {
         for service in quick.into_iter().chain(translator) {
             let _ = service.worker.prepare().await;
         }
+        let _ = self.warm_up_voices(&settings).await;
         // The user may not want to keep them any more.
         self.0.engine.free_memory();
+    }
+
+    /// Loads the voices that the first lines can need: the one for everybody and, when LINGUA tells speakers apart,
+    /// those of the first man and the first woman.
+    async fn warm_up_voices(&self, settings: &Settings) -> AppResult<()> {
+        if !settings.features.voice {
+            return Ok(());
+        }
+        let service = self.0.desk.synthesizer(settings)?;
+        if service.info.connection_id != LOCAL_CONNECTION_ID {
+            return Ok(());
+        }
+        let tells_apart = settings.recognition.identify_speakers && self.0.desk.speaker_identifier(settings).is_some();
+        for voice in first_voices(&service.worker.voices().await?, settings, tells_apart) {
+            service.worker.prepare(&voice.voice_id).await?;
+        }
+        Ok(())
     }
 
     pub async fn stop_session(&self) -> EngineStatus {

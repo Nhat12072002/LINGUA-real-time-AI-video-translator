@@ -16,7 +16,7 @@ use lingua_types::{
     ActiveService, AppError, AppResult, CaptureSource, ErrorCode, Gender, LOCAL_CONNECTION_ID, OriginalAudio, Settings,
     SpeakerProfile, VoiceRef, VoiceStatus, WINDOWS_CONNECTION_ID, find_language,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -73,6 +73,7 @@ enum Message {
     Player(PlayerEvent),
     CaptureChanged,
     SettingsChanged,
+    VoicesChanged,
 }
 
 struct Audio {
@@ -124,13 +125,14 @@ impl Voice {
             blocking(move || {
                 sound.open_voice(device, Box::new(move |event| drop(messages.send(Message::Player(event)))))
             }),
-            async { if let Some(v) = first { voice.service.worker.prepare(&v.voice_id).await } else { Ok(()) } },
+            async { if let Some(v) = &first { voice.service.worker.prepare(&v.voice_id).await } else { Ok(()) } },
         )?;
         let speaker = Speaker {
             session: session.clone(),
             voice: voice.clone(),
             schedule: Scheduler::new(schedule_config(&settings)),
             lines: HashMap::new(),
+            loaded: first.into_iter().map(|v| v.voice_id).collect(),
             player,
             original: None,
             playing: None,
@@ -139,6 +141,8 @@ impl Voice {
             quiet_since_ms: 0,
         };
         session.tasks.spawn(speaker.run(inbox));
+        // The voices of others load while the session waits for the larger models.
+        voice.voices_changed();
         Ok(voice)
     }
 
@@ -164,6 +168,11 @@ impl Voice {
 
     pub fn settings_changed(&self) {
         self.send(Message::SettingsChanged);
+    }
+
+    /// Somebody may speak with another voice from now on.
+    pub fn voices_changed(&self) {
+        self.send(Message::VoicesChanged);
     }
 
     fn voices(&self) -> Arc<[lingua_types::Voice]> {
@@ -224,6 +233,23 @@ impl Voice {
             pick_voice(&voices, Gender::Unknown, None, &HashMap::new(), mode)
         };
         own.filter(usable).or(preferred.filter(usable)).cloned().or_else(any)
+    }
+
+    /// The voices that the next lines can need: the one for everybody, those of the known speakers, and those
+    /// that the next man and the next woman would get.
+    fn needed(&self, session: &Session) -> Vec<VoiceRef> {
+        let settings = session.settings();
+        let expects_others = settings.dubbing.auto_assign && session.identifier().is_some();
+        let book = session.book();
+        let known = book.speakers.profiles();
+        let mut needed: Vec<_> =
+            [None].into_iter().chain(known.iter().map(Some)).filter_map(|s| self.choose(s, &settings)).collect();
+        if expects_others {
+            let preferred = settings.dubbing.voices.get(&self.language);
+            let mode = settings.recognition.latency_mode;
+            needed.extend(book.speakers.next_voices(&self.voices(), &self.language, preferred, mode));
+        }
+        needed
     }
 
     /// Whether the user can enter the id of a voice that is not in the list. A server may know more voices
@@ -353,6 +379,8 @@ struct Speaker {
     schedule: Scheduler,
     /// Lines that were not spoken yet.
     lines: HashMap<i64, Pending>,
+    /// Ids of the voices that are loaded, or that somebody is loading.
+    loaded: HashSet<String>,
     player: Box<dyn VoiceOutput>,
     original: Option<Box<dyn OriginalSound>>,
     playing: Option<i64>,
@@ -458,6 +486,7 @@ impl Speaker {
                 }
             }
             Message::Player(event) => self.player_event(event),
+            Message::VoicesChanged => self.load_voices(),
             Message::CaptureChanged => self.take_volume().await,
             Message::SettingsChanged => {
                 let settings = self.session.settings();
@@ -471,6 +500,30 @@ impl Speaker {
                 }
             }
         }
+    }
+
+    /// Loads what the next lines can need, so that nobody waits for a voice in the middle of the dialogue. An
+    /// error comes up again with the line that needs the voice.
+    fn load_voices(&mut self) {
+        // An online voice needs no time.
+        if !self.voice.service.info.is_local {
+            return;
+        }
+        let mut needed = self.voice.needed(&self.session);
+        needed.retain(|voice| self.loaded.insert(voice.voice_id.clone()));
+        let voice = self.voice.clone();
+        self.session.tasks.spawn(async move {
+            for wanted in needed {
+                let loaded = tokio::select! {
+                    biased;
+                    () = voice.cancel.cancelled() => return,
+                    loaded = voice.service.worker.prepare(&wanted.voice_id) => loaded,
+                };
+                if let Err(error) = loaded {
+                    tracing::warn!(voice = wanted.voice_id, %error, "a voice could not be loaded in advance");
+                }
+            }
+        });
     }
 
     fn player_event(&mut self, event: PlayerEvent) {

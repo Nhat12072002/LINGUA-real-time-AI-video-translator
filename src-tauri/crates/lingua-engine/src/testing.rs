@@ -361,6 +361,8 @@ pub struct Script {
     pub answers: Mutex<VecDeque<String>>,
     pub translated: Mutex<Vec<TranslationRequest>>,
     pub voices: Mutex<VecDeque<AppError>>,
+    /// Voices that were loaded, in this order.
+    pub prepared: Mutex<Vec<String>>,
     /// The next voice breaks off in the middle.
     pub broken_voice: Mutex<Option<AppError>>,
     /// Voices wait in the middle as long as this is set.
@@ -678,6 +680,10 @@ impl SpeechSynthesizer for Worker {
         let mut voices = vec![voice("anna", Gender::Female), voice("ben", Gender::Male), voice("cleo", Gender::Female)];
         voices.extend(self.0.has_new_voice.load(Ordering::Relaxed).then(|| voice("dora", Gender::Female)));
         Ok(voices)
+    }
+    async fn prepare(&self, voice_id: &str) -> AppResult<()> {
+        lock(&self.0.prepared).push(voice_id.to_owned());
+        Ok(())
     }
     async fn synthesize(&self, request: &SpeechRequest, _: &CancellationToken) -> AppResult<SpeechStream> {
         if let Some(error) = lock(&self.0.voices).pop_front() {

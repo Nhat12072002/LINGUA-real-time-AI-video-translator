@@ -181,6 +181,7 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, renewals:
     // Speakers keep their voices when their service is opened again.
     if let Slot::On(voice) = session.voice() {
         recast(session, &voice, old, new);
+        voice.voices_changed();
     }
     if old.audio.source != new.audio.source
         && let Err(error) = change_source(session).await

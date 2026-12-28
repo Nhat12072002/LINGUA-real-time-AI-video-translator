@@ -695,6 +695,9 @@ impl Session {
         let speakers = book.speakers.profiles();
         speakers.iter().for_each(|s| self.ports.journal.speaker(s));
         self.ports.events.event(AppEvent::Speakers { speakers: speakers.clone() });
+        if let Slot::On(voice) = self.voice() {
+            voice.voices_changed();
+        }
         speakers
     }
 

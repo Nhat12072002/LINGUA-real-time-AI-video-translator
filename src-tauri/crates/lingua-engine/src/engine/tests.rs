@@ -1677,6 +1677,26 @@ async fn a_server_speaks_with_voices_that_it_does_not_list() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_voice_is_loaded_before_somebody_needs_it() {
+    for (tells_speakers_apart, voices) in [(true, &["anna", "ben"][..]), (false, &["anna"])] {
+        let mut s = settings(true);
+        s.recognition.identify_speakers = tells_speakers_apart;
+        let (engine, fakes) = engine(&[Gate], s.clone());
+        engine.start().await.unwrap();
+        let loaded = || fakes.script.prepared.lock().unwrap().clone();
+        eventually("the voices of everybody, a man and a woman", || loaded().len() == voices.len()).await;
+        assert_eq!(loaded(), voices);
+
+        // Nobody has said a word yet.
+        let cleo = lingua_types::VoiceRef { connection_id: "local".into(), voice_id: "cleo".into() };
+        s.dubbing.voices.insert("vi".into(), cleo);
+        engine.apply(&s);
+        eventually("the voice that the user has chosen", || loaded().len() > voices.len()).await;
+        assert_eq!(loaded(), [voices, &["cleo"]].concat());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_voice_that_the_user_chooses_speaks_at_once() {
     let mut s = settings(true);
     let (engine, fakes) = engine(&LINE, s.clone());
