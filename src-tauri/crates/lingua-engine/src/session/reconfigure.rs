@@ -233,14 +233,20 @@ async fn change_source(session: &Arc<Session>) -> AppResult<()> {
 /// The voice of LINGUA can move to this device at any time. Then LINGUA must not listen to it any
 /// more. The device itself can also be gone for a while. In both cases LINGUA hears all applications
 /// until it can return. `seen` counts how often in a row that was possible.
+///
+/// Without a live voice LINGUA stays on the device, but it has to ignore the samples that play there.
 async fn follow_devices(session: &Arc<Session>, settings: &Arc<Settings>, seen: &mut u32) {
     let CaptureSource::Device { device_id } = settings.audio.source.clone() else { return };
     let Some(open) = session.board.status().capture else { return };
     let looking = {
-        let (session, settings) = (session.clone(), settings.clone());
+        let (session, settings, device_id) = (session.clone(), settings.clone(), device_id.clone());
         move || Ok((session.own_device(&settings), session.ports.sound.is_connected(&device_id)))
     };
     let Ok((own_device, is_there)) = blocking(looking).await else { return };
+    let is_excluded = own_device.as_ref() != Some(&device_id);
+    if open.source == settings.audio.source && open.excludes_own_voice != is_excluded {
+        session.tell_ears(listen::Command::OwnVoice { is_excluded });
+    }
 
     let (source, _) = listening_source(settings, own_device.as_ref());
     let must_leave = source == CaptureSource::System;

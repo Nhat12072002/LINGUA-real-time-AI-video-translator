@@ -19,6 +19,10 @@ use tokio::sync::oneshot;
 pub(super) enum Command {
     /// Listen to something else from now on, and say when that is the case.
     Source(CaptureStream, oneshot::Sender<()>),
+    /// What LINGUA plays is heard on the device that is open, or not any more.
+    OwnVoice {
+        is_excluded: bool,
+    },
     Tune {
         detector: Box<dyn VoiceDetector>,
         mode: LatencyMode,
@@ -66,6 +70,21 @@ fn run(session: &Arc<Session>, mut stream: CaptureStream, commands: &Receiver<Co
                     session.capture_changed(next.info.clone(), next.control.clone());
                     stream = next;
                     let _ = done.send(());
+                }
+                Command::OwnVoice { is_excluded } => {
+                    session.board.update(|s| {
+                        // The device may have been replaced meanwhile.
+                        if let Some(capture) = &mut s.capture
+                            && matches!(capture.source, CaptureSource::Device { .. })
+                        {
+                            capture.excludes_own_voice = is_excluded;
+                        }
+                    });
+                    // The open line has it already.
+                    if session.hears_itself() {
+                        ears.segmenter.discard(&mut ears.events);
+                        ears.report(session);
+                    }
                 }
                 Command::Tune { detector, mode } => {
                     ears.interrupt(session);
@@ -143,13 +162,11 @@ impl Ears {
         let rest = std::mem::take(&mut self.rest);
         let (frames, left) = rest.as_chunks::<FRAME_LEN>();
         self.rest = left.to_vec();
-        let is_microphone = matches!(session.settings().audio.source, CaptureSource::Microphone { .. });
         for frame in frames {
             let mut frame = *frame;
             let loudness = rms(&frame);
             self.level.process(&mut frame);
-            let own_voice = is_microphone && session.hears_itself();
-            self.speech = self.detector.is_speech(&frame) && !own_voice;
+            self.speech = self.detector.is_speech(&frame) && !session.hears_itself();
             if self.speech {
                 self.loudest = self.loudest.max(loudness);
             }

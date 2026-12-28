@@ -170,8 +170,12 @@ impl Sound for FakeSound {
             return Err(problem(lingua_types::ErrorCode::NoAudioDevice));
         }
         lock(&self.opened).push(source.clone());
-        let info =
-            CaptureInfo { source: source.clone(), label: "Test sound".into(), excludes_own_voice: true, warning: None };
+        let info = CaptureInfo {
+            source: source.clone(),
+            label: "Test sound".into(),
+            excludes_own_voice: matches!(source, CaptureSource::System | CaptureSource::Application { .. }),
+            warning: None,
+        };
         let takes = std::mem::take(&mut *lock(&self.takes));
         let (running, gate, live) = (self.running.clone(), self.gate.clone(), self.live.clone());
         CaptureStream::spawn(move |mut out, control, ready| {

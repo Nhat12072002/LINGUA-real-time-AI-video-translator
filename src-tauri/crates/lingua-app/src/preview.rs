@@ -91,8 +91,7 @@ impl App {
         let mut program = self.program();
         if let Some(turn) = program.current.take() {
             turn.cancel.cancel();
-            self.0.outbox.event(turn.event(PreviewState::Stopped));
-            self.0.engine.hold_voice(false);
+            self.announce(&turn, PreviewState::Stopped);
         }
     }
 
@@ -132,6 +131,12 @@ impl App {
         self.0.stage.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Tells the windows and the engine how far a sample is.
+    fn announce(&self, turn: &Turn, state: PreviewState) {
+        self.0.engine.sample(state);
+        self.0.outbox.event(turn.event(state));
+    }
+
     /// Ends the sample before this one. All events are sent under the lock, so that they arrive in order.
     fn begin(&self, part: &Part) -> (u64, CancellationToken) {
         let mut program = self.program();
@@ -146,8 +151,7 @@ impl App {
             voice: part.voice.clone(),
             segment_id: part.segment_id.clone(),
         };
-        self.0.engine.hold_voice(true);
-        self.0.outbox.event(turn.event(PreviewState::Loading));
+        self.announce(&turn, PreviewState::Loading);
         let ticket = (turn.number, turn.cancel.clone());
         program.current = Some(turn);
         ticket
@@ -155,15 +159,14 @@ impl App {
 
     fn is_playing(&self, number: u64) {
         if let Some(turn) = self.program().current.as_ref().filter(|t| t.number == number) {
-            self.0.outbox.event(turn.event(PreviewState::Playing));
+            self.announce(turn, PreviewState::Playing);
         }
     }
 
     fn end(&self, number: u64) {
         let mut program = self.program();
         if let Some(turn) = program.current.take_if(|t| t.number == number) {
-            self.0.outbox.event(turn.event(PreviewState::Stopped));
-            self.0.engine.hold_voice(false);
+            self.announce(&turn, PreviewState::Stopped);
         }
     }
 
