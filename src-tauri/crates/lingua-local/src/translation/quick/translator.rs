@@ -1,10 +1,11 @@
 //! The small models as a translator for the engine.
 
 use super::student::Student;
+use crate::catalog::CATALOG;
 use crate::worker::Worker;
 use async_trait::async_trait;
 use lingua_providers::{TranslationRequest, Translator};
-use lingua_types::{AppError, AppResult, Capabilities, ErrorCode, find_language};
+use lingua_types::{AppError, AppResult, Capabilities, ErrorCode, LocalModelKind, find_language};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -78,12 +79,9 @@ impl Students {
     /// One model, or two when neither language is English.
     fn route(&self, source: Option<&str>, target: &str) -> AppResult<Vec<&Worker<Student>>> {
         let likely = source.or_else(|| self.likely_source(target));
-        let source = likely.filter(|source| connects(&self.packs, source, target)).ok_or_else(|| {
-            let name = |code: &str| find_language(code).map_or_else(|| code.to_owned(), |l| l.name.to_owned());
-            let source = source.map_or_else(|| "an unknown language".to_owned(), name);
-            let message = format!("The quick translation cannot translate {source} into {}.", name(target));
-            AppError::new(ErrorCode::UnsupportedLanguage, message)
-        })?;
+        let source = likely
+            .filter(|source| connects(&self.packs, source, target))
+            .ok_or_else(|| not_connected(&self.packs, source, target))?;
         let pack = |language: &str| self.packs.iter().find(|pack| **pack == language).copied();
         let directions = [pack(source).map(Direction::From), pack(target).map(Direction::Into)];
         Ok(directions.into_iter().flatten().filter_map(|direction| self.models.get(&direction)).collect())
@@ -96,6 +94,25 @@ pub fn connects(packs: &[&str], source: &str, target: &str) -> bool {
     // The scripts of Chinese would lose their words on the way through English.
     let is_chinese = |language: &str| language.starts_with("zh-");
     known(source) && known(target) && source != target && !(is_chinese(source) && is_chinese(target))
+}
+
+/// Says what helps: the missing packs, or the large model where there is none.
+fn not_connected(packs: &[&str], source: Option<&str>, target: &str) -> AppError {
+    let name = |code: &str| find_language(code).map_or_else(|| code.to_owned(), |l| l.name.to_owned());
+    let all: Vec<_> =
+        CATALOG.iter().filter(|e| e.kind == LocalModelKind::QuickTranslation).map(|e| e.languages[0]).collect();
+    let is_missing = |code: &&str| *code != ENGLISH && !packs.contains(code);
+    let hint = match source.filter(|source| connects(&all, source, target)) {
+        Some(source) => {
+            let missing: Vec<_> = [source, target].into_iter().filter(is_missing).map(name).collect();
+            let missing = missing.join(" and ");
+            format!("Download the pack for {missing} in Settings, under Advanced, or use Hy-MT3 1.8B.")
+        }
+        None => "Use Hy-MT3 1.8B instead. You can download it in Settings, under Advanced.".into(),
+    };
+    let source = source.map_or_else(|| "an unknown language".to_owned(), name);
+    let message = format!("The quick translation cannot translate {source} into {}.", name(target));
+    AppError::new(ErrorCode::UnsupportedLanguage, message).with_hint(hint)
 }
 
 fn load(folder: &Path, direction: Direction) -> AppResult<Student> {
@@ -228,6 +245,22 @@ mod tests {
         assert_eq!(steps(None, "en").unwrap_err().code, ErrorCode::UnsupportedLanguage);
         assert_eq!(Direction::From("zh-Hant").name(), "zh_hanten");
         assert_eq!(Direction::Into("vi").name(), "envi");
+    }
+
+    #[test]
+    fn a_language_without_a_pack_is_an_error_that_names_the_download() {
+        let students = Students::new([("vi", "no-such-folder".into())]);
+        let hint = |source, target| students.route(source, target).err().unwrap().hint.unwrap();
+        assert_eq!(
+            hint(Some("ja"), "vi"),
+            "Download the pack for Japanese in Settings, under Advanced, or use Hy-MT3 1.8B."
+        );
+        assert!(hint(Some("ja"), "ko").starts_with("Download the pack for Japanese and Korean in Settings"));
+        let large = "Use Hy-MT3 1.8B instead. You can download it in Settings, under Advanced.";
+        assert_eq!(hint(Some("ms"), "vi"), large, "there is no pack for Malay");
+        assert_eq!(hint(Some("ja"), "ms"), large, "the pack for Japanese alone does not help");
+        assert_eq!(hint(None, "ja"), large);
+        assert_eq!(crate::catalog::find("hy-mt3-1.8b").unwrap().name, "Hy-MT3 1.8B");
     }
 
     #[tokio::test]
