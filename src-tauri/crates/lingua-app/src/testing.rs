@@ -7,7 +7,7 @@ use lingua_engine::ports::WindowsSound;
 use lingua_store::{MemoryKeyStore, Store};
 use lingua_types::{
     AppEvent, AudioLevels, Connection, ConnectionStatus, Gender, OutputFeatures, ProviderKind, Secret, ServiceModels,
-    Session, SpeakerProfile, TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceStatus,
+    Session, SpeakerProfile, TranscriptSegment, TranscriptionStatus, TranslationStatus, Voice, VoiceStatus,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -71,6 +71,27 @@ pub(crate) fn account(id: &str, kind: ProviderKind) -> Account {
             checked_at: None,
         },
         key: Some(Secret::new("sk-mine")),
+    }
+}
+
+/// A voice that speaks every language.
+pub fn voice(connection_id: &str, id: &str) -> Voice {
+    Voice {
+        connection_id: connection_id.into(),
+        voice_id: id.into(),
+        name: id.into(),
+        provider_name: "Online".into(),
+        languages: vec![],
+        accent: None,
+        gender: Gender::Unknown,
+        age: None,
+        description: None,
+        tags: vec![],
+        styles: vec![],
+        installed: true,
+        model_id: None,
+        license: None,
+        favorite: false,
     }
 }
 

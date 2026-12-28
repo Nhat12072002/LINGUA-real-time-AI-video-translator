@@ -134,7 +134,7 @@ impl App {
         voices.retain(|v| v.installed && v.speaks(language));
         let gender = speaker.map_or(Gender::Unknown, |s| s.voice_type);
         pick_voice(&voices.iter().collect::<Vec<_>>(), gender, None, &HashMap::new())
-            .ok_or_else(|| no_voice(&service.info.name, language))
+            .ok_or_else(|| no_voice(&service.info, language))
     }
 
     fn program(&self) -> MutexGuard<'_, Program> {

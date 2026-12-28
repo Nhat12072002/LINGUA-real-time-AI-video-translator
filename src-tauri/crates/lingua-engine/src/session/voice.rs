@@ -87,8 +87,13 @@ impl Voice {
         if voices.is_empty() {
             let name = find_language(&language).map_or(language.as_str(), |l| l.name);
             let message = format!("{} has no voice for {name}.", service.info.name);
-            return Err(AppError::new(ErrorCode::UnsupportedLanguage, message)
-                .with_hint("Choose another provider or download a voice in the voice library."));
+            // The languages of an online provider depend on its model.
+            let hint = if service.info.model.is_some() && !service.info.is_local {
+                "Choose another model for the voice, another provider, or another language."
+            } else {
+                "Choose another provider or download a voice in the voice library."
+            };
+            return Err(AppError::new(ErrorCode::UnsupportedLanguage, message).with_hint(hint));
         }
         let (messages, inbox) = mpsc::unbounded_channel();
         let voice = Arc::new(Self {

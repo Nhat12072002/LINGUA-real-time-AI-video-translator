@@ -217,7 +217,7 @@ impl Desk {
         let (listed, _) = self.voices(settings, &account)?;
         match listed.known().await? {
             Some(voices) if !voices.iter().any(|v| v.installed && v.speaks(target)) => {
-                Err(no_voice(&service.info.name, target))
+                Err(no_voice(&service.info, target))
             }
             _ => Ok(service.info),
         }
@@ -333,10 +333,16 @@ pub(crate) fn host_ip(url: &Url) -> Option<IpAddr> {
     url.host_str()?.trim_matches(['[', ']']).parse().ok()
 }
 
-pub(crate) fn no_voice(provider: &str, language: &str) -> AppError {
+pub(crate) fn no_voice(service: &ActiveService, language: &str) -> AppError {
     let language = find_language(language).map_or(language, |l| l.name);
-    AppError::new(ErrorCode::UnsupportedLanguage, format!("{provider} has no voice for {language}."))
-        .with_hint("Choose another provider for the voice, or another language.")
+    // The languages of an online provider depend on its model.
+    let choice = if service.model.is_some() && !service.is_local {
+        "another model for the voice, another provider"
+    } else {
+        "another provider for the voice"
+    };
+    AppError::new(ErrorCode::UnsupportedLanguage, format!("{} has no voice for {language}.", service.name))
+        .with_hint(format!("Choose {choice}, or another language."))
 }
 
 fn check_language(descriptor: &ProviderDescriptor, name: &str, job: ServiceKind, language: &str) -> AppResult<()> {
@@ -350,7 +356,7 @@ fn check_language(descriptor: &ProviderDescriptor, name: &str, job: ServiceKind,
     let message = match job {
         ServiceKind::Recognition => format!("{name} does not understand {language_name}."),
         ServiceKind::Translation => format!("{name} does not translate {language_name}."),
-        ServiceKind::Speech => return Err(no_voice(name, language)),
+        ServiceKind::Speech => format!("{name} has no voice for {language_name}."),
     };
     Err(AppError::new(ErrorCode::UnsupportedLanguage, message)
         .with_hint("Choose another provider or another language."))
@@ -391,8 +397,8 @@ fn name_of(job: ServiceKind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::{TestApp, account};
-    use lingua_types::ServiceChoice;
+    use crate::testing::{TestApp, account, voice};
+    use lingua_types::{ServiceChoice, Voice};
 
     #[tokio::test]
     async fn the_remembered_voices_are_those_of_the_chosen_model() {
@@ -417,6 +423,26 @@ mod tests {
             let voices = listed.list(false).await.unwrap().voices;
             assert_eq!(voices.iter().any(|v| v.voice_id == "marin"), has_marin, "{model:?} {of_connection:?}");
             assert!(listed.known().await.unwrap().is_some());
+        }
+    }
+
+    #[tokio::test]
+    async fn a_language_without_a_voice_may_only_need_another_model() {
+        let test = TestApp::open();
+        let desk = &test.app.0.desk;
+        let mut settings = Settings::default();
+        settings.translation.target_language = "th".into();
+        let french = Voice { languages: vec!["fr".into()], ..voice("mine", "anna") };
+        for (kind, model, choice) in [
+            (ProviderKind::ElevenLabs, Some("eleven_flash_v2_5"), "another model for the voice, another provider"),
+            (ProviderKind::AzureSpeech, None, "another provider for the voice"),
+        ] {
+            desk.put(account("mine", kind));
+            settings.dubbing.service = ServiceChoice { connection_id: "mine".into(), model: model.map(Into::into) };
+            test.app.0.store.cache_voices("mine", model, std::slice::from_ref(&french), 1).unwrap();
+            let problem = desk.state(&settings, ServiceKind::Speech).await.problem.unwrap();
+            assert_eq!(problem.message, "Online has no voice for Thai.");
+            assert_eq!(problem.hint.unwrap(), format!("Choose {choice}, or another language."));
         }
     }
 }
