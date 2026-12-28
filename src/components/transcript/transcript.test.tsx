@@ -317,9 +317,9 @@ async function openLive(segments: TranscriptSegment[]) {
   return { backend, transcript, say };
 }
 
-/** The live list with a height of one row. jsdom does not scroll by itself. */
-async function openShortList(segments: TranscriptSegment[]) {
-  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(60);
+/** The live list with the height of one row or more. jsdom does not scroll by itself. */
+async function openShortList(segments: TranscriptSegment[], height = 60) {
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(height);
   vi.useFakeTimers();
   const { transcript, say } = await openLive(segments);
   const feed = screen.getByRole("feed");
@@ -427,9 +427,11 @@ it("marks no word when the button of a double click is gone by the second press"
   expect(fireEvent.mouseDown(words, { detail: 2 })).toBe(true);
 });
 
+const fortyLines = () =>
+  Array.from({ length: 40 }, (_, index) => translated({ id: `${index + 1}`, sequence: index + 1 }));
+
 it("goes to a line that another part of the page names, and stays there while the dialogue goes on", async () => {
-  const lines = Array.from({ length: 40 }, (_, index) => translated({ id: `${index + 1}`, sequence: index + 1 }));
-  const { transcript, feed, settle, next, end } = await openShortList(lines);
+  const { transcript, feed, settle, next, end } = await openShortList(fortyLines());
   expect(feed.scrollTop).toBe(end());
   act(() => transcript.current?.goTo("5"));
   settle();
@@ -439,6 +441,20 @@ it("goes to a line that another part of the page names, and stays there while th
   await next(41);
   expect(feed.scrollTop).toBe(there);
   expect(document.activeElement).toHaveAttribute("data-line", "5");
+});
+
+it("moves the list only for a line that is out of sight or under the jump button", async () => {
+  const { transcript, feed, settle } = await openShortList(fortyLines(), 200);
+  const goTo = (id: string) => {
+    act(() => transcript.current?.goTo(id));
+    settle();
+    return feed.scrollTop;
+  };
+  // Three rows of 60 px have room, and this one is in the middle.
+  const before = goTo("5");
+  expect(goTo("4")).toBe(before);
+  // The button covers the lower half of the next one.
+  expect(goTo("6")).toBe(before + 60);
 });
 
 it("stays at the newest line when the list gets smaller", async () => {

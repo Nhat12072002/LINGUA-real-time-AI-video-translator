@@ -27,7 +27,7 @@ import { findLines } from "./search";
 const NEAR_END = 24;
 /** First guess of the height of a row, until it is measured. */
 const ROW_HEIGHT: Record<Density, number> = { comfortable: 94, compact: 62 };
-/** Keeps the line a user goes to away from the edge. */
+/** The button "Jump to latest" lies this close to the lower edge. A line that the user goes to stays above it. */
 const EDGE = 48;
 
 /** For another part of the page that shows the same lines. */
@@ -108,7 +108,6 @@ function Rows({
     overscan: 6,
     paddingStart: 8,
     paddingEnd: 16,
-    scrollPaddingStart: EDGE,
     scrollPaddingEnd: EDGE,
     anchorTo: follows ? "end" : "start",
     followOnAppend: follows,
@@ -155,12 +154,12 @@ function Rows({
   // The row may only exist after the next render.
   useLayoutEffect(focusWanted);
 
-  /** Puts a row in the middle, unless it is on screen already. */
+  /** Puts a row in the middle, unless all of it can be read where it is. */
   const show = (index: number) => {
     const row = virtualizer.measurementsCache[index];
     const top = virtualizer.scrollOffset ?? 0;
-    const height = scroller.current?.clientHeight ?? 0;
-    if (!row || row.start < top || row.end > top + height) virtualizer.scrollToIndex(index, { align: "center" });
+    const bottom = top + (scroller.current?.clientHeight ?? 0) - EDGE;
+    if (!row || row.start < top || row.end > bottom) virtualizer.scrollToIndex(index, { align: "center" });
   };
 
   const goTo = (id: string, bring: (index: number) => void) => {
