@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
+import { deleteModel } from "@/components/models/store";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { getBackend } from "@/stores/backend";
 import { routerStore } from "@/stores/router";
@@ -125,6 +126,10 @@ async function open({ installed = [], connections = [HERE], settings: change }: 
       list_voices: () => [],
       list_service_models: () => SERVER_MODELS.map((id) => ({ id, name: id, description: "" })),
       download_models: () => null,
+      delete_model: ({ id }) => {
+        models = models.map((entry) => (entry.id === id ? { ...entry, installed: false } : entry));
+        return models;
+      },
       start_session: () => exampleStatus("listening"),
       test_connection: () => ({ ok: true, latencyMs: 20, message: "Connected.", error: null }),
       save_connection: ({ input }) => {
@@ -207,6 +212,16 @@ it("promises a start soon only while everything that is needed is on its way", a
   expect(await heading("Almost ready")).toBeInTheDocument();
   expect(button(/^Where it works/)).toHaveTextContent("Downloading");
   await report("translated", "failed", 0.5);
+  expect(await heading("Something is still missing")).toBeInTheDocument();
+  expect(button(/^Where it works/)).toHaveTextContent("Needs a download");
+});
+
+it("asks for a model again that was downloaded and then deleted", async () => {
+  const { report } = await open({ installed: ["heard", "speakers"] });
+  await userEvent.click(button(/^Good to know/));
+  await report("translated", "installed", 1);
+  expect(await heading("Everything is ready")).toBeInTheDocument();
+  await act(() => deleteModel("translated"));
   expect(await heading("Something is still missing")).toBeInTheDocument();
   expect(button(/^Where it works/)).toHaveTextContent("Needs a download");
 });

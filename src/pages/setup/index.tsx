@@ -1,7 +1,6 @@
 import { ArrowLeft, ArrowRight, Play } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { useModelSet } from "@/components/models/download-panel";
-import { isActive } from "@/components/models/store";
 import { joinWords } from "@/components/providers/services";
 import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -19,7 +18,7 @@ import { ReadyStep } from "./ready-step";
 import { Step } from "./step";
 import { DownloadNote, type StepEntry, StepList } from "./step-list";
 import { VoiceStep } from "./voice-step";
-import { useWantedModels } from "./wanted-models";
+import { useModelArrives, useWantedModels } from "./wanted-models";
 
 const STEPS = ["languages", "place", "voice", "ready"] as const;
 type StepName = (typeof STEPS)[number];
@@ -179,11 +178,10 @@ export default function SetupPage() {
 
 type Arrives = (state: ServiceState) => boolean;
 
-/** Whether a service lacks nothing but models, and all of them are on their way. One that has failed is not. */
+/** Whether a service lacks nothing but models, and all of them are on their way. */
 function useArrives(): Arrives {
-  const downloads = useBackend((backend) => backend.downloads);
-  const arrives = (id: string) => downloads[id]?.state === "installed" || isActive(downloads[id]);
-  return ({ missingModels }) => missingModels.length > 0 && missingModels.every(arrives);
+  const modelArrives = useModelArrives();
+  return ({ missingModels }) => missingModels.length > 0 && missingModels.every(modelArrives);
 }
 
 function readyTexts({ ready, active, loading, missing }: { ready: boolean; active: boolean; loading: boolean; missing: number }) {
