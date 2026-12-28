@@ -4,10 +4,13 @@ use crate::{actions, main_window};
 use lingua_app::App;
 use lingua_types::{AppError, AppResult, ErrorCode, Notice, NoticeLevel, Shortcut, ShortcutAction};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::channel;
 use std::sync::{Mutex, PoisonError};
 use tauri::plugin::TauriPlugin;
 use tauri::{AppHandle, Manager, Wry};
-use tauri_plugin_global_shortcut::{Builder, GlobalShortcutExt, Modifiers, Shortcut as Keys, ShortcutState};
+use tauri_plugin_global_shortcut::{
+    Builder, Error, GlobalShortcut, GlobalShortcutExt, Modifiers, Shortcut as Keys, ShortcutState,
+};
 
 /// Where keys are registered. That is Windows, except in tests.
 trait Keyboard {
@@ -18,14 +21,26 @@ trait Keyboard {
 
 impl Keyboard for AppHandle {
     fn release_all(&self) {
-        if let Err(error) = self.global_shortcut().unregister_all() {
+        if let Err(error) = on_main_thread(self, |keyboard| keyboard.unregister_all()) {
             tracing::warn!(%error, "old shortcuts could not be released");
         }
     }
 
     fn register(&self, keys: Keys) -> bool {
-        self.global_shortcut().register(keys).is_ok()
+        on_main_thread(self, move |keyboard| keyboard.register(keys)).is_ok()
     }
+}
+
+/// The plugin holds a lock while it waits for the main thread, and that thread needs the same lock whenever a shortcut
+/// is pressed. So only the main thread may use the plugin. Otherwise LINGUA could stand still for ever.
+fn on_main_thread(
+    handle: &AppHandle,
+    work: impl FnOnce(&GlobalShortcut<Wry>) -> Result<(), Error> + Send + 'static,
+) -> Result<(), Error> {
+    let (sender, result) = channel();
+    let app = handle.clone();
+    handle.run_on_main_thread(move || drop(sender.send(work(app.global_shortcut()))))?;
+    result.recv()?
 }
 
 #[derive(Default)]
