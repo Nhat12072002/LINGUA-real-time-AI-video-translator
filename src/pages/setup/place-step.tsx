@@ -3,6 +3,7 @@ import { useState } from "react";
 import { ChoiceCards } from "@/components/controls/choice-cards";
 import { ConnectionDialog } from "@/components/providers/connection-dialog";
 import { ServiceChoice } from "@/components/providers/service-choice";
+import { isLocal } from "@/components/providers/services";
 import { SetupNeed } from "@/components/providers/setup-need";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -72,7 +73,8 @@ function WithAccount({ accounts }: { accounts: PlaceControl["accounts"] }) {
   const [adding, setAdding] = useState(false);
   const localOnly = useSettings((settings) => settings.privacy.localOnly);
   const providers = useBackend((backend) => backend.providers);
-  if (localOnly) {
+  // A server on this computer is no online service.
+  if (localOnly && !accounts.some((account) => isLocal(account))) {
     return (
       <Panel>
         <p className="font-medium">Online services are switched off</p>

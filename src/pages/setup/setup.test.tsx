@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -308,6 +308,29 @@ it("does not send anything to an account while online services are switched off"
   await userEvent.click(screen.getByRole("radio", { name: "With your own account" }));
   expect(screen.getByText("Online services are switched off")).toBeInTheDocument();
   expect(await services()).toEqual(["local", "local"]);
+});
+
+it("goes on with the server of this computer while online services are switched off", async () => {
+  const server = connection("server", "open_ai_compatible", "Ollama");
+  await open({
+    connections: [
+      HERE,
+      {
+        ...server,
+        endpoint: "http://localhost:11434/v1",
+        models: { recognition: null, translation: "gemma3:12b", speech: null },
+      },
+    ],
+    settings: (settings) => {
+      settings.privacy.localOnly = true;
+    },
+  });
+  await userEvent.click(button("Continue"));
+  await userEvent.click(screen.getByRole("radio", { name: "With your own account" }));
+  expect(await services()).toEqual(["local", "server"]);
+  expect(screen.queryByText("Online services are switched off")).not.toBeInTheDocument();
+  const translators = within(screen.getByRole("radiogroup", { name: "Provider for translation" }));
+  expect(translators.getByRole("radio", { name: /^Ollama/ })).toBeChecked();
 });
 
 it("says that sound and text stay here, even with an account that has no job", async () => {
