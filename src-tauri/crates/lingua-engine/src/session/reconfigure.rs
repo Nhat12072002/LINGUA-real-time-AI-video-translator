@@ -171,8 +171,8 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, renewals:
     if renewed || speech(old) != speech(new) {
         change_voice(session, new).await;
     } else if let Slot::On(voice) = session.voice() {
-        if is_stale(&voice.service.info, &[LocalModelKind::Voice]) {
-            voice.look_again().await;
+        if is_stale(&voice.service.info, &[LocalModelKind::Voice]) || !voice.knows_choice(new) {
+            voice.look_again(session, new).await;
         }
         if (&old.dubbing, &old.audio) != (&new.dubbing, &new.audio) {
             voice.settings_changed();

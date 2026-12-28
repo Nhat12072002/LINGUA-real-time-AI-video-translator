@@ -13,8 +13,8 @@ use lingua_audio::playback::{PlayerEvent, VoiceLine};
 use lingua_audio::volume::{MUTED_LEVEL, VolumeTarget};
 use lingua_providers::{SpeechRequest, SpeechSynthesizer};
 use lingua_types::{
-    AppError, AppResult, CaptureSource, ErrorCode, Gender, OriginalAudio, Settings, SpeakerProfile, VoiceRef,
-    VoiceStatus, find_language,
+    AppError, AppResult, CaptureSource, ErrorCode, Gender, LOCAL_CONNECTION_ID, OriginalAudio, Settings,
+    SpeakerProfile, VoiceRef, VoiceStatus, WINDOWS_CONNECTION_ID, find_language,
 };
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -170,9 +170,17 @@ impl Voice {
         self.voices.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// More voices were installed. The user can choose one of them while the others go on speaking.
-    pub async fn look_again(&self) {
-        match self.service.worker.voices().await {
+    /// Whether the voice for the language, as the user has chosen it, is in the list of this service.
+    pub fn knows_choice(&self, settings: &Settings) -> bool {
+        let chosen = settings.dubbing.voices.get(&self.language);
+        let own = chosen.filter(|voice| voice.connection_id == self.service.info.connection_id);
+        own.is_none_or(|own| self.voices().iter().any(|voice| voice.reference() == *own))
+    }
+
+    /// More voices were installed, or the user has named one by its id. All others go on speaking.
+    pub async fn look_again(&self, session: &Session, settings: &Settings) {
+        let voices = async { session.ports.services.synthesizer(settings)?.worker.voices().await };
+        match voices.await {
             Ok(voices) => *self.voices.lock().unwrap_or_else(|e| e.into_inner()) = voices.into(),
             Err(error) => tracing::warn!(%error, "the new voices are not known"),
         }
@@ -203,13 +211,25 @@ impl Voice {
     /// The voice of a line: that of the speaker, else the one the user prefers, else any.
     fn choose(&self, speaker: Option<&SpeakerProfile>, settings: &Settings) -> Option<VoiceRef> {
         let all = self.voices();
-        let voices: Vec<_> = all.iter().filter(|v| v.installed && v.speaks(&self.language)).collect();
-        let usable = |v: &&VoiceRef| voices.iter().any(|known| known.reference() == **v);
+        let can_speak = |v: &lingua_types::Voice| v.installed && v.speaks(&self.language);
+        let usable = |wanted: &&VoiceRef| match all.iter().find(|v| v.reference() == **wanted) {
+            Some(voice) => can_speak(voice),
+            None => self.takes_any_id() && wanted.connection_id == self.service.info.connection_id,
+        };
         let own = speaker.filter(|s| settings.dubbing.auto_assign || s.voice_locked).and_then(|s| s.voice.as_ref());
         let preferred = settings.dubbing.voices.get(&self.language);
         let mode = settings.recognition.latency_mode;
-        let any = || pick_voice(&voices, Gender::Unknown, None, &HashMap::new(), mode);
+        let any = || {
+            let voices: Vec<_> = all.iter().filter(|v| can_speak(v)).collect();
+            pick_voice(&voices, Gender::Unknown, None, &HashMap::new(), mode)
+        };
         own.filter(usable).or(preferred.filter(usable)).cloned().or_else(any)
+    }
+
+    /// Whether the user can enter the id of a voice that is not in the list. A server may know more voices
+    /// than it lists. The lists of this computer are complete.
+    fn takes_any_id(&self) -> bool {
+        ![LOCAL_CONNECTION_ID, WINDOWS_CONNECTION_ID].contains(&self.service.info.connection_id.as_str())
     }
 
     /// What the line says now, and whose voice it has. `None` when there is nothing to say.

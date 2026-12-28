@@ -1533,6 +1533,34 @@ async fn every_speaker_gets_a_voice_and_the_user_can_change_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_server_speaks_with_voices_that_it_does_not_list() {
+    // On this computer, such a voice does not exist.
+    for (connection, expected) in [("server", ["zoe", "max"]), ("local", ["anna", "anna"])] {
+        let voice = |id: &str| VoiceRef { connection_id: connection.into(), voice_id: id.into() };
+        let mut s = settings(true);
+        s.dubbing.service.connection_id = connection.into();
+        s.dubbing.auto_assign = false;
+        s.dubbing.voices.insert("vi".into(), voice("tom"));
+        let (engine, fakes) = engine(&[&[Gate], &LINE[..], &[Gate], &LINE[..], &LINE[..]].concat(), s.clone());
+        engine.start().await.unwrap();
+        let spoken = |count: usize| fakes.script.spoken.lock().unwrap().len() == count;
+
+        // The voice for the language.
+        s.dubbing.voices.insert("vi".into(), voice("zoe"));
+        engine.apply(&s);
+        fakes.sound.go_on();
+        eventually("a spoken line", || spoken(1)).await;
+        // The voice of a speaker. This one also says the third line.
+        let patch = SpeakerPatch { voice: Some(voice("max")), ..Default::default() };
+        engine.edit_speaker(&engine.speakers()[0].id, &patch).unwrap();
+        fakes.sound.go_on();
+        eventually("three spoken lines", || spoken(3)).await;
+        let spoken = fakes.script.spoken.lock().unwrap();
+        assert_eq!([&spoken[0].voice_id, &spoken[2].voice_id], expected);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_voice_that_the_user_chooses_speaks_at_once() {
     let mut s = settings(true);
     let (engine, fakes) = engine(&LINE, s.clone());
@@ -1547,6 +1575,9 @@ async fn a_voice_that_the_user_chooses_speaks_at_once() {
         eventually("the speaker has this voice", move || engine.speakers()[0].voice.as_ref() == Some(&voice))
     };
     choose("cleo", None).await;
+    // A service lists every voice that the user has named by its id.
+    fakes.script.has_new_voice.store(true, Ordering::Relaxed);
+    choose("dora", None).await;
     assert_eq!(fakes.sound.silenced.load(Ordering::Relaxed), 0, "the voice did not finish its line");
     // Something else changes too, and the voices have to be loaded again.
     choose("anna", Some(2)).await;
