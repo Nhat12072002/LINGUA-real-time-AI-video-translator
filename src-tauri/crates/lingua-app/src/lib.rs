@@ -131,9 +131,12 @@ impl App {
         let known = accounts.iter().map(|a| a.connection.id.clone()).collect();
         if let Err(error) = settings::tidy(&mut settings, &known) {
             tracing::warn!(code = ?error.code, "the stored settings make no sense and start again");
-            let general = settings.general;
-            settings = Settings { general, ..Default::default() };
-            let message = "They were not valid any more. Your history, glossary and providers are still there.";
+            // Nobody may be recorded, or send something to the internet, only because of a reset.
+            settings = Settings { general: settings.general, privacy: settings.privacy, ..Default::default() };
+            // The first try may have ended before these two were repaired. Nothing is left to refuse.
+            settings::tidy(&mut settings, &known)?;
+            let message = "They were not valid any more. Your privacy settings, history, glossary and providers are \
+                still there.";
             news.push(Notice {
                 message: Some(message.into()),
                 ..Notice::new(NoticeLevel::Warning, "The settings were reset")
@@ -303,7 +306,9 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send 
 #[cfg(test)]
 mod tests {
     use crate::testing::{TestApp, line, session};
-    use lingua_types::{SessionQuery, TranscriptSegment, TranslationStatus};
+    use lingua_types::{
+        PrivacySettings, SessionQuery, Settings, SubtitleSettings, TranscriptSegment, TranslationStatus,
+    };
 
     #[tokio::test]
     async fn a_session_that_a_crash_left_open_looks_like_any_other_after_the_start() {
@@ -318,5 +323,20 @@ mod tests {
         assert_eq!(sessions, [("The ship is late.", true)]);
         let detail = test.app.get_session("a".into()).await.unwrap();
         assert_eq!(detail.segments[0].translation_status, TranslationStatus::Failed);
+    }
+
+    #[tokio::test]
+    async fn settings_that_make_no_sense_are_reset_but_not_those_about_privacy() {
+        let privacy = PrivacySettings { save_history: false, history_days: Some(0), local_only: true };
+        let test = TestApp::open_with(|store| {
+            let mut settings = Settings { privacy: privacy.clone(), ..Default::default() };
+            settings.translation.target_language = "from a newer version".into();
+            settings.subtitles.font_size = 77;
+            store.save_settings(&settings).unwrap();
+        });
+        let settings = test.app.settings();
+        assert_eq!(settings.subtitles, SubtitleSettings::default());
+        // No days at all would delete everything.
+        assert_eq!(settings.privacy, PrivacySettings { history_days: None, ..privacy });
     }
 }
