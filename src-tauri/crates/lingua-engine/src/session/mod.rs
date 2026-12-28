@@ -27,15 +27,15 @@ use crate::ports::{Ports, Service};
 use crate::queue::{Heard, HeardQueue};
 use crate::recordings::Recordings;
 use crate::speakers::SpeakerTracker;
-use lingua_audio::capture::{CaptureControl, CaptureEvent, CaptureStream};
+use lingua_audio::capture::{CaptureControl, CaptureStream};
 use lingua_providers::{Live, SpeakerIdentifier, SpeechRecognizer};
 use lingua_types::{
-    AppError, AppEvent, AppResult, CaptureInfo, CaptureSource, EngineState, ErrorCode, GlossaryEntry, SegmentLatency,
-    Settings, SpeakerProfile, TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceStatus,
+    AppError, AppEvent, AppResult, CaptureInfo, CaptureSource, EngineState, ErrorCode, GlossaryEntry, PreviewState,
+    SegmentLatency, Settings, SpeakerProfile, TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceStatus,
 };
 use sketch::Sketch;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Notify, watch};
@@ -53,6 +53,8 @@ const RETRY: Duration = Duration::from_millis(1_500);
 const PAUSE_AFTER_REFUSAL: Duration = Duration::from_secs(30);
 /// Older lines are forgotten. They are still in the database.
 const MAX_LINES: usize = 5_000;
+/// What LINGUA plays echoes in the room for a moment.
+const ECHO_MS: i64 = 300;
 
 pub(crate) struct Session {
     pub id: String,
@@ -79,8 +81,12 @@ pub(crate) struct Session {
     failure: watch::Sender<Option<AppError>>,
     capture: Mutex<Option<Arc<CaptureControl>>>,
     ears: Mutex<Option<std::sync::mpsc::Sender<listen::Command>>>,
-    /// Session time until which a microphone would hear LINGUA itself.
+    /// Session time until which the voice of LINGUA is in the air.
     speaking_until_ms: AtomicI64,
+    /// The same for a voice sample.
+    sample_until_ms: AtomicI64,
+    /// A voice sample plays, or it is being generated.
+    has_sample: AtomicBool,
 }
 
 /// The services in use. Each one can be exchanged while the session runs.
@@ -223,13 +229,13 @@ async fn blocking<T: Send + 'static>(job: impl FnOnce() -> AppResult<T> + Send +
     tokio::task::spawn_blocking(job).await.unwrap_or_else(|_| Err(AppError::internal("LINGUA ran into a problem.")))
 }
 
-/// The source to open. A device that also plays LINGUA's voice cannot be used,
-/// because LINGUA would translate itself.
-fn listening_source(settings: &Settings, default_playback: Option<String>) -> (CaptureSource, Option<String>) {
+/// The source to open. A device that also plays LINGUA's voice cannot be used, because LINGUA would
+/// translate itself. The voice goes back to its chosen device as soon as it can, so this one counts too.
+fn listening_source(settings: &Settings, own_device: Option<&String>) -> (CaptureSource, Option<String>) {
     let wanted = &settings.audio.source;
     if let CaptureSource::Device { device_id } = wanted
         && settings.features.voice
-        && settings.audio.output_device_id.clone().or(default_playback).as_ref() == Some(device_id)
+        && [own_device, settings.audio.output_device_id.as_ref()].contains(&Some(device_id))
     {
         let warning = "LINGUA speaks on this device. To avoid hearing itself, it listens to all applications instead.";
         return (CaptureSource::System, Some(warning.into()));
@@ -324,6 +330,8 @@ impl Session {
             capture: Mutex::new(None),
             ears: Mutex::new(None),
             speaking_until_ms: AtomicI64::new(0),
+            sample_until_ms: AtomicI64::new(0),
+            has_sample: AtomicBool::new(false),
         });
         // From here on, every early return has to end what was started.
         let guard = session.cancel.clone().drop_guard();
@@ -356,7 +364,7 @@ impl Session {
         live: Option<Live>,
     ) {
         // Sound from before the models were ready is not part of the session.
-        while let Ok(CaptureEvent::Audio(_)) = stream.events.try_recv() {}
+        stream.begin();
         let info = stream.info.clone();
         let record = {
             let mut record = self.record();
@@ -378,19 +386,32 @@ impl Session {
         self.tasks.spawn(recognize::run(self.clone()));
         self.tasks.spawn(sketch::run(self.clone()));
         self.tasks.spawn(monitor::run(self.clone()));
-        self.tasks.spawn(reconfigure::run(self.clone()));
+        self.tasks.spawn(reconfigure::run(self.clone(), self.settings()));
     }
 
-    async fn open_capture(&self) -> AppResult<CaptureStream> {
-        let sound = self.ports.sound.clone();
-        let settings = self.settings();
+    async fn open_capture(self: &Arc<Self>) -> AppResult<CaptureStream> {
+        let session = self.clone();
         blocking(move || {
-            let (source, warning) = listening_source(&settings, sound.default_playback());
-            let mut stream = sound.capture(&source)?;
+            let settings = session.settings();
+            let own_device = session.own_device(&settings);
+            let (source, warning) = listening_source(&settings, own_device.as_ref());
+            let mut stream = session.ports.sound.capture(&source)?;
             stream.info.warning = warning.or(stream.info.warning.take());
+            if let CaptureSource::Device { device_id } = &source {
+                stream.info.excludes_own_voice = own_device.as_ref() != Some(device_id);
+            }
             Ok(stream)
         })
         .await
+    }
+
+    /// The playback device on which LINGUA is heard. The Windows default stands in for a chosen one
+    /// that cannot be used. Asking Windows blocks for a moment.
+    fn own_device(&self, settings: &Settings) -> Option<String> {
+        let sound = &self.ports.sound;
+        let is_replaced = self.voice().on().is_some_and(|voice| voice.is_replaced());
+        let chosen = settings.audio.output_device_id.clone();
+        chosen.filter(|id| !is_replaced && sound.is_connected(id)).or_else(|| sound.default_playback())
     }
 
     /// A new capture was opened.
@@ -647,13 +668,36 @@ impl Session {
         }
     }
 
-    /// A microphone hears the loudspeakers, so it is ignored while LINGUA speaks.
-    fn speaking(&self, until_ms: i64) {
-        self.speaking_until_ms.store(until_ms, Ordering::Relaxed);
+    /// The voice of LINGUA begins to sound, or it ends.
+    fn speaking(&self, on: bool) {
+        self.sounds(&self.speaking_until_ms, on);
     }
 
+    /// How far the voice sample is that the user listens to.
+    pub fn sample(&self, state: PreviewState) {
+        self.has_sample.store(state != PreviewState::Stopped, Ordering::Relaxed);
+        self.sounds(&self.sample_until_ms, state == PreviewState::Playing);
+    }
+
+    /// True as long as the live voice has to wait for a voice sample.
+    fn has_sample(&self) -> bool {
+        self.has_sample.load(Ordering::Relaxed)
+    }
+
+    fn sounds(&self, until_ms: &AtomicI64, on: bool) {
+        if on {
+            until_ms.store(i64::MAX, Ordering::Relaxed);
+        } else {
+            until_ms.fetch_min(self.clock.now_ms() + ECHO_MS, Ordering::Relaxed);
+        }
+    }
+
+    /// True while LINGUA hears what it plays, for example because a microphone hears the
+    /// loudspeakers. That is not dialogue.
     fn hears_itself(&self) -> bool {
-        self.clock.now_ms() < self.speaking_until_ms.load(Ordering::Relaxed)
+        let [voice, sample] = [&self.speaking_until_ms, &self.sample_until_ms].map(|ms| ms.load(Ordering::Relaxed));
+        self.clock.now_ms() < voice.max(sample)
+            && self.board.status().capture.is_some_and(|capture| !capture.excludes_own_voice)
     }
 
     /// Ends the session. The voice stops at once. Lines that were already heard

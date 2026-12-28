@@ -308,6 +308,13 @@ impl Segmenter {
         }
     }
 
+    /// Throws the open line away, because it is not dialogue.
+    pub fn discard(&mut self, events: &mut Vec<SegmentEvent>) {
+        if let Some(open) = self.open.take().filter(|open| open.announced) {
+            events.push(SegmentEvent::Discarded { index: open.index });
+        }
+    }
+
     fn start(&mut self, frame: &[f32]) {
         let mut samples: Vec<f32> = self.pre_roll.iter().flatten().copied().collect();
         let mut loudness: Vec<f32> = self.pre_roll.iter().map(|f| rms(f) * 0.25).collect();
@@ -642,6 +649,20 @@ mod tests {
             s.fresh();
         }
         assert_eq!(events, [SegmentEvent::Discarded { index: 0 }]);
+    }
+
+    #[test]
+    fn a_line_can_be_thrown_away() {
+        let mut s = Segmenter::new(SegmenterConfig::for_mode(LatencyMode::Balanced));
+        // Only the second line is long enough for a preview.
+        for (ms, expected) in [(640, vec![]), (1_600, vec![SegmentEvent::Discarded { index: 1 }])] {
+            let mut events = vec![];
+            (0..frames(ms)).for_each(|_| s.push(&[0.1; FRAME_LEN], true, &mut events));
+            events.clear();
+            s.discard(&mut events);
+            s.flush(&mut events);
+            assert_eq!(events, expected);
+        }
     }
 
     #[test]

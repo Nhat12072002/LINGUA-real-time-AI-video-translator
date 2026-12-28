@@ -45,6 +45,12 @@ pub fn default_playback_id() -> Option<String> {
     DeviceEnumerator::new().ok()?.get_default_device(Direction::Render).ok()?.get_id().ok()
 }
 
+/// Whether this playback device can be used right now.
+pub fn is_connected(id: &str) -> bool {
+    let _com = ComGuard::new();
+    find(id, Direction::Render).is_ok()
+}
+
 pub(crate) fn find(id: &str, direction: Direction) -> AppResult<Device> {
     let device = DeviceEnumerator::new()
         .and_then(|e| e.get_device(id))

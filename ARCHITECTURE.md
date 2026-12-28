@@ -93,13 +93,15 @@ LINGUA uses the codes in `lingua-types/src/language.rs`. Each provider maps them
 
 ### Time
 
-`*_at` is Unix time in milliseconds. `start_ms` and `end_ms` of a line count from the start of the session, on the clock of the captured audio. Missing audio is filled with silence, so this clock never drifts.
+`*_at` is Unix time in milliseconds. `start_ms` and `end_ms` of a line count from the start of the session, on the clock of the captured audio. Missing audio is filled with silence, so this clock never drifts. When more than a few seconds are missing, mostly because the computer has slept, the open line ends and the clock jumps to the present time instead.
 
 ## Audio
 
 - **System capture** uses process loopback in exclude mode. It covers every playback device and never contains LINGUA's own voice, so there is no feedback loop.
-- **Device capture** uses endpoint loopback, which contains LINGUA's voice when it plays on the same device. In that case the engine switches to system capture and says so.
-- **Microphone capture** pauses recognition while LINGUA speaks.
+- **Device capture** uses endpoint loopback, which contains LINGUA's voice when it plays on the same device. In that case the engine switches to system capture and says so. While a device is the source, the engine looks once per second where the voice plays and which devices are there (`session/reconfigure.rs`). It leaves the device at once when the voice arrives there, and it returns to a device that was connected for five seconds.
+- **Microphone capture** pauses recognition while LINGUA speaks or plays a voice sample. The same holds for a device on which only a sample plays.
+- **A source that is lost** does not end the session. The capture tries to open it again. A playback device that is gone for 15 seconds is replaced by system capture.
+- **Playback** uses the Windows default device as long as the chosen one is missing (`playback/route.rs`), and moves back between two lines.
 - **Ducking and muting** set the volume of the applications LINGUA listens to, through their audio sessions: all others, the chosen one, or those that play on the chosen device. Loopback hears an application after its volume, so the captured signal gets the inverse gain while everything that is heard is really turned down. The gain never cuts a sound off, because some sounds are not turned down, for example the notifications of Windows. "Mute" is a very low volume and not a real mute, because a real mute would silence the recogniser as well.
 - The volumes the user chose are written to a journal before they change, together with the ones LINGUA sets. One thread restores them for as long as LINGUA runs: when the control ends, after a crash, and when an application that was closed meanwhile plays again. A slider the user has moved is left alone.
 

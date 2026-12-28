@@ -17,7 +17,7 @@ const RATE: usize = 48_000;
 const CHANNELS: usize = 2;
 const BUFFER_HNS: i64 = 400_000; // 40 ms
 
-/// How long a missing device may take to come back before LINGUA gives up on it.
+/// How long a missing device may take to come back before LINGUA listens to all applications instead.
 const DEVICE_PATIENCE: Duration = Duration::from_secs(15);
 
 /// Captures through WASAPI.
@@ -51,52 +51,43 @@ impl AudioCapture for WasapiCapture {
 }
 
 fn run(mut source: CaptureSource, mut open: Open, out: &mut CaptureOutput, control: &Arc<CaptureControl>) {
-    while let Err(error) = open.pump(out, control) {
+    while let Err(mut error) = open.pump(out, control) {
         drop(open);
+        error.hint.get_or_insert_with(|| "LINGUA listens again as soon as it is back.".into());
         out.event(CaptureEvent::Interrupted(error));
-        match reopen(&mut source, out, control) {
-            Ok(Some(next)) => {
-                out.event(CaptureEvent::Recovered(next.info.clone()));
-                open = next;
-            }
-            Ok(None) => return,
-            Err(error) => return out.event(CaptureEvent::Ended(Some(error))),
-        }
+        let Some(next) = reopen(&mut source, out, control) else { return };
+        out.event(CaptureEvent::Recovered(next.info.clone()));
+        open = next;
     }
 }
 
 /// Waits for the source to come back. `None` means that capture was stopped meanwhile.
-fn reopen(source: &mut CaptureSource, out: &mut CaptureOutput, control: &CaptureControl) -> AppResult<Option<Open>> {
-    let lost_at = Instant::now();
+fn reopen(source: &mut CaptureSource, out: &mut CaptureOutput, control: &CaptureControl) -> Option<Open> {
     let mut wait = Duration::from_millis(200);
+    // Time in which the computer sleeps does not count.
+    let mut waited = Duration::ZERO;
     loop {
         let until = Instant::now() + wait;
         while Instant::now() < until {
             if control.is_stopped() {
-                return Ok(None);
+                return None;
             }
             out.fill_gap();
             std::thread::sleep(Duration::from_millis(40));
         }
-        let error = match Open::new(source) {
-            Ok(open) => return Ok(Some(open)),
-            Err(error) => error,
-        };
+        if let Ok(open) = Open::new(source) {
+            return Some(open);
+        }
+        waited += wait;
         wait = (wait * 2).min(Duration::from_secs(1));
-        if lost_at.elapsed() > DEVICE_PATIENCE {
-            match source {
-                // The device is gone, but the video now plays somewhere else.
-                CaptureSource::Device { .. } => {
-                    *source = CaptureSource::System;
-                    let mut open = Open::new(source)?;
-                    open.info.warning =
-                        Some("The selected device is gone. LINGUA now listens to all applications.".into());
-                    return Ok(Some(open));
-                }
-                CaptureSource::Microphone { .. } => return Err(error),
-                // An application may be started again at any time.
-                CaptureSource::System | CaptureSource::Application { .. } => {}
-            }
+        // The device is gone, but the video now plays somewhere else.
+        if waited > DEVICE_PATIENCE
+            && matches!(source, CaptureSource::Device { .. })
+            && let Ok(mut open) = Open::new(&CaptureSource::System)
+        {
+            *source = CaptureSource::System;
+            open.info.warning = Some("The selected device is gone. LINGUA now listens to all applications.".into());
+            return Some(open);
         }
     }
 }
@@ -211,7 +202,10 @@ impl Open {
                 resampler.process(&mono, &mut block);
                 out.audio(block);
             }
-            out.fill_gap();
+            if out.fill_gap() {
+                // A stream from before the computer slept can stay silent without an error.
+                *self = Self::new(&self.info.source)?;
+            }
             if let Some(target) = self.target
                 && checked.elapsed() > Duration::from_secs(1)
             {

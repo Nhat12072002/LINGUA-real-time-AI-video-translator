@@ -11,18 +11,21 @@ pub enum CaptureEvent {
     /// 16 kHz mono. Consecutive blocks form one timeline without gaps: when
     /// Windows delivers nothing, the missing time arrives as silence.
     Audio(Vec<f32>),
+    /// Too much time is missing for silence, mostly because the computer has slept. What comes next
+    /// is from now.
+    Gap,
     /// The device or application is gone. Capture keeps trying.
     Interrupted(AppError),
     /// Capture works again after an interruption or a change of source.
     Recovered(CaptureInfo),
-    /// Capture ended for good.
-    Ended(Option<AppError>),
 }
 
 /// Values shared with a running capture.
 #[derive(Debug)]
 pub struct CaptureControl {
     stop: AtomicBool,
+    /// See [`CaptureStream::begin`].
+    begins: AtomicBool,
     /// Gain as `f32` bits. See [`CaptureControl::set_makeup_gain`].
     makeup: AtomicU32,
     dropped_blocks: AtomicU64,
@@ -30,7 +33,12 @@ pub struct CaptureControl {
 
 impl Default for CaptureControl {
     fn default() -> Self {
-        Self { stop: AtomicBool::new(false), makeup: AtomicU32::new(1f32.to_bits()), dropped_blocks: AtomicU64::new(0) }
+        Self {
+            stop: AtomicBool::new(false),
+            begins: AtomicBool::new(false),
+            makeup: AtomicU32::new(1f32.to_bits()),
+            dropped_blocks: AtomicU64::new(0),
+        }
     }
 }
 
@@ -108,6 +116,12 @@ impl CaptureStream {
             }
         }
     }
+
+    /// Forgets what was heard so far. The timeline begins now.
+    pub fn begin(&self) {
+        self.control.begins.store(true, Ordering::Relaxed);
+        while let Ok(CaptureEvent::Audio(_)) = self.events.try_recv() {}
+    }
 }
 
 impl Drop for CaptureStream {
@@ -132,18 +146,38 @@ impl CaptureOutput {
         if samples.is_empty() {
             return;
         }
-        self.clock.get_or_insert_with(Clock::start).sent += samples.len() as u64;
-        if let Err(TrySendError::Full(_)) = self.tx.try_send(CaptureEvent::Audio(samples)) {
-            self.control.dropped_blocks.fetch_add(1, Ordering::Relaxed);
+        let count = samples.len() as u64;
+        match self.tx.try_send(CaptureEvent::Audio(samples)) {
+            // The timeline misses it now, so silence takes its place later.
+            Err(TrySendError::Full(_)) => {
+                self.control.dropped_blocks.fetch_add(1, Ordering::Relaxed);
+            }
+            _ => self.clock().sent += count,
         }
     }
 
-    /// Sends silence for time in which the device delivered nothing.
-    pub fn fill_gap(&mut self) {
-        let missing = self.clock.get_or_insert_with(Clock::start).missing(Instant::now());
-        if missing > 0 {
-            self.audio(vec![0.0; missing]);
+    /// Sends silence for time in which the device delivered nothing. After a very long time the
+    /// timeline starts again instead, and the result is true.
+    pub fn fill_gap(&mut self) -> bool {
+        self.fill_until(Instant::now())
+    }
+
+    fn fill_until(&mut self, now: Instant) -> bool {
+        let missing = self.clock().missing(now);
+        if missing > LONGEST_FILL {
+            self.clock = None;
+            self.event(CaptureEvent::Gap);
+            return true;
         }
+        self.audio(vec![0.0; (missing.as_secs_f64() * SPEECH_RATE as f64) as usize]);
+        false
+    }
+
+    fn clock(&mut self) -> &mut Clock {
+        if self.control.begins.swap(false, Ordering::Relaxed) {
+            self.clock = None;
+        }
+        self.clock.get_or_insert_with(Clock::start)
     }
 
     /// Waits for room, because the receiver must not miss these. Gives up once
@@ -167,24 +201,18 @@ struct Clock {
 
 /// Normal scheduling jitter that is not treated as a gap.
 const TOLERANCE: Duration = Duration::from_millis(250);
-/// Longest silence sent at once. The rest follows with the next calls.
-const LONGEST_FILL: usize = SPEECH_RATE as usize;
+/// Longest gap that becomes silence. A longer one means that the computer has slept.
+const LONGEST_FILL: Duration = Duration::from_secs(5);
 
 impl Clock {
     fn start() -> Self {
         Self { started: Instant::now(), sent: 0 }
     }
 
-    fn missing(&self, now: Instant) -> usize {
-        let elapsed = now.duration_since(self.started);
+    fn missing(&self, now: Instant) -> Duration {
         let sent = Duration::from_micros(self.sent * 1_000_000 / SPEECH_RATE as u64);
-        match elapsed.checked_sub(sent) {
-            Some(behind) if behind > TOLERANCE => {
-                let fill = behind - TOLERANCE / 2;
-                ((fill.as_micros() as u64 * SPEECH_RATE as u64 / 1_000_000) as usize).min(LONGEST_FILL)
-            }
-            _ => 0,
-        }
+        let behind = now.duration_since(self.started).saturating_sub(sent);
+        if behind > TOLERANCE { behind - TOLERANCE / 2 } else { Duration::ZERO }
     }
 }
 
@@ -197,17 +225,70 @@ mod tests {
         CaptureInfo { source: CaptureSource::System, label: "test".into(), excludes_own_voice: true, warning: None }
     }
 
+    /// Both ends of a capture that runs on no thread.
+    fn capture() -> (CaptureOutput, CaptureStream) {
+        let (tx, events) = sync_channel(QUEUE_BLOCKS);
+        let control = Arc::new(CaptureControl::default());
+        let output = CaptureOutput { tx, control: control.clone(), clock: None };
+        (output, CaptureStream { info: info(), events, control, thread: None })
+    }
+
+    /// Lengths of the blocks in milliseconds. `None` is a gap.
+    fn heard(stream: &CaptureStream) -> Vec<Option<usize>> {
+        let length = |event| match event {
+            CaptureEvent::Audio(samples) => Some(samples.len() / 16),
+            CaptureEvent::Gap => None,
+            other => panic!("{other:?}"),
+        };
+        stream.events.try_iter().map(length).collect()
+    }
+
     #[test]
     fn gaps_become_silence_and_jitter_does_not() {
         let mut clock = Clock::start();
         let at = |ms| clock.started + Duration::from_millis(ms);
-        assert_eq!(clock.missing(at(200)), 0);
-        assert_eq!(clock.missing(at(525)), 400 * 16);
-        assert_eq!(clock.missing(at(60_000)), LONGEST_FILL);
+        assert_eq!(clock.missing(at(200)), Duration::ZERO);
+        assert_eq!(clock.missing(at(525)), Duration::from_millis(400));
         clock.sent = 16_000;
-        assert_eq!(clock.missing(clock.started + Duration::from_millis(1_100)), 0);
+        assert_eq!(clock.missing(clock.started + Duration::from_millis(1_100)), Duration::ZERO);
         // Ahead of real time is fine as well.
-        assert_eq!(clock.missing(clock.started), 0);
+        assert_eq!(clock.missing(clock.started), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_computer_that_slept_does_not_hear_hours_of_silence() {
+        let (mut out, stream) = capture();
+        out.audio(vec![0.1; 160]);
+        let start = Instant::now();
+        assert!(!out.fill_until(start + Duration::from_secs(3)));
+        let blocks = heard(&stream);
+        assert!(matches!(blocks[..], [Some(10), Some(2_800..2_900)]), "{blocks:?}");
+
+        assert!(out.fill_until(start + Duration::from_secs(3_600)));
+        assert!(!out.fill_gap(), "the timeline has started again");
+        out.audio(vec![0.1; 160]);
+        assert_eq!(heard(&stream), [None, Some(10)]);
+    }
+
+    #[test]
+    fn silence_takes_the_place_of_audio_that_did_not_fit_into_the_queue() {
+        let (mut out, stream) = capture();
+        let start = Instant::now();
+        (0..QUEUE_BLOCKS + 100).for_each(|_| out.audio(vec![0.1; 160]));
+        assert_eq!(heard(&stream).len(), QUEUE_BLOCKS);
+        out.fill_until(start + Duration::from_millis(QUEUE_BLOCKS as u64 * 10 + 1_000));
+        let blocks = heard(&stream);
+        assert!(matches!(blocks[..], [Some(800..900)]), "{blocks:?}");
+    }
+
+    #[test]
+    fn the_time_before_the_session_does_not_count() {
+        let (mut out, stream) = capture();
+        out.audio(vec![0.1; 160]);
+        out.clock().started -= Duration::from_secs(3);
+        stream.begin();
+        out.fill_gap();
+        assert_eq!(heard(&stream), []);
     }
 
     #[test]
@@ -218,7 +299,7 @@ mod tests {
                 out.audio(vec![0.0; 16]);
                 if control.dropped_blocks() > 10 {
                     // The queue is full now, so this waits until the stop.
-                    out.event(CaptureEvent::Ended(None));
+                    out.event(CaptureEvent::Gap);
                 }
             }
         })

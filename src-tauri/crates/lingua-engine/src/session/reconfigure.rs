@@ -1,17 +1,27 @@
-//! Carries changed settings into the running session.
+//! Carries changed settings into the running session, and follows devices that come and go.
 
 use super::{
-    Breaker, Recognition, Session, Sketch, Slot, Translation, Voice, listen, listening_source, sketch,
+    Breaker, Recognition, Session, Sketch, Slot, Translation, Voice, blocking, listen, listening_source, sketch,
     wants_translation,
 };
-use lingua_types::{ActiveService, AppResult, Settings};
+use lingua_types::{ActiveService, AppResult, CaptureSource, NoticeLevel, Settings};
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::oneshot;
+
+/// How often LINGUA looks which devices are there.
+const LOOK: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 1_000 });
+/// LINGUA returns to a device after it was there so many times in a row. Following one that comes and
+/// goes would tear the dialogue apart.
+const STEADY: u32 = 5;
 
 /// Handles one change after the other. Changes that arrive meanwhile are taken together.
-pub(super) async fn run(session: Arc<Session>) {
+///
+/// `active` are the settings with which the services were opened. They can be out of date already.
+pub(super) async fn run(session: Arc<Session>, mut active: Arc<Settings>) {
     let mut changes = session.settings.subscribe();
     let mut renewals = session.stale.subscribe();
-    let mut active = session.settings();
+    let mut seen = 0;
     loop {
         let wanted = changes.borrow_and_update().clone();
         let mut stale = vec![];
@@ -19,17 +29,24 @@ pub(super) async fn run(session: Arc<Session>) {
             stale = std::mem::take(connections);
             false
         });
-        if wanted != active || !stale.is_empty() {
-            tokio::select! {
-                _ = session.hush.cancelled() => return,
-                _ = adopt(&session, &active, &wanted, &stale) => {}
+        let work = async {
+            if wanted != active || !stale.is_empty() {
+                adopt(&session, &active, &wanted, &stale).await;
+                // The user expects to see the effect at once.
+                seen = STEADY;
             }
-            active = wanted;
+            follow_devices(&session, &wanted, &mut seen).await;
+        };
+        tokio::select! {
+            _ = session.hush.cancelled() => return,
+            _ = work => {}
         }
+        active = wanted;
         let changed = tokio::select! {
             _ = session.hush.cancelled() => return,
             changed = changes.changed() => changed,
             changed = renewals.changed() => changed,
+            _ = tokio::time::sleep(LOOK) => Ok(()),
         };
         if changed.is_err() {
             return;
@@ -108,9 +125,10 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, stale: &[
         }
         recast(session, &voice, old, new);
     }
-    let default = session.ports.sound.default_playback();
-    if listening_source(old, default.clone()) != listening_source(new, default) {
-        change_source(session).await;
+    if old.audio.source != new.audio.source
+        && let Err(error) = change_source(session).await
+    {
+        session.board.problem("The audio source was not changed", &error);
     }
 }
 
@@ -202,9 +220,53 @@ fn recast(session: &Session, voice: &Voice, old: &Settings, new: &Settings) {
     session.publish_speakers(&book);
 }
 
-async fn change_source(session: &Session) {
-    match session.open_capture().await {
-        Ok(stream) => session.tell_ears(listen::Command::Source(stream)),
-        Err(error) => session.board.problem("The audio source was not changed", &error),
+/// Returns when LINGUA listens to the new source and the status shows it.
+async fn change_source(session: &Arc<Session>) -> AppResult<()> {
+    let stream = session.open_capture().await?;
+    let (done, is_done) = oneshot::channel();
+    session.tell_ears(listen::Command::Source(stream, done));
+    let _ = is_done.await;
+    Ok(())
+}
+
+/// Compares the source that is open with the one that should be, when the user has chosen a device.
+///
+/// The voice of LINGUA can move to this device at any time. Then LINGUA must not listen to it any
+/// more. The device itself can also be gone for a while. In both cases LINGUA hears all applications
+/// until it can return. `seen` counts how often in a row that was possible.
+///
+/// Without a live voice LINGUA stays on the device, but it has to ignore the samples that play there.
+async fn follow_devices(session: &Arc<Session>, settings: &Arc<Settings>, seen: &mut u32) {
+    let CaptureSource::Device { device_id } = settings.audio.source.clone() else { return };
+    let Some(open) = session.board.status().capture else { return };
+    let looking = {
+        let (session, settings, device_id) = (session.clone(), settings.clone(), device_id.clone());
+        move || Ok((session.own_device(&settings), session.ports.sound.is_connected(&device_id)))
+    };
+    let Ok((own_device, is_there)) = blocking(looking).await else { return };
+    let is_excluded = own_device.as_ref() != Some(&device_id);
+    if open.source == settings.audio.source && open.excludes_own_voice != is_excluded {
+        session.tell_ears(listen::Command::OwnVoice { is_excluded });
+    }
+
+    let (source, _) = listening_source(settings, own_device.as_ref());
+    let must_leave = source == CaptureSource::System;
+    if source == open.source || !(must_leave || is_there) {
+        *seen = 0;
+        return;
+    }
+    *seen += 1;
+    if !must_leave && *seen < STEADY {
+        return;
+    }
+    *seen = 0;
+    match change_source(session).await {
+        Ok(()) => {
+            let label = session.board.status().capture.map(|c| c.label).unwrap_or_default();
+            session.board.notice(NoticeLevel::Info, "The audio source has changed", format!("Source: {label}."));
+        }
+        Err(error) if must_leave => session.board.problem("The audio source was not changed", &error),
+        // Another program may use the device alone. All applications are still heard.
+        Err(_) => {}
     }
 }

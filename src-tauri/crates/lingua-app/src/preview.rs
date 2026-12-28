@@ -13,13 +13,10 @@ use lingua_types::{
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 const LONGEST_SAMPLE: usize = 400;
-/// The device still plays its buffer when the last sound was handed over.
-const FADE_OUT: Duration = Duration::from_millis(150);
 
 /// The sample that is loading or playing. There is only one at a time.
 #[derive(Default)]
@@ -91,8 +88,7 @@ impl App {
         let mut program = self.program();
         if let Some(turn) = program.current.take() {
             turn.cancel.cancel();
-            self.0.outbox.event(turn.event(PreviewState::Stopped));
-            self.0.engine.hold_voice(false);
+            self.announce(&turn, PreviewState::Stopped);
         }
     }
 
@@ -133,6 +129,12 @@ impl App {
         self.0.stage.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Tells the windows and the engine how far a sample is.
+    fn announce(&self, turn: &Turn, state: PreviewState) {
+        self.0.engine.sample(state);
+        self.0.outbox.event(turn.event(state));
+    }
+
     /// Ends the sample before this one. All events are sent under the lock, so that they arrive in order.
     fn begin(&self, part: &Part) -> (u64, CancellationToken) {
         let mut program = self.program();
@@ -147,8 +149,7 @@ impl App {
             voice: part.voice.clone(),
             segment_id: part.segment_id.clone(),
         };
-        self.0.engine.hold_voice(true);
-        self.0.outbox.event(turn.event(PreviewState::Loading));
+        self.announce(&turn, PreviewState::Loading);
         let ticket = (turn.number, turn.cancel.clone());
         program.current = Some(turn);
         ticket
@@ -156,15 +157,14 @@ impl App {
 
     fn is_playing(&self, number: u64) {
         if let Some(turn) = self.program().current.as_ref().filter(|t| t.number == number) {
-            self.0.outbox.event(turn.event(PreviewState::Playing));
+            self.announce(turn, PreviewState::Playing);
         }
     }
 
     fn end(&self, number: u64) {
         let mut program = self.program();
         if let Some(turn) = program.current.take_if(|t| t.number == number) {
-            self.0.outbox.event(turn.event(PreviewState::Stopped));
-            self.0.engine.hold_voice(false);
+            self.announce(&turn, PreviewState::Stopped);
         }
     }
 
@@ -222,6 +222,8 @@ impl App {
         let mut sender = Some(sender);
         let mut all: Vec<f32> = vec![];
         let mut problem = None;
+        // The sample may still be heard on another device, so this matters only when it stops early.
+        let mut device_problem = None;
         loop {
             tokio::select! {
                 chunk = stream.chunks.recv(), if sender.is_some() => match chunk {
@@ -252,10 +254,12 @@ impl App {
                             let _ = started.send(Ok(()));
                         }
                     }
-                    Some(PlayerEvent::DeviceProblem(error)) => problem = Some(error),
-                    Some(PlayerEvent::Finished { completed: false, .. }) => return problem.map_or(Ok(()), Err),
+                    Some(PlayerEvent::DeviceProblem(error)) => device_problem = Some(error),
+                    Some(PlayerEvent::DeviceReady) => {}
+                    Some(PlayerEvent::Finished { completed: false, .. }) => {
+                        return problem.or(device_problem).map_or(Ok(()), Err);
+                    }
                     Some(PlayerEvent::Finished { completed: true, .. }) | None => {
-                        tokio::time::sleep(FADE_OUT).await;
                         return problem.map_or(Ok(()), Err);
                     }
                 },

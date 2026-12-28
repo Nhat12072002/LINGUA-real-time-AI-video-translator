@@ -14,10 +14,15 @@ use lingua_types::{AppError, AudioLevels, CaptureSource, ErrorCode, LatencyMode,
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::time::Duration;
+use tokio::sync::oneshot;
 
 pub(super) enum Command {
-    /// Listen to something else from now on.
-    Source(CaptureStream),
+    /// Listen to something else from now on, and say when that is the case.
+    Source(CaptureStream, oneshot::Sender<()>),
+    /// What LINGUA plays is heard on the device that is open, or not any more.
+    OwnVoice {
+        is_excluded: bool,
+    },
     Tune {
         detector: Box<dyn VoiceDetector>,
         mode: LatencyMode,
@@ -58,12 +63,26 @@ fn run(session: &Arc<Session>, mut stream: CaptureStream, commands: &Receiver<Co
     while !session.hush.is_cancelled() {
         while let Ok(command) = commands.try_recv() {
             match command {
-                Command::Source(next) => {
-                    ears.interrupt(session);
-                    // The new source starts to count at zero, the session does not.
-                    ears.segmenter.skip_to(session.clock.now_ms());
+                Command::Source(next, done) => {
+                    ears.start_again(session);
                     session.capture_changed(next.info.clone(), next.control.clone());
                     stream = next;
+                    let _ = done.send(());
+                }
+                Command::OwnVoice { is_excluded } => {
+                    session.board.update(|s| {
+                        // The device may have been replaced meanwhile.
+                        if let Some(capture) = &mut s.capture
+                            && matches!(capture.source, CaptureSource::Device { .. })
+                        {
+                            capture.excludes_own_voice = is_excluded;
+                        }
+                    });
+                    // The open line has it already.
+                    if session.hears_itself() {
+                        ears.segmenter.discard(&mut ears.events);
+                        ears.report(session);
+                    }
                 }
                 Command::Tune { detector, mode } => {
                     ears.interrupt(session);
@@ -78,6 +97,7 @@ fn run(session: &Arc<Session>, mut stream: CaptureStream, commands: &Receiver<Co
         }
         match stream.events.recv_timeout(Duration::from_millis(50)) {
             Ok(CaptureEvent::Audio(samples)) => ears.hear(session, &samples),
+            Ok(CaptureEvent::Gap) => ears.start_again(session),
             Ok(CaptureEvent::Interrupted(error)) => {
                 ears.interrupt(session);
                 session.board.problem("Listening was interrupted", &error);
@@ -86,19 +106,18 @@ fn run(session: &Arc<Session>, mut stream: CaptureStream, commands: &Receiver<Co
                 session.board.notice(NoticeLevel::Success, "Listening again", format!("Source: {}.", info.label));
                 session.capture_changed(info, stream.control.clone());
             }
-            Ok(CaptureEvent::Ended(error)) => return ended(session, error),
-            Err(RecvTimeoutError::Disconnected) => return ended(session, None),
+            Err(RecvTimeoutError::Disconnected) => return ended(session),
             Err(RecvTimeoutError::Timeout) => {}
         }
     }
 }
 
-fn ended(session: &Session, error: Option<AppError>) {
+fn ended(session: &Session) {
     if !session.hush.is_cancelled() {
-        session.fail(error.unwrap_or_else(|| {
+        session.fail(
             AppError::new(ErrorCode::AudioDeviceLost, "The audio capture ended unexpectedly.")
-                .with_hint("Start again, or choose another audio source.")
-        }));
+                .with_hint("Start again, or choose another audio source."),
+        );
     }
 }
 
@@ -141,13 +160,11 @@ impl Ears {
         let rest = std::mem::take(&mut self.rest);
         let (frames, left) = rest.as_chunks::<FRAME_LEN>();
         self.rest = left.to_vec();
-        let is_microphone = matches!(session.settings().audio.source, CaptureSource::Microphone { .. });
         for frame in frames {
             let mut frame = *frame;
             let loudness = rms(&frame);
             self.level.process(&mut frame);
-            let own_voice = is_microphone && session.hears_itself();
-            self.speech = self.detector.is_speech(&frame) && !own_voice;
+            self.speech = self.detector.is_speech(&frame) && !session.hears_itself();
             if self.speech {
                 self.loudest = self.loudest.max(loudness);
             }
@@ -203,6 +220,12 @@ impl Ears {
         self.rest.clear();
         self.speech = false;
         session.board.activity(|a| a.hearing_speech = false);
+    }
+
+    /// Goes on with sound that starts to count at zero. The session does not.
+    fn start_again(&mut self, session: &Session) {
+        self.interrupt(session);
+        self.segmenter.skip_to(session.clock.now_ms());
     }
 
     /// Lets another recogniser write along. The one before finishes its lines first.

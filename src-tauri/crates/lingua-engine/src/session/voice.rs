@@ -18,6 +18,7 @@ use lingua_types::{
 };
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::{Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -27,8 +28,6 @@ const TICK: Duration = Duration::from_millis(40);
 /// The original sound stays low this long after a line, because the next line
 /// often follows. Without it the volume would pump.
 const STAY_LOW_MS: i64 = 500;
-/// Echo of LINGUA's voice in the room, for a microphone.
-const ECHO_MS: i64 = 300;
 const CLOUD_REQUESTS: usize = 2;
 /// Protects against a provider that never stops talking.
 const LONGEST_VOICE_S: usize = 60;
@@ -42,6 +41,8 @@ pub(crate) struct Voice {
     breaker: Breaker,
     messages: mpsc::UnboundedSender<Message>,
     cancel: CancellationToken,
+    /// The chosen playback device cannot be used, so the default one plays.
+    is_replaced: AtomicBool,
 }
 
 enum Message {
@@ -69,7 +70,6 @@ enum Message {
     Player(PlayerEvent),
     CaptureChanged,
     SettingsChanged,
-    Hold(bool),
 }
 
 struct Audio {
@@ -99,6 +99,7 @@ impl Voice {
             breaker: Breaker::default(),
             messages: messages.clone(),
             cancel: session.cancel.child_token(),
+            is_replaced: AtomicBool::new(false),
         });
         let first = voice.choose(None, &settings);
         let sound = session.ports.sound.clone();
@@ -149,9 +150,9 @@ impl Voice {
         self.send(Message::SettingsChanged);
     }
 
-    /// While held, LINGUA stays silent, for example because the user listens to a voice sample.
-    pub fn hold(&self, on: bool) {
-        self.send(Message::Hold(on));
+    /// True while the default playback device stands in for the chosen one.
+    pub fn is_replaced(&self) -> bool {
+        self.is_replaced.load(Ordering::Relaxed)
     }
 
     /// Ends the stage. The voice stops at once.
@@ -268,6 +269,7 @@ struct Speaker {
     player: Box<dyn VoiceOutput>,
     original: Option<Box<dyn OriginalSound>>,
     playing: Option<i64>,
+    /// The user listens to a voice sample, so this voice is silent.
     held: bool,
     /// The original sound is turned down for a spoken line.
     lowered: bool,
@@ -285,6 +287,7 @@ impl Speaker {
                 message = inbox.recv() => message,
                 _ = tokio::time::sleep(TICK), if waiting => None,
             };
+            self.make_room();
             if let Some(message) = message {
                 self.handle(message).await;
             }
@@ -297,10 +300,23 @@ impl Speaker {
         self.player.stop();
         let left: Vec<i64> = self.lines.keys().copied().chain(self.playing).collect();
         left.into_iter().for_each(|sequence| self.skip(sequence));
-        self.session.speaking(0);
+        self.session.speaking(false);
         self.session.board.activity(|a| a.playing_voice = false);
         // Closing the device and restoring the volume takes a moment.
         let _ = tokio::task::spawn_blocking(move || drop((self.player, self.original))).await;
+    }
+
+    /// Stops for a voice sample. The lines wait until it is over.
+    fn make_room(&mut self) {
+        let held = self.session.has_sample();
+        if held == self.held {
+            return;
+        }
+        self.held = held;
+        self.schedule.pause(held);
+        if held {
+            self.player.stop();
+        }
     }
 
     async fn handle(&mut self, message: Message) {
@@ -362,13 +378,6 @@ impl Speaker {
                     self.set_volume();
                 }
             }
-            Message::Hold(on) => {
-                self.held = on;
-                self.schedule.pause(on);
-                if on {
-                    self.player.stop();
-                }
-            }
         }
     }
 
@@ -389,15 +398,17 @@ impl Speaker {
                 self.playing = None;
                 self.quiet_since_ms = now_ms;
                 self.schedule.finished(now_ms);
-                self.session.speaking(now_ms + ECHO_MS);
+                self.session.speaking(false);
                 self.session.board.activity(|a| a.playing_voice = false);
                 self.session.change(id as i64, |l| {
                     l.voice_status = if completed { VoiceStatus::Played } else { VoiceStatus::Skipped };
                 });
             }
             PlayerEvent::DeviceProblem(error) => {
+                self.voice.is_replaced.store(true, Ordering::Relaxed);
                 self.session.board.problem("The device for the voice has a problem", &error);
             }
+            PlayerEvent::DeviceReady => self.voice.is_replaced.store(false, Ordering::Relaxed),
             _ => {}
         }
     }
@@ -431,7 +442,7 @@ impl Speaker {
         self.playing = Some(sequence);
         self.lowered = true;
         self.set_volume();
-        self.session.speaking(i64::MAX);
+        self.session.speaking(true);
         self.player.play(VoiceLine {
             id: sequence as u64,
             rate: audio.rate,

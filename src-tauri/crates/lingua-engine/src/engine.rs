@@ -2,9 +2,9 @@ use crate::board::Board;
 use crate::ports::Ports;
 use crate::priority::Priority;
 use crate::recordings::Recordings;
-use crate::session::{Session, Slot};
+use crate::session::Session;
 use lingua_types::{
-    AppError, AppResult, EngineState, EngineStatus, GlossaryEntry, SegmentPatch, Settings, SpeakerPatch,
+    AppError, AppResult, EngineState, EngineStatus, GlossaryEntry, PreviewState, SegmentPatch, Settings, SpeakerPatch,
     SpeakerProfile, TranscriptSegment,
 };
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -38,13 +38,22 @@ struct State {
     running: Option<Priority>,
     /// Gives up a start that is still loading.
     starting: Option<CancellationToken>,
+    /// The voice sample that plays beside the session.
+    sample: PreviewState,
 }
 
 impl Engine {
     pub fn new(ports: Ports, settings: Settings, glossary: Vec<GlossaryEntry>) -> Self {
         let board = Arc::new(Board::new(ports.events.clone()));
         board.preset(settings.features);
-        let state = State { settings, glossary: glossary.into(), session: None, running: None, starting: None };
+        let state = State {
+            settings,
+            glossary: glossary.into(),
+            session: None,
+            running: None,
+            starting: None,
+            sample: PreviewState::Stopped,
+        };
         Self(Arc::new(Inner {
             ports,
             board,
@@ -106,6 +115,7 @@ impl Engine {
                 state.running = Some(priority);
                 // Changes that were made while the models loaded.
                 session.apply(state.settings.clone());
+                session.sample(state.sample);
                 session.book().glossary = state.glossary.clone();
                 self.supervise(session);
                 Ok(self.status())
@@ -212,12 +222,13 @@ impl Engine {
         &self.0.recordings
     }
 
-    /// Keeps the live voice silent, for example while the user listens to a sample.
-    pub fn hold_voice(&self, on: bool) {
-        if let Some(session) = self.session()
-            && let Slot::On(voice) = session.voice()
-        {
-            voice.hold(on);
+    /// The user listens to a voice sample. The live voice waits until it is over, and what LINGUA
+    /// hears of it is not dialogue.
+    pub fn sample(&self, sample: PreviewState) {
+        let mut state = self.state();
+        state.sample = sample;
+        if let Some(session) = &state.session {
+            session.sample(sample);
         }
     }
 

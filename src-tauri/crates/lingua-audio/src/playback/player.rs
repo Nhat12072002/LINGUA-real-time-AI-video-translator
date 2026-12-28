@@ -1,3 +1,4 @@
+use super::route::Route;
 use crate::com::{ComGuard, wasapi_error};
 use crate::devices;
 use crate::dsp::resample::Resampler;
@@ -38,8 +39,10 @@ pub enum PlayerEvent {
         id: u64,
         completed: bool,
     },
-    /// The selected device failed. The voice continues on the default device if there is one.
+    /// The chosen device cannot be used. The voice plays on the default device instead, if there is one.
     DeviceProblem(AppError),
+    /// The chosen device plays again.
+    DeviceReady,
 }
 
 enum Command {
@@ -55,7 +58,8 @@ pub struct Player {
 }
 
 impl Player {
-    /// `device_id` of `None` follows the Windows default device.
+    /// `device_id` of `None` follows the Windows default device. This one also plays while the chosen
+    /// device is not there. Fails when there is no device at all.
     pub fn open(device_id: Option<String>, on_event: impl FnMut(PlayerEvent) + Send + 'static) -> AppResult<Self> {
         let (commands, rx) = channel();
         let (ready, opened) = sync_channel(1);
@@ -143,61 +147,67 @@ impl Output {
 
 impl Drop for Output {
     fn drop(&mut self) {
+        // The end of a line is still in the buffer. A device that is gone returns an error instead.
+        if let Ok(frames) = self.client.get_current_padding() {
+            std::thread::sleep(Duration::from_secs_f32(frames as f32 / RATE as f32));
+        }
         let _ = self.client.stop_stream();
     }
 }
 
 fn run(
-    mut device_id: Option<String>,
+    device_id: Option<String>,
     commands: Receiver<Command>,
     mut on_event: impl FnMut(PlayerEvent),
     ready: SyncSender<AppResult<()>>,
 ) {
     let _com = ComGuard::new();
     let _priority = crate::process::audio_thread_priority();
-    let mut output = match Output::open(device_id.as_deref()) {
-        Ok(o) => {
-            let _ = ready.send(Ok(()));
-            Some(o)
-        }
-        Err(e) => return drop(ready.send(Err(e))),
+    let mut route = match Route::new(Output::open, device_id, &mut on_event) {
+        Ok(route) => route,
+        Err(error) => return drop(ready.send(Err(error))),
     };
+    let _ = ready.send(Ok(()));
     let mut queue = Queue::default();
     let mut bytes = vec![];
-    let mut retry_at = Instant::now();
     loop {
         loop {
             match commands.try_recv() {
                 Ok(Command::Play(line)) => queue.push(line),
                 Ok(Command::Stop) => queue.stop(&mut on_event),
+                // Comes with every change of a sound setting, mostly with the same device.
                 Ok(Command::Device(id)) => {
-                    if id != device_id {
-                        device_id = id;
-                        output = None;
-                        retry_at = Instant::now();
+                    if id.as_deref() != route.chosen() {
+                        fade_out(&mut queue, route.output.as_ref(), &mut bytes, &mut on_event);
+                        route.choose(id, Instant::now(), &mut on_event);
                     }
                 }
                 Err(TryRecvError::Empty) => break,
-                Err(TryRecvError::Disconnected) => return queue.stop(&mut on_event),
+                Err(TryRecvError::Disconnected) => {
+                    return fade_out(&mut queue, route.output.as_ref(), &mut bytes, &mut on_event);
+                }
             }
         }
-        let Some(open) = &output else {
+        route.keep_open(Instant::now(), queue.is_idle(), &mut on_event);
+        let Some(output) = &route.output else {
             // Without a device the dialogue must not queue up.
             queue.stop(&mut on_event);
-            if Instant::now() >= retry_at {
-                retry_at = Instant::now() + Duration::from_secs(1);
-                output = Output::open(device_id.as_deref()).or_else(|_| Output::open(None)).ok();
-            }
-            if output.is_none() {
-                std::thread::sleep(Duration::from_millis(30));
-            }
+            queue.tail.clear();
+            std::thread::sleep(Duration::from_millis(30));
             continue;
         };
-        if let Err(error) = open.write(&mut queue, &mut bytes, &mut on_event) {
-            on_event(PlayerEvent::DeviceProblem(error));
-            output = None;
-            retry_at = Instant::now() + Duration::from_millis(150);
+        if let Err(error) = output.write(&mut queue, &mut bytes, &mut on_event) {
+            route.lost(error, Instant::now(), &mut on_event);
         }
+    }
+}
+
+/// Stops the voice on a device that is closed next.
+fn fade_out(queue: &mut Queue, output: Option<&Output>, bytes: &mut Vec<u8>, on_event: &mut impl FnMut(PlayerEvent)) {
+    queue.stop(on_event);
+    if let Some(output) = output {
+        // Whether the device still works does not matter any more.
+        let _ = output.write(queue, bytes, on_event);
     }
 }
 
@@ -208,7 +218,9 @@ struct Active {
     /// Samples at the output rate that are ready to play.
     ready: VecDeque<f32>,
     complete: bool,
-    played: usize,
+    has_started: bool,
+    /// How far the voice is faded in, up to `FADE`.
+    fade: usize,
 }
 
 impl Active {
@@ -221,7 +233,8 @@ impl Active {
             resampler: Resampler::new(shifted_rate(line.rate, shift), RATE),
             ready: VecDeque::new(),
             complete: false,
-            played: 0,
+            has_started: false,
+            fade: 0,
             line,
         }
     }
@@ -246,16 +259,12 @@ impl Active {
         }
     }
 
+    /// Fades out before the audio ends and in when it begins, because a wave that breaks off clicks.
+    /// A provider that is slower than the voice makes such an end in the middle of a line.
     fn next(&mut self) -> Option<f32> {
-        let mut sample = self.ready.pop_front()? * self.line.gain;
-        if self.played < FADE {
-            sample *= self.played as f32 / FADE as f32;
-        }
-        if self.complete && self.ready.len() < FADE {
-            sample *= self.ready.len() as f32 / FADE as f32;
-        }
-        self.played += 1;
-        Some(sample.clamp(-1.0, 1.0))
+        let sample = self.ready.pop_front()? * self.line.gain;
+        self.fade = (self.fade + 1).min(self.ready.len()).min(FADE);
+        Some((sample * self.fade as f32 / FADE as f32).clamp(-1.0, 1.0))
     }
 }
 
@@ -269,6 +278,8 @@ fn shifted_rate(rate: u32, shift: f32) -> u32 {
 struct Queue {
     active: Option<Active>,
     waiting: VecDeque<VoiceLine>,
+    /// The faded end of a line that was stopped.
+    tail: Vec<f32>,
 }
 
 impl Queue {
@@ -276,24 +287,28 @@ impl Queue {
         self.waiting.push_back(line);
     }
 
+    fn is_idle(&self) -> bool {
+        self.active.is_none() && self.waiting.is_empty() && self.tail.is_empty()
+    }
+
     /// Returns `frames` mono samples. Silence stands in for audio that is not there yet.
     fn fill(&mut self, frames: usize, on_event: &mut impl FnMut(PlayerEvent)) -> Vec<f32> {
         let mut out = Vec::with_capacity(frames);
+        out.extend(self.tail.drain(..self.tail.len().min(frames)));
         while out.len() < frames {
             if self.active.is_none() {
                 self.active = self.waiting.pop_front().map(Active::new);
             }
             let Some(active) = &mut self.active else { break };
             active.receive(frames - out.len());
-            let was_silent = active.played == 0;
+            let id = active.line.id;
+            if !active.ready.is_empty() && !std::mem::replace(&mut active.has_started, true) {
+                on_event(PlayerEvent::Started { id });
+            }
             while out.len() < frames
                 && let Some(sample) = active.next()
             {
                 out.push(sample);
-            }
-            let id = active.line.id;
-            if was_silent && active.played > 0 {
-                on_event(PlayerEvent::Started { id });
             }
             if active.complete && active.ready.is_empty() {
                 self.active = None;
@@ -308,8 +323,12 @@ impl Queue {
 
     /// Drops the current line and all waiting ones.
     fn stop(&mut self, on_event: &mut impl FnMut(PlayerEvent)) {
-        let lines = self.active.take().map(|a| a.line).into_iter().chain(self.waiting.drain(..));
-        for line in lines {
+        if let Some(mut active) = self.active.take() {
+            active.ready.truncate(FADE);
+            self.tail.extend(std::iter::from_fn(|| active.next()));
+            on_event(PlayerEvent::Finished { id: active.line.id, completed: false });
+        }
+        for line in self.waiting.drain(..) {
             on_event(PlayerEvent::Finished { id: line.id, completed: false });
         }
     }
@@ -323,6 +342,11 @@ mod tests {
     fn line(id: u64, rate: u32, speed: f32) -> (Sender<Vec<f32>>, VoiceLine) {
         let (tx, audio) = channel();
         (tx, VoiceLine { id, rate, audio, speed, pitch: 0.0, gain: 1.0 })
+    }
+
+    /// The largest step from one sample to the next. A wave that breaks off makes a big one.
+    fn roughness(samples: &[f32]) -> f32 {
+        samples.windows(2).map(|pair| (pair[1] - pair[0]).abs()).fold(0.0, f32::max)
     }
 
     fn play(queue: &mut Queue, frames: usize) -> (Vec<f32>, Vec<PlayerEvent>) {
@@ -369,6 +393,44 @@ mod tests {
         drop(tx);
         let (_, events) = play(&mut q, 9_600);
         assert_eq!(events, [PlayerEvent::Finished { id: 7, completed: true }]);
+    }
+
+    #[test]
+    fn a_stopped_voice_fades_out_before_the_next_one_begins() {
+        // At its loudest after 100 ms.
+        let voice = sine(442.5, 0.5, RATE, 0.5);
+        let mut q = Queue::default();
+        let (mut out, mut events) = (vec![], vec![]);
+        for id in 1..=2 {
+            q.stop(&mut |event| events.push(event));
+            let (tx, l) = line(id, RATE, 1.0);
+            tx.send(voice.clone()).unwrap();
+            q.push(l);
+            let (heard, news) = play(&mut q, 4_800);
+            out.extend(heard);
+            events.extend(news);
+        }
+        assert!(out[4_799] > 0.45 && crate::dsp::peak(&out[5_000..]) > 0.45);
+        assert!(roughness(&out) < 1.2 * roughness(&voice), "the voice clicks");
+        let stopped = PlayerEvent::Finished { id: 1, completed: false };
+        assert_eq!(events, [PlayerEvent::Started { id: 1 }, stopped, PlayerEvent::Started { id: 2 }]);
+    }
+
+    #[test]
+    fn a_gap_in_a_streamed_voice_does_not_click() {
+        // At its loudest where it is cut into two parts.
+        let voice = sine(442.5, 0.5, RATE, 0.2);
+        let mut q = Queue::default();
+        let (tx, l) = line(1, RATE, 1.0);
+        q.push(l);
+        let mut out = vec![];
+        for part in voice.chunks(4_800) {
+            tx.send(part.to_vec()).unwrap();
+            out.extend(play(&mut q, 5_760).0);
+        }
+        assert_eq!(crate::dsp::peak(&out[4_800..5_760]), 0.0);
+        assert!(crate::dsp::peak(&out[5_760..]) > 0.45, "the voice goes on as loud as before");
+        assert!(roughness(&out) < 1.2 * roughness(&voice), "the voice clicks");
     }
 
     #[test]
