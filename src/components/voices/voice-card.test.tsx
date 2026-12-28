@@ -6,10 +6,10 @@ import { getBackend } from "@/stores/backend";
 import { settingsSaved } from "@/stores/settings";
 import { disconnect } from "@/stores/start";
 import { startApp } from "@/test/app";
-import { allLanguages, appError } from "@/test/backend";
+import { allLanguages, appError, defaultSettings } from "@/test/backend";
 import type { DownloadProgress, PreviewState, Voice, VoiceRef } from "@/types";
 import { SAMPLE_SENTENCES } from "./samples";
-import { giveElementsASize, testConnection, testModel, testVoice } from "./testVoice";
+import { giveElementsASize, testConnection, testModel, testProvider, testVoice } from "./testVoice";
 import { VoiceLibrary } from "./voice-library";
 
 beforeAll(giveElementsASize);
@@ -22,9 +22,14 @@ const VOICES = [
   testVoice("local", "Piper", { languages: ["vi"], installed: false, modelId: "piper" }),
 ];
 
-async function open(commands: NonNullable<Parameters<typeof startApp>[0]>["commands"] = {}) {
+type Options = NonNullable<Parameters<typeof startApp>[0]>;
+
+async function open(commands: Options["commands"] = {}, state: Options["state"] = {}) {
   const backend = await startApp({
-    state: { connections: [testConnection("local", "local"), testConnection("cloud", "eleven_labs", { name: "My account" })] },
+    state: {
+      connections: [testConnection("local", "local"), testConnection("cloud", "eleven_labs", { name: "My account" })],
+      ...state,
+    },
     commands: {
       list_voices: () => VOICES,
       list_local_models: () => [testModel("piper", { name: "Piper" })],
@@ -141,6 +146,18 @@ it("finds a way out when no voice fits", async () => {
   expect(screen.queryByRole("article")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
   expect(cards()).toHaveLength(3);
+});
+
+it.each([
+  ["local", "Another provider may have one."],
+  ["cloud", "Another model for the voice or another provider may have one."],
+])("says what may help when no voice speaks the language and %s speaks", async (connectionId, advice) => {
+  const settings = defaultSettings();
+  settings.translation.targetLanguage = "th";
+  settings.dubbing.service.connectionId = connectionId;
+  await open({}, { settings, providers: [testProvider("eleven_labs", {}, ["flash", "v4"])] });
+  expect(await screen.findByText("No voice speaks Thai")).toBeInTheDocument();
+  expect(screen.getByText(advice)).toBeInTheDocument();
 });
 
 it("has a sentence for each of the 17 core languages", () => {

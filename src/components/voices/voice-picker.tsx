@@ -8,7 +8,7 @@ import { useLanguage, useProviderName } from "@/stores/hooks";
 import { useSettings } from "@/stores/settings";
 import { automaticVoice, chooseVoice, speaks, useVoice, useVoices } from "@/stores/voices";
 import type { VoiceRef } from "@/types";
-import { useConnection, useCurrentVoice, useSpeechService } from "./describe";
+import { useConnection, useCurrentVoice, useHasSpeechModels } from "./describe";
 import { ModelDownload } from "./model-download";
 import { VoicePreviewButton } from "./preview-button";
 import { VoiceList, type VoiceListProps } from "./voice-list";
@@ -36,8 +36,7 @@ export function useVoiceProblem(chosen: VoiceRef | null, language: string): Voic
   const connectionId = chosen?.connectionId ?? service;
   const connection = useConnection(connectionId);
   const provider = useProviderName(connectionId);
-  // Where the user can choose a model, the voices speak the languages of that model.
-  const hasModels = (useSpeechService(connectionId)?.models ?? []).length > 0;
+  const hasModels = useHasSpeechModels(connectionId);
   const listed = useVoice(chosen);
   const languageName = useLanguage(language)?.name ?? language;
   const problem = (text: string, modelId: string | null = null): VoiceProblem => ({ text, modelId });

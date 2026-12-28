@@ -11,7 +11,7 @@ import { useSettings } from "@/stores/settings";
 import { findVoice, refreshVoices, sameVoice, speaks, useVoices } from "@/stores/voices";
 import type { Voice, VoiceRef } from "@/types";
 import { AiVoiceNote } from "./ai-voice-note";
-import { useCurrentVoice } from "./describe";
+import { useCurrentVoice, useHasSpeechModels } from "./describe";
 import { filterVoices, NO_FILTER, type VoiceFilter } from "./filter";
 import { COMPARISON_LIMIT, VoiceComparisonDialog } from "./voice-comparison";
 import { VoiceFilters } from "./voice-filters";
@@ -145,12 +145,13 @@ interface NothingFoundProps {
 /** Says which part of the search is the reason, and leads out of it. */
 function NothingFound({ voices, filter, languageName, onChange }: NothingFoundProps) {
   const { language } = filter;
+  const hasModels = useHasSpeechModels(useSettings(({ dubbing }) => dubbing.service.connectionId));
   if (language !== null && !voices.some((voice) => speaks(voice, language))) {
     return (
       <EmptyState
         icon={MicVocal}
         title={`No voice speaks ${languageName}`}
-        description="Another provider may have one."
+        description={`${hasModels ? "Another model for the voice or another" : "Another"} provider may have one.`}
         action={
           <div className="flex gap-2">
             <Button variant="ghost" onClick={() => onChange({ ...filter, language: null })}>

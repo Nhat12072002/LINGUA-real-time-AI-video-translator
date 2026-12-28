@@ -42,6 +42,9 @@ export const useSpeechService = (connectionId: string): ServiceDescriptor | unde
     return provider?.services.find(({ service }) => service === "speech");
   });
 
+/** Whether the user can choose a model for the voice. The voices then speak the languages of that model. */
+export const useHasSpeechModels = (connectionId: string) => (useSpeechService(connectionId)?.models ?? []).length > 0;
+
 export interface CurrentVoice {
   /** The choice of the user for this language. `null` means that LINGUA chooses. */
   chosen: VoiceRef | null;
