@@ -57,7 +57,7 @@ function OtherProviderSpeaks({ target, language }: { target: string; language: s
   );
 }
 
-const seconds = (ms: number) => (ms === 0 ? "Off" : `${(ms / 1000).toFixed(ms % 1000 === 0 ? 0 : 2).replace(/0$/, "")} s`);
+const seconds = (ms: number) => (ms === 0 ? "Off" : `${ms / 1000} s`);
 
 /** A line needs a little time after the wait, or nothing would ever be spoken. */
 const SHORTEST_LAG = 2000;

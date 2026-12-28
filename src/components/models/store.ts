@@ -62,7 +62,8 @@ export function useLocalModels(): LocalModels {
   const state = modelStore();
   const missing = state.models === null && !state.loading && state.error === null;
   useEffect(() => {
-    if (missing) void loadModels();
+    // Several components of a page can need the list in the same moment. The first one asks for all of them.
+    if (missing && !modelStore.getState().loading) void loadModels();
   }, [missing]);
   return { ...state, reload: loadModels };
 }

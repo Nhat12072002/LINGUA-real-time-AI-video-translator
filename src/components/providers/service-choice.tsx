@@ -13,15 +13,17 @@ import { formatBytes } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
 import { useSettings } from "@/stores/settings";
 import { useSetup } from "@/stores/setup";
-import type { Connection, LocalModel, ProviderDescriptor, ServiceDescriptor, ServiceKind } from "@/types";
+import type { Connection, LocalModel, ProviderDescriptor, ServiceDescriptor, ServiceKind, ServiceState } from "@/types";
 import { capabilitiesFor } from "./capabilities";
+import { useChosenCapabilities } from "./chosen-capabilities";
 import { ConnectionDialog } from "./connection-dialog";
 import { errorText } from "./connection-form";
 import { describeState } from "./connection-state";
-import { modelsFor, useLanguageWarnings } from "./language-support";
+import { DetectedLanguages } from "./detected-languages";
+import { modelsFor, useDetectedLanguages, useDetectionWarning, useLanguageProblems } from "./language-support";
 import { ModelInput } from "./model-field";
 import { PlaceBadge, PrivacyNote, ProviderMark } from "./provider-mark";
-import { chooseService, chosenService, describeService, hasModels, isLocal, SERVICE_WORDS } from "./services";
+import { canDo, chooseService, chosenService, describeService, hasModels, isLocal, SERVICE_WORDS } from "./services";
 import { SetupNeed } from "./setup-need";
 import { useServiceModels } from "./use-service-models";
 
@@ -105,17 +107,25 @@ function CloudModelField({ service, connection, descriptor, model }: PartProps &
   );
 }
 
-function CapabilityLine({ service, descriptor }: PartProps) {
+function CapabilityLine({ service }: { service: ServiceKind }) {
   const providers = useBackend((backend) => backend.providers);
+  const capabilities = useChosenCapabilities(service);
+  const detected = useDetectedLanguages();
   const all = capabilitiesFor(service, providers);
-  const has = all.filter(({ key }) => descriptor.capabilities[key]);
-  const lacks = all.filter(({ key }) => !descriptor.capabilities[key]);
+  const has = all.filter(({ key }) => capabilities?.[key]);
+  const lacks = all.filter(({ key }) => !capabilities?.[key]);
   return (
     <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
       {has.map(({ key, label, meaning }) => (
         <span key={key} title={meaning} className="inline-flex items-center gap-1.5">
           <Check className="size-3.5 text-ink-2" aria-hidden />
-          {label}
+          {key === "languageDetection" && detected ? (
+            <span>
+              Detects <DetectedLanguages codes={detected} />
+            </span>
+          ) : (
+            label
+          )}
         </span>
       ))}
       {lacks.length > 0 && (
@@ -125,17 +135,28 @@ function CapabilityLine({ service, descriptor }: PartProps) {
   );
 }
 
+/**
+ * What the last check says about this connection. It can be about another one: about the provider that was selected
+ * before, or about the one of the chosen voice.
+ */
+function useAnswer(service: ServiceKind, connection: Connection): ServiceState | null {
+  const state = useSetup().status?.[service];
+  return state && (!state.provider || state.provider.connectionId === connection.id) ? state : null;
+}
+
 /** What the selected provider means for the user. */
 function Details(props: PartProps) {
   const { service, connection, provider, descriptor } = props;
   const model = useSettings((settings) => chosenService(settings, service).model);
-  const { status, error, refresh } = useSetup();
-  const answer = status?.[service];
-  // The last answer can be about the provider that was selected before.
-  const state = answer && (!answer.provider || answer.provider.connectionId === connection.id) ? answer : null;
-  const languageWarnings = useLanguageWarnings(provider, service, model);
-  // The reason of the backend says the same.
-  const warnings = state?.problem?.code === "unsupported_language" ? [] : languageWarnings;
+  const { error, refresh } = useSetup();
+  const state = useAnswer(service, connection);
+  const problems = useLanguageProblems(provider, service, model);
+  const detection = useDetectionWarning();
+  const warnings = [
+    // `SetupNeed` says the same, with the reason of the backend.
+    ...(state?.problem?.code === "unsupported_language" ? [] : problems.map(({ reason, help }) => `${reason} ${help}`)),
+    ...(service === "recognition" && detection ? [detection] : []),
+  ];
   return (
     <div className="flex flex-col gap-3.5 pb-4">
       {error && <ErrorNotice compact error={error} onRetry={() => void refresh()} />}
@@ -153,19 +174,22 @@ function Details(props: PartProps) {
           hasModels(provider.kind, descriptor) && <CloudModelField key={connection.id} {...props} model={model} />
         )}
       </div>
-      <CapabilityLine {...props} />
+      <CapabilityLine service={service} />
       <PrivacyNote local={isLocal(connection, provider)} text={provider.privacyNote} />
     </div>
   );
 }
 
 function StateMark({ service, connection, selected }: PartProps & { selected: boolean }) {
-  const { status, checking } = useSetup();
-  const state = status?.[service];
-  if (selected) {
-    if (checking) return <Spinner label="Checking" className="text-ink-3 [&_svg]:size-3.5" />;
-    if (state?.ready) return <span className="text-success text-xs">Ready</span>;
-    return state ? <span className="text-warning text-xs">Not ready</span> : null;
+  const { checking } = useSetup();
+  const state = useAnswer(service, connection);
+  if (selected && checking) return <Spinner label="Checking" className="text-ink-3 [&_svg]:size-3.5" />;
+  if (selected && state) {
+    return state.ready ? (
+      <span className="text-success text-xs">Ready</span>
+    ) : (
+      <span className="text-warning text-xs">Not ready</span>
+    );
   }
   const { tone, label } = describeState(connection);
   return tone === "warning" || tone === "danger" ? (
@@ -253,9 +277,10 @@ export function ServiceChoice({ service }: ServiceChoiceProps) {
         onOpenChange={setAdding}
         service={service}
         // Somebody who adds a provider here wants it to do this job.
-        onSaved={(connection) =>
-          allowed(connection, providers.find((entry) => entry.kind === connection.kind)) && select(connection.id)
-        }
+        onSaved={(connection) => {
+          const provider = providers.find((entry) => entry.kind === connection.kind);
+          if (allowed(connection, provider) && canDo(connection, provider, service)) select(connection.id);
+        }}
       />
     </div>
   );

@@ -1,10 +1,10 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { getBackend } from "@/stores/backend";
 import { routerStore } from "@/stores/router";
-import { settingsSaved } from "@/stores/settings";
+import { settingsSaved, updateSection } from "@/stores/settings";
 import { disconnect } from "@/stores/start";
 import { readySetup, startApp } from "@/test/app";
 import { defaultSettings } from "@/test/backend";
@@ -44,10 +44,10 @@ const translator = (kind: ProviderKind, name: string, change: Partial<Capabiliti
   privacyNote: "",
 });
 
-const connection = (id: string, kind: ProviderKind): Connection => ({
+const connection = (id: string, kind: ProviderKind, name: string): Connection => ({
   id,
   kind,
-  name: id,
+  name,
   endpoint: null,
   region: null,
   timeoutMs: 1000,
@@ -65,7 +65,11 @@ const providers = [
   translator("open_ai", "OpenAI", { context: true, styles: true }),
   translator("google_cloud", "Google Cloud", {}),
 ];
-const connections = [connection("local", "local"), connection("cloud", "open_ai"), connection("google", "google_cloud")];
+const connections = [
+  connection("local", "local", "This computer"),
+  connection("cloud", "open_ai", "OpenAI"),
+  connection("google", "google_cloud", "Google Cloud"),
+];
 
 async function open(element: React.ReactElement, change: (settings: Settings) => void = () => {}, commands = {}) {
   const settings = defaultSettings();
@@ -113,7 +117,7 @@ it("says that a provider without context translates every line on its own", asyn
   expect(screen.getByText(/Google Cloud translates every line on its own/)).toBeInTheDocument();
 });
 
-const localModel = (id: string, kind: LocalModel["kind"]): LocalModel => ({
+const localModel = (id: string, kind: LocalModel["kind"], installed = true): LocalModel => ({
   id,
   kind,
   name: id,
@@ -127,7 +131,7 @@ const localModel = (id: string, kind: LocalModel["kind"]): LocalModel => ({
   speed: 4,
   quality: 4,
   recommended: false,
-  installed: true,
+  installed,
 });
 
 it("says who translates on this computer, and what only the large model can do", async () => {
@@ -147,11 +151,39 @@ it("says who translates on this computer, and what only the large model can do",
 });
 
 it("offers nothing that the quick models cannot do when they are alone", async () => {
-  await open(<ContextLinesSetting />, undefined, {
-    list_local_models: () => [localModel("quick-vi", "quick_translation")],
-  });
+  await open(
+    <>
+      <ContextLinesSetting />
+      <TranslationStyleSetting />
+    </>,
+    undefined,
+    { list_local_models: () => [localModel("large", "translation", false), localModel("quick-vi", "quick_translation")] },
+  );
   expect(await screen.findByText("Quick translation translates every line on its own.")).toBeInTheDocument();
   expect(screen.queryByRole("slider")).toBeNull();
+  // The large model has no styles either, so nobody should download it for them.
+  expect(screen.getByText(/one natural style\. You can choose one with OpenAI\./)).toBeInTheDocument();
+});
+
+it("counts on the large model as long as no translation is installed", async () => {
+  const models = [localModel("large", "translation", false), localModel("quick-vi", "quick_translation", false)];
+  const backend = await open(<ContextLinesSetting />, undefined, { list_local_models: () => models });
+  await waitFor(() => expect(backend.argsOf("list_local_models")).toHaveLength(1));
+  await act(() => Promise.resolve());
+  expect(screen.getByRole("slider", { name: "Context" })).toBeInTheDocument();
+});
+
+it("ends the context where the model on this computer stops reading, and keeps a larger choice for the others", async () => {
+  const change = (all: Settings) => {
+    all.translation.contextLines = 14;
+  };
+  await open(<ContextLinesSetting />, change);
+  const slider = () => screen.getByRole("slider", { name: "Context" });
+  expect(slider()).toHaveAttribute("aria-valuemax", "6");
+  expect(slider()).toHaveAttribute("aria-valuetext", "6 lines");
+  await act(() => updateSection("translation", { service: { connectionId: "cloud", model: null } }));
+  expect(slider()).toHaveAttribute("aria-valuemax", "20");
+  expect(slider()).toHaveAttribute("aria-valuetext", "14 lines");
 });
 
 it("hears more when the sensitivity is raised", async () => {

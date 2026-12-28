@@ -283,7 +283,8 @@ it("lets the user leave out what LINGUA works without, and remembers that", asyn
   // The size of what is needed stands apart from the size of the whole download.
   expect(screen.getByRole("heading")).toHaveTextContent("LINGUA needs 1 model, 500 MB");
   expect(button("Download 1.5 GB")).toBeInTheDocument();
-  const words = screen.getByRole("checkbox", { name: "Model words: Shows words while they are spoken" });
+  expect(screen.getByText("Extras. LINGUA works without them.")).toBeInTheDocument();
+  const words = screen.getByRole("checkbox", { name: "Shows words while they are spoken: Model words" });
   expect(words).toBeChecked();
   await userEvent.click(words);
   await userEvent.click(button("Download 1.0 GB"));
@@ -309,8 +310,8 @@ it("forgets a model that is not wanted any more, but not one that is loading", a
   await report(progress("b", "failed"));
   rerender(<DownloadPanel modelIds={["c"]} />);
   expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-    "Model aSpeech recognition50 %",
-    "Model cSpeech recognition500 MB",
+    "Speech recognitionModel a50 %",
+    "Speech recognitionModel c500 MB",
   ]);
 });
 

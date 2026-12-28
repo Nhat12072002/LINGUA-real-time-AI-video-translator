@@ -2,8 +2,10 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import * as format from "@/lib/format";
+import { updateSection } from "@/stores/settings";
 import { disconnect } from "@/stores/start";
 import { exampleLine, exampleStatus, startApp } from "@/test/app";
 import { appError } from "@/test/backend";
@@ -277,6 +279,22 @@ it("starts a glossary entry with the selected words and the languages of the lin
   expect(field("Translation")).toHaveValue("");
   expect(screen.getByRole("combobox", { name: "Spoken language" })).toHaveTextContent("English");
   expect(screen.getByRole("combobox", { name: "Translated into" })).toHaveTextContent("Vietnamese");
+});
+
+it.each([
+  { useGlossary: true, offers: 1 },
+  { useGlossary: false, offers: 0 },
+])("offers to translate the line again when a new entry can change it: $useGlossary", async ({ useGlossary, offers }) => {
+  const { user } = await openStored([translated()], { save_glossary_entry: ({ input }) => input });
+  render(<Toaster />);
+  await act(() => updateSection("translation", { useGlossary }));
+  await openMenu(user);
+  await choose(user, /Add to glossary/);
+  await user.type(await screen.findByRole("textbox", { name: "Original" }), "here");
+  await user.type(field("Translation"), "ở đây");
+  await user.click(screen.getByRole("button", { name: "Add entry" }));
+  expect(await screen.findByText("Added to the glossary")).toBeInTheDocument();
+  expect(screen.queryAllByRole("button", { name: "Translate line again" })).toHaveLength(offers);
 });
 
 it("finds text without its accents and goes from match to match", async () => {

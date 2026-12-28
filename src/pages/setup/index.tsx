@@ -18,7 +18,7 @@ import { ReadyStep } from "./ready-step";
 import { Step } from "./step";
 import { DownloadNote, type StepEntry, StepList } from "./step-list";
 import { VoiceStep } from "./voice-step";
-import { useWantedModels } from "./wanted-models";
+import { useModelArrives, useWantedModels } from "./wanted-models";
 
 const STEPS = ["languages", "place", "voice", "ready"] as const;
 type StepName = (typeof STEPS)[number];
@@ -36,6 +36,7 @@ export default function SetupPage() {
   const wanted = useWantedModels();
   const models = [...wanted.models, ...wanted.extras];
   const { sum } = useModelSet(models);
+  const arrives = useArrives();
   const content = useRef<HTMLDivElement>(null);
   const summaries = useSummaries();
 
@@ -63,16 +64,17 @@ export default function SetupPage() {
   const position = STEPS.indexOf(step);
   const [back, next] = [STEPS[position - 1], STEPS[position + 1]];
   const canStart = ready && !active;
-  const loading = sum.active > 0;
+  const loading = missing.length > 0 && missing.every(arrives);
   const showsDownload = step === "ready" || (step === "place" && place.place === "local");
-  const downloadWaits = !loading && missing.some((state) => state.missingModels.length > 0);
+  const waiting = sum.active > 0 ? [] : missing.filter((state) => state.missingModels.length > 0);
   // Whatever makes LINGUA ready is the main action. "Continue" and "Go to the dashboard" then step back.
   const hasMainAction =
     step === "place"
       ? place.place === "local"
-        ? downloadWaits
-        : place.accounts.length === 0
-      : step === "ready" && (canStart || downloadWaits);
+        ? waiting.length > 0
+        : // The lists of the accounts leave the voice to its own step.
+          place.accounts.length === 0 || waiting.some((state) => state.service !== "speech")
+      : step === "ready" && (canStart || waiting.length > 0);
 
   const texts: Record<StepName, { title: string; description: ReactNode }> = {
     languages: {
@@ -96,12 +98,12 @@ export default function SetupPage() {
     {
       id: "place",
       label: "Where it works",
-      ...summarize(missing.filter((state) => state.service !== "speech"), loading, summaries.providers),
+      ...summarize(missing.filter((state) => state.service !== "speech"), arrives, summaries.providers),
     },
     {
       id: "voice",
       label: "Voice",
-      ...summarize(missing.filter((state) => state.service === "speech"), loading, summaries.voice),
+      ...summarize(missing.filter((state) => state.service === "speech"), arrives, summaries.voice),
     },
     { id: "ready", label: "Good to know", summary: "Shortcuts and privacy" },
   ];
@@ -174,6 +176,14 @@ export default function SetupPage() {
   );
 }
 
+type Arrives = (state: ServiceState) => boolean;
+
+/** Whether a service lacks nothing but models, and all of them are on their way. */
+function useArrives(): Arrives {
+  const modelArrives = useModelArrives();
+  return ({ missingModels }) => missingModels.length > 0 && missingModels.every(modelArrives);
+}
+
 function readyTexts({ ready, active, loading, missing }: { ready: boolean; active: boolean; loading: boolean; missing: number }) {
   if (active) {
     return { title: "LINGUA is translating", description: "Play a video. Your changes here count at once." };
@@ -194,10 +204,10 @@ function readyTexts({ ready, active, loading, missing }: { ready: boolean; activ
 }
 
 /** What is chosen in a step, or what it still needs. */
-function summarize(missing: readonly ServiceState[], loading: boolean, choice: string) {
+function summarize(missing: readonly ServiceState[], arrives: Arrives, choice: string) {
   if (missing.length === 0) return { summary: choice };
+  if (missing.every(arrives)) return { summary: "Downloading" };
   const onlyModels = missing.every((state) => state.missingModels.length > 0);
-  if (onlyModels && loading) return { summary: "Downloading" };
   return { summary: onlyModels ? "Needs a download" : "Needs your attention", open: true };
 }
 

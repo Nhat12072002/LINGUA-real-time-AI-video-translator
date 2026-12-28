@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { LanguagePair } from "@/components/language-pair";
+import { SpokenLanguageNote } from "@/components/providers/detected-languages";
 import { DEFAULT_SUBTITLES } from "@/components/subtitles/appearance";
 import { SubtitleView } from "@/components/subtitles/SubtitleView";
 import { sampleLine } from "@/overlay/samples";
@@ -27,7 +28,6 @@ function Picture() {
 }
 
 export function LanguagesStep() {
-  const source = useSettings((settings) => settings.recognition.sourceLanguage);
   return (
     <>
       <div>
@@ -37,11 +37,7 @@ export function LanguagesStep() {
           <span className="flex-1">I want to read</span>
         </div>
         <LanguagePair />
-        <p className="mt-2 text-ink-2 text-xs">
-          {source === null
-            ? "LINGUA finds out by itself what is spoken, and notices when it changes."
-            : "If the language changes, choose “Auto detect”, and LINGUA finds it out by itself."}
-        </p>
+        <SpokenLanguageNote />
       </div>
       <Picture />
     </>

@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { getBackend } from "@/stores/backend";
 import { routerStore } from "@/stores/router";
-import { settingsSaved } from "@/stores/settings";
+import { settingsSaved, updateSection } from "@/stores/settings";
 import { disconnect } from "@/stores/start";
 import { readySetup, startApp } from "@/test/app";
 import { appError, defaultSettings } from "@/test/backend";
@@ -19,10 +19,12 @@ import type {
   ServiceState,
   Settings,
 } from "@/types";
-import { fieldOf, newDraft, validate } from "./connection-form";
+import { draftOf, fieldOf, newDraft, storedKey, validate } from "./connection-form";
 import { ConnectionList } from "./connection-list";
+import { SpokenLanguageNote } from "./detected-languages";
 import { findUnsupported } from "./language-support";
 import { ServiceChoice } from "./service-choice";
+import { chooseService } from "./services";
 import { SetupNeed } from "./setup-need";
 
 afterEach(disconnect);
@@ -65,7 +67,11 @@ const provider = (change: Partial<ProviderDescriptor> & Pick<ProviderDescriptor,
 const LOCAL = provider({
   kind: "local",
   name: "This computer",
-  services: [job("recognition"), job("translation"), job("speech")],
+  services: [
+    { ...job("recognition"), capabilities: { ...NOTHING, languageDetection: true } },
+    { ...job("translation"), capabilities: { ...NOTHING, glossary: true } },
+    job("speech"),
+  ],
   needsKey: false,
   isLocal: true,
 });
@@ -75,7 +81,12 @@ const OPENAI = provider({
   services: [job("recognition", "gpt-transcribe"), job("translation", "gpt-luna"), job("speech", "gpt-audio")],
 });
 const DEEPL = provider({ kind: "deep_l", name: "DeepL", services: [job("translation", "automatic", ["en", "vi"])] });
-const AZURE = provider({ kind: "azure_speech", name: "Azure Speech", services: [job("speech")], needsRegion: true });
+const AZURE = provider({
+  kind: "azure_speech",
+  name: "Azure Speech",
+  services: [job("speech", null, ["en", "th", "vi"])],
+  needsRegion: true,
+});
 const SERVER = provider({
   kind: "open_ai_compatible",
   name: "OpenAI-compatible server",
@@ -128,6 +139,15 @@ const MODELS = [
   localModel("translator", "translation", [], true),
 ];
 
+const notReady = (service: ServiceKind, problem: AppError, missingModels: string[] = []): ServiceState => ({
+  service,
+  ready: false,
+  provider: null,
+  problem,
+  missingModels,
+  optionalModels: [],
+});
+
 interface World {
   connections?: Connection[];
   settings?: (settings: Settings) => void;
@@ -149,7 +169,8 @@ async function open(ui: React.ReactNode, { connections = [HERE, ACCOUNT], settin
       save_connection: ({ input }) => {
         const { apiKey, id, ...rest } = input as { apiKey: string | null; id: string | null } & Partial<Connection>;
         const old = known.find((entry) => entry.id === id) ?? connection("open_ai", "new", "", { hasKey: false });
-        const saved: Connection = { ...old, ...rest, hasKey: old.hasKey || apiKey !== null, status: "unknown" };
+        const hasKey = apiKey === null ? old.hasKey : apiKey !== "";
+        const saved: Connection = { ...old, ...rest, hasKey, status: "unknown" };
         known = [...known.filter((entry) => entry.id !== saved.id), saved];
         void backend.emit({ type: "connections", connections: known });
         return saved;
@@ -273,6 +294,55 @@ it("loads the models of a server at home and warns while it has none for any job
   });
 });
 
+const GROQ = connection("open_ai_compatible", "groq", "Groq", { endpoint: "https://api.groq.com/openai/v1" });
+
+it("takes the stored key away from a server that works without one", async () => {
+  const backend = await open(<ConnectionList />, { connections: [HERE, GROQ, ACCOUNT] });
+  await click("Edit OpenAI");
+  expect(screen.queryByRole("button", { name: "Remove the key" })).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+
+  await click("Edit Groq");
+  const key = () => screen.getByLabelText("API key");
+  expect(key()).toHaveAttribute("placeholder", "A key is stored. Enter a new one to replace it");
+  await click("Remove the key");
+  expect(key()).toHaveAccessibleDescription(/removed as soon as you save/);
+  // Nothing has happened yet, so the user can think again.
+  await click("Keep the key");
+  expect(key()).toHaveAttribute("placeholder", "A key is stored. Enter a new one to replace it");
+  await click("Remove the key");
+  await click("Save");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(backend.argsOf("save_connection")).toEqual([{ input: expect.objectContaining({ id: "groq", apiKey: "" }) }]);
+
+  await click("Edit Groq");
+  expect(key()).toHaveAttribute("placeholder", "Paste your key");
+  expect(screen.queryByRole("button", { name: "Remove the key" })).not.toBeInTheDocument();
+});
+
+it("asks for the key again when the address leads to another server", async () => {
+  const backend = await open(<ConnectionList />);
+  await click("Edit OpenAI");
+  await click("Advanced");
+  await userEvent.type(screen.getByLabelText("Address"), "https://proxy.example.com/v1");
+  const key = screen.getByLabelText("API key");
+  expect(key).toHaveAccessibleDescription(/belongs to another address/);
+  await click("Save");
+  expect(key).toHaveAccessibleDescription(/^Enter the key of your account\./);
+  await userEvent.type(key, KEY);
+  await click("Save");
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(backend.argsOf("save_connection")).toEqual([{ input: expect.objectContaining({ id: "openai", apiKey: KEY }) }]);
+});
+
+it("takes another path, or the usual address written out, for the same server", () => {
+  const usual = { ...SERVER, defaultEndpoint: "https://api.groq.com" };
+  const after = (endpoint: string) => storedKey({ ...draftOf(GROQ), endpoint }, GROQ, usual);
+  expect([" https://API.groq.com:443/v2 ", ""].map(after)).toEqual(["kept", "kept"]);
+  const others = ["http://api.groq.com/openai/v1", "https://api.groq.com:8443/openai/v1", "https://groq.com", "htt"];
+  expect(new Set(others.map(after))).toEqual(new Set(["foreign"]));
+});
+
 it("asks for a region only when there is no address of its own, and never lets a key travel openly", () => {
   const draft = { ...newDraft(AZURE, []), apiKey: KEY };
   expect(validate(draft, AZURE, false)).toEqual({ region: "Enter the region, for example westeurope." });
@@ -385,6 +455,17 @@ it("selects a provider for the job for which it was added", async () => {
   await waitFor(() => expect(getBackend().settings.translation.service).toEqual({ connectionId: "new", model: null }));
 });
 
+it("leaves a job where it is when the added server has no model for it", async () => {
+  await open(<ServiceChoice service="translation" />, { connections: [HERE] });
+  await click("Add a provider");
+  await click(/^OpenAI-compatible server/);
+  await click("faster-whisper");
+  await userEvent.type(screen.getByRole("textbox", { name: "Recognition" }), "whisper-large-v3");
+  await click("Save");
+  expect(await screen.findByRole("radio", { name: /^faster-whisper/ })).not.toBeChecked();
+  expect(screen.getByRole("radio", { name: /^This computer/ })).toBeChecked();
+});
+
 it("offers only what stays on this computer when the user wants that", async () => {
   const server = connection("open_ai_compatible", "ollama", "Ollama", { endpoint: "http://localhost:11434/v1" });
   await open(<ServiceChoice service="translation" />, {
@@ -409,6 +490,55 @@ it("names the providers and downloads that know a language which the chosen one 
   expect(findUnsupported(DEEPL, "translation", { source: null, target: "th" }, world)).toMatchObject([{ code: "th" }]);
 });
 
+it("says which languages it tells apart, and asks the user for any other one", async () => {
+  const models = [
+    localModel("small", "recognition", ["en", "zh-Hans", "zh-Hant"], true),
+    localModel("wide", "recognition", ["en", "th"], true),
+    localModel("huge", "recognition", ["ru"], false),
+  ];
+  await open(<SpokenLanguageNote />, { commands: { list_local_models: () => models } });
+  const names = await screen.findByRole("button", { name: "3 languages" });
+  expect(names.closest("p")).toHaveTextContent(
+    "LINGUA finds out by itself which of 3 languages is spoken, and notices when it changes. Choose any other language yourself.",
+  );
+  await userEvent.click(names);
+  // Both ways to write Chinese sound the same.
+  expect(screen.getByText("Chinese, English, Thai")).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await act(() => chooseService("recognition", { connectionId: "local", model: "wide" }));
+  expect(button("2 languages")).toBeInTheDocument();
+});
+
+it("tells before the first download which languages the model will tell apart", async () => {
+  const setup = readySetup();
+  setup.recognition = notReady("recognition", appError("model_not_installed", "A model is missing."), ["small"]);
+  const models = MODELS.map((entry) => ({ ...entry, installed: false }));
+  await open(<SpokenLanguageNote />, { commands: { list_local_models: () => models, setup_status: () => setup } });
+  await userEvent.click(await screen.findByRole("button", { name: "2 languages" }));
+  expect(screen.getByText("English, Vietnamese")).toBeInTheDocument();
+});
+
+it("asks for the spoken language when no model that listens can tell it", async () => {
+  const european = { ...localModel("european", "recognition", ["en", "ru"], true), detectsLanguage: false };
+  const models = [european, localModel("wide", "recognition", ["en", "th"], false)];
+  await open(
+    <>
+      <SpokenLanguageNote />
+      <ServiceChoice service="recognition" />
+    </>,
+    { commands: { list_local_models: () => models } },
+  );
+  const warning =
+    "Your models on this computer cannot tell which language is spoken. Choose the spoken language yourself, or use a model that can: Model wide.";
+  expect(await screen.findAllByText(warning)).toHaveLength(2);
+  expect(screen.queryByText(/^Detects/)).not.toBeInTheDocument();
+
+  // With the language of the user nothing is wrong, but LINGUA must not promise to follow another one.
+  await act(() => updateSection("recognition", { sourceLanguage: "ru" }));
+  expect(screen.queryByText(warning)).not.toBeInTheDocument();
+  expect(screen.getByText("If the language changes, choose the new one here.")).toBeInTheDocument();
+});
+
 it("counts the languages of all installed packs together", () => {
   const pack = (language: string, installed: boolean) =>
     localModel(`quick-${language}`, "quick_translation", [language, "en"], installed);
@@ -428,18 +558,12 @@ it("offers the quick packs as one choice", async () => {
   await userEvent.keyboard("{Enter}");
   expect(screen.getAllByRole("option")).toHaveLength(3);
   expect(screen.getByText("Always the small packs, 2 packs are installed")).toBeInTheDocument();
+  expect(screen.getByText("Glossary")).toBeInTheDocument();
   await userEvent.click(screen.getByRole("option", { name: "Quick translation" }));
   await act(settingsSaved);
   expect(getBackend().settings.translation.service).toEqual({ connectionId: "local", model: "quick" });
-});
-
-const notReady = (service: ServiceKind, problem: AppError, missingModels: string[] = []): ServiceState => ({
-  service,
-  ready: false,
-  provider: null,
-  problem,
-  missingModels,
-  optionalModels: [],
+  // The packs know only the words of the line.
+  expect(screen.getByText("Without: glossary")).toBeInTheDocument();
 });
 
 it("leads from a missing key straight to the field for it, or to this computer", async () => {
@@ -460,11 +584,62 @@ it("leads from a missing key straight to the field for it, or to this computer",
   expect(getBackend().settings.translation.service).toEqual({ connectionId: "local", model: null });
 });
 
+it("helps with the provider of the chosen voice, which speaks instead of the one in the list", async () => {
+  const [here, german] = [{ connectionId: "local", model: null }, { connectionId: "windows", voiceId: "Katja" }];
+  const problem = appError("missing_api_key", "OpenAI has no API key.");
+  const speech = { ...notReady("speech", problem), provider: { connectionId: "openai", name: "OpenAI", model: null, isLocal: false } };
+  await open(
+    <>
+      <ServiceChoice service="speech" />
+      <SetupNeed state={speech} />
+    </>,
+    {
+      connections: [HERE, { ...ACCOUNT, hasKey: false, status: "needs_setup" }],
+      settings: ({ dubbing }) => {
+        dubbing.voices = { vi: { connectionId: "openai", voiceId: "nova" }, de: german };
+      },
+      commands: { setup_status: () => ({ ...readySetup(), speech }) },
+    },
+  );
+  const row = (name: RegExp) => screen.getByRole("radio", { name });
+  expect(row(/^This computer/)).toBeChecked();
+  expect(row(/^This computer/)).not.toHaveTextContent("Not ready");
+  expect(row(/^OpenAI/)).toHaveTextContent("Needs setup");
+
+  await click("Enter a key");
+  expect(screen.getByRole("dialog", { name: "Edit OpenAI" })).toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await click("Use this computer");
+  await act(settingsSaved);
+  // The voice would bring its provider back. The voices of other languages stay.
+  expect(getBackend().settings.dubbing).toMatchObject({ service: here, voices: { de: german } });
+  expect(getBackend().settings.dubbing.voices).not.toHaveProperty("vi");
+});
+
 it("downloads the missing models of a job with one click", async () => {
   const state = notReady("recognition", appError("model_not_installed", "A model is missing."), ["wide"]);
   const backend = await open(<SetupNeed state={state} />, { commands: { download_models: () => null } });
   await userEvent.click(await screen.findByRole("button", { name: "Download 500 MB" }));
   expect(backend.argsOf("download_models")).toEqual([{ ids: ["wide"] }]);
+});
+
+it("names who speaks a language that the voices of this computer lack", async () => {
+  const setup = readySetup();
+  const problem = appError("unsupported_language", "No voice on this computer speaks Thai.", "Choose a cloud service.");
+  setup.speech = notReady("speech", problem);
+  await open(<ServiceChoice service="speech" />, {
+    settings: (settings) => {
+      settings.translation.targetLanguage = "th";
+    },
+    commands: {
+      list_local_models: () => [localModel("voices", "voice", ["en", "vi"], true)],
+      setup_status: () => setup,
+    },
+  });
+  const need = screen.getByRole("region", { name: "Voice is not ready." });
+  expect(await within(need).findByText(/Providers that support Thai: Azure Speech\.$/)).toBeInTheDocument();
+  // The reason is said once, by the backend.
+  expect(screen.queryByText(/do not know Thai/)).not.toBeInTheDocument();
 });
 
 it("offers the automatic model when the chosen one does not know the language", async () => {

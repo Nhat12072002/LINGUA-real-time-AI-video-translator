@@ -1,5 +1,5 @@
 import { Check, CircleAlert, Download, HardDrive } from "lucide-react";
-import { useId, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -91,8 +91,8 @@ function Row({ model, optional, wanted }: RowProps) {
   const frame = "flex min-w-0 flex-1 items-center gap-3";
   const text = (
     <>
-      <span className="min-w-0 truncate text-ink">{model.name}</span>
-      <span className="min-w-0 flex-1 truncate text-ink-3">{purpose}</span>
+      <span className="min-w-0 truncate text-ink">{purpose}</span>
+      <span className="min-w-0 flex-1 truncate text-ink-3">{model.name}</span>
     </>
   );
   return (
@@ -101,7 +101,7 @@ function Row({ model, optional, wanted }: RowProps) {
         <>
           <Checkbox
             id={id}
-            label={`${model.name}: ${purpose}`}
+            label={`${purpose}: ${model.name}`}
             checked={wanted}
             onChange={(on) => decline([model.id], on)}
           />
@@ -167,6 +167,7 @@ export function DownloadPanel({ modelIds, optionalIds = [], className }: Downloa
     ...models.filter((model) => !isExtra(model)),
     ...(canChoose ? models : chosen).filter(isExtra),
   ];
+  const firstExtra = canChoose ? shown.findIndex(isExtra) : -1;
   const cancelAll = () => open.forEach((model) => void cancelDownload(model.id));
 
   return (
@@ -212,8 +213,13 @@ export function DownloadPanel({ modelIds, optionalIds = [], className }: Downloa
         </div>
       )}
       <ul className="mt-4 -mb-2 flex flex-col">
-        {shown.map((model) => (
-          <Row key={model.id} model={model} optional={canChoose && isExtra(model)} wanted={chosen.includes(model)} />
+        {shown.map((model, index) => (
+          <Fragment key={model.id}>
+            {index > 0 && index === firstExtra && (
+              <li className="border-line border-t pt-3 pb-1.5 text-ink-2 text-xs">Extras. LINGUA works without them.</li>
+            )}
+            <Row model={model} optional={canChoose && isExtra(model)} wanted={chosen.includes(model)} />
+          </Fragment>
         ))}
       </ul>
       <UseRules models={open} className="mt-4" />

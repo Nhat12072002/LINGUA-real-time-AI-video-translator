@@ -1,5 +1,6 @@
-import { ContextLinesSetting, TranslationStyleSetting, useCapability } from "@/components/controls/translation";
+import { ContextLinesSetting, TranslationStyleSetting } from "@/components/controls/translation";
 import { CapabilityMatrix } from "@/components/providers/capability-matrix";
+import { useTranslatorCapability } from "@/components/providers/chosen-capabilities";
 import { ServiceChoice } from "@/components/providers/service-choice";
 import { Button } from "@/components/ui/button";
 import { Panel, SettingRow } from "@/components/ui/panel";
@@ -11,7 +12,7 @@ import { SeeAlso } from "./see-also";
 
 function GlossarySetting() {
   const [{ useGlossary }, setTranslation] = useSection("translation");
-  const { name, supported, isSlower } = useCapability("glossary");
+  const { name, supported, isSlower } = useTranslatorCapability("glossary");
   return (
     <SettingRow
       label="Use my glossary"

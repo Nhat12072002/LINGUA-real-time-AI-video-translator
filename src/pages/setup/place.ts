@@ -1,9 +1,9 @@
 /** Where recognition and translation run: on this computer, or with an account of the user. */
 import { useState } from "react";
-import { describeService, isLocal, LOCAL_CONNECTION } from "@/components/providers/services";
+import { canDo, isLocal, LOCAL_CONNECTION } from "@/components/providers/services";
 import { useBackend } from "@/stores/backend";
 import { updateSettings, useSettings } from "@/stores/settings";
-import type { Connection, ProviderDescriptor, ServiceChoice } from "@/types";
+import type { Connection, ProviderDescriptor, ServiceChoice, ServiceKind } from "@/types";
 
 export type Place = "local" | "account";
 
@@ -18,12 +18,10 @@ const choose = (choices: Choices) =>
     ...(choices.translation && { translation: { ...translation, service: choices.translation } }),
   }));
 
-/** Gives a connection both jobs, as far as its provider can do them. */
+/** Gives a connection both jobs, as far as it can do them. The others stay where they are. */
 export function giveJobs(connection: Connection, provider: ProviderDescriptor | undefined) {
   const choice = { connectionId: connection.id, model: null };
-  return choose(
-    Object.fromEntries(JOBS.filter((job) => describeService(provider, job)).map((job) => [job, choice])),
-  );
+  return choose(Object.fromEntries(JOBS.filter((job) => canDo(connection, provider, job)).map((job) => [job, choice])));
 }
 
 export interface PlaceControl {
@@ -59,13 +57,15 @@ export function usePlace(): PlaceControl {
     if (before.recognition || before.translation) return void choose(before);
     const usable = accounts
       .map((connection) => ({ connection, provider: providers.find(({ kind }) => kind === connection.kind) }))
-      .find(
+      .filter(
         ({ connection, provider }) =>
           (connection.status === "ready" || connection.status === "unknown") &&
-          describeService(provider, "translation") &&
           (!localOnly || isLocal(connection, provider)),
       );
-    if (usable) void giveJobs(usable.connection, usable.provider);
+    const firstFor = (job: ServiceKind) =>
+      usable.find(({ connection, provider }) => canDo(connection, provider, job));
+    const account = firstFor("translation") ?? firstFor("recognition");
+    if (account) void giveJobs(account.connection, account.provider);
   }
 
   return { place: usesAccount ? "account" : (wanted ?? "local"), setPlace, accounts };

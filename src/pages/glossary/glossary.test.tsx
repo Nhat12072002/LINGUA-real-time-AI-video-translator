@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, expect, it } from "vitest";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { giveElementsASize, testConnection, testProvider } from "@/components/voices/testVoice";
+import { giveElementsASize, testConnection, testModel, testProvider } from "@/components/voices/testVoice";
 import { getBackend } from "@/stores/backend";
 import { settingsSaved } from "@/stores/settings";
 import { disconnect } from "@/stores/start";
@@ -187,6 +187,26 @@ it("says who uses the glossary, and switches it off for all entries", async () =
   await act(settingsSaved);
   expect(getBackend().settings.translation.useGlossary).toBe(false);
   expect(screen.getByText("The glossary is switched off.")).toBeInTheDocument();
+});
+
+it("says that the quick translation ignores the glossary, and offers the model that uses it", async () => {
+  const local = testProvider("local");
+  const translator = {
+    ...local,
+    services: local.services.map((s) => ({ ...s, service: "translation" as const, capabilities: { ...s.capabilities, glossary: true } })),
+  };
+  const models = [
+    testModel("large", { kind: "translation", name: "Large model", downloadBytes: 1_300_000_000 }),
+    testModel("quick-vi", { kind: "quick_translation", installed: true }),
+  ];
+  const { user, backend } = await open(ENTRIES, {
+    state: { connections: [testConnection("local", "local", { name: "This computer" })], providers: [translator] },
+    commands: { list_local_models: () => models, list_voices: () => [], download_models: () => null },
+  });
+  expect(await screen.findByText("Quick translation cannot use a glossary, so these entries have no effect.")).toBeInTheDocument();
+  expect(screen.getByText("It works with the large model.")).toBeInTheDocument();
+  await user.click(await screen.findByRole("button", { name: "Download Large model (1.3 GB)" }));
+  expect(backend.argsOf("download_models")).toEqual([{ ids: ["large"] }]);
 });
 
 it("warns when the chosen translator cannot use a glossary", async () => {

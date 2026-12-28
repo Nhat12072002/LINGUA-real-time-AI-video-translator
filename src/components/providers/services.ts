@@ -86,3 +86,11 @@ export const isLocal = ({ kind, endpoint }: Pick<Connection, "kind" | "endpoint"
 /** A service without models of its own lets the voice decide, or has only one way to work. */
 export const hasModels = (kind: Connection["kind"], descriptor: ServiceDescriptor) =>
   descriptor.models.length > 0 || kind === "open_ai_compatible";
+
+/** A server has no default model, so it can do only the jobs for which the user has chosen one. */
+export function canDo(connection: Connection, provider: ProviderDescriptor | undefined, service: ServiceKind): boolean {
+  const descriptor = describeService(provider, service);
+  if (!descriptor) return false;
+  const model = connection.models[service] ?? descriptor.defaultModel;
+  return model !== null || !hasModels(connection.kind, descriptor);
+}

@@ -1,6 +1,7 @@
 import { ModeControl } from "@/components/controls/mode-control";
 import { LanguagePair } from "@/components/language-pair";
 import { ConnectionList } from "@/components/providers/connection-list";
+import { SpokenLanguageNote } from "@/components/providers/detected-languages";
 import { Panel, SettingRow } from "@/components/ui/panel";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
@@ -22,6 +23,7 @@ export function GeneralSection() {
     <Column>
       <Panel title="Languages" description="The language of the video, and the one you want to understand.">
         <LanguagePair />
+        <SpokenLanguageNote />
       </Panel>
       <Panel title="Window" padded={false}>
         <SettingRow label="Theme">

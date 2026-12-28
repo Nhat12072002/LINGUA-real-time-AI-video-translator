@@ -19,6 +19,7 @@ export const MODEL_JOBS: Record<LocalModelKind, string> = {
 export const EXTRAS: Partial<Record<LocalModelKind, string>> = {
   instant_text: "Shows words while they are spoken",
   quick_translation: "Translates before a sentence has ended",
+  voice: "Speaks the translation nearly at once",
   speaker_identification: "Gives every speaker a colour and a voice",
 };
 

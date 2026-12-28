@@ -11,8 +11,10 @@ import { formatBytes } from "@/lib/format";
 import { navigate } from "@/stores/router";
 import { useSettings } from "@/stores/settings";
 import { useSetup } from "@/stores/setup";
+import { chooseVoice } from "@/stores/voices";
 import type { Connection, ProviderDescriptor, ServiceState } from "@/types";
 import { ConnectionDialog } from "./connection-dialog";
+import { useLanguageProblems } from "./language-support";
 import {
   chooseService,
   chosenService,
@@ -116,13 +118,19 @@ function MissingModels({ state, offerChoice, className }: SetupNeedProps) {
   );
 }
 
+interface FixProps {
+  state: ServiceState;
+  connection: Connection;
+  provider: ProviderDescriptor;
+  /** `null` when the user has chosen no model of this connection. */
+  model: string | null;
+}
+
 /** What the user can do about a connection. A key that is right does not help an account without credit. */
-function Fix({ state, connection, provider }: { state: ServiceState; connection: Connection; provider: ProviderDescriptor }) {
+function Fix({ state: { service, problem }, connection, provider, model }: FixProps) {
   const [editing, setEditing] = useState(false);
   const { checking, refresh } = useSetup();
-  const { service } = state;
-  const { model } = useSettings((settings) => chosenService(settings, service));
-  const code = state.problem?.code;
+  const code = problem?.code;
   if (code === "unsupported_language" || (code === "not_found" && model !== null)) {
     // Neither another key nor another check teaches a model a language.
     return model === null ? null : (
@@ -131,7 +139,7 @@ function Fix({ state, connection, provider }: { state: ServiceState; connection:
       </Button>
     );
   }
-  if (state.problem?.retryable || connection.builtin) {
+  if (problem?.retryable || connection.builtin) {
     return (
       <Button size="sm" icon={RotateCw} busy={checking} onClick={() => void refresh()}>
         Check again
@@ -154,18 +162,31 @@ function Fix({ state, connection, provider }: { state: ServiceState; connection:
 
 function MissingSetup({ state, offerChoice, className }: SetupNeedProps) {
   const { service, problem } = state;
-  const connection = useConnection(useSettings((settings) => chosenService(settings, service).connectionId));
+  const choice = useSettings((settings) => chosenService(settings, service));
+  // A chosen voice brings its own provider, and only the backend knows whether that one speaks.
+  const connection = useConnection(state.provider?.connectionId ?? choice.connectionId);
   const provider = useProvider(connection?.kind);
+  const model = connection?.id === choice.connectionId ? choice.model : null;
+  const whoKnows = useLanguageProblems(provider, service, model).map(({ help }) => help);
+  const hint =
+    problem?.code === "unsupported_language" ? [problem.hint, ...whoKnows].filter(Boolean).join(" ") : problem?.hint;
   const localOnly = useSettings((settings) => settings.privacy.localOnly);
   const localProvider = useProvider("local");
   const blocked = localOnly && connection !== undefined && !isLocal(connection, provider);
   const canUseLocal = connection?.id !== LOCAL_CONNECTION && describeService(localProvider, service) !== undefined;
+  const target = useSettings((settings) => settings.translation.targetLanguage);
+  const voice = useSettings((settings) => settings.dubbing.voices[target]);
+  const switchToLocal = () => {
+    void chooseService(service, { connectionId: LOCAL_CONNECTION, model: null });
+    // With its voice, the provider would go on speaking.
+    if (service === "speech" && voice?.connectionId === connection?.id) void chooseVoice(target, null);
+  };
   return (
     <section aria-label={fallbackTitle(state)} className={cn(frame, className)}>
       <Reason
         title={problem?.message ?? fallbackTitle(state)}
         // The button next to it says the same.
-        hint={problem?.code === "missing_api_key" ? null : problem?.hint}
+        hint={problem?.code === "missing_api_key" ? null : hint}
       />
       <div className="mt-3 flex flex-wrap items-center gap-2 pl-6.5 empty:hidden">
         {blocked ? (
@@ -173,14 +194,10 @@ function MissingSetup({ state, offerChoice, className }: SetupNeedProps) {
             Privacy settings
           </Button>
         ) : (
-          connection && provider && <Fix state={state} connection={connection} provider={provider} />
+          connection && provider && <Fix state={state} connection={connection} provider={provider} model={model} />
         )}
         {canUseLocal && (
-          <Button
-            size="sm"
-            icon={Laptop}
-            onClick={() => void chooseService(service, { connectionId: LOCAL_CONNECTION, model: null })}
-          >
+          <Button size="sm" icon={Laptop} onClick={switchToLocal}>
             Use this computer
           </Button>
         )}

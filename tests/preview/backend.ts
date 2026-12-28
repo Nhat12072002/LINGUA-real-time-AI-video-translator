@@ -183,17 +183,19 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
       ...(recognition.livePreview && isMissing("nemotron-streaming-0.6b") ? ["nemotron-streaming-0.6b"] : []),
     ];
     const voice = dubbing.voices[translation.targetLanguage]?.connectionId ?? dubbing.service.connectionId;
-    const quick = [recognition.sourceLanguage, translation.targetLanguage]
+    const packs = [recognition.sourceLanguage, translation.targetLanguage]
       .filter((language) => language !== null && language !== "en")
-      .map((language) => `quick-${language}`)
-      .filter((id) => recognition.livePreview && models.some((model) => model.id === id && !model.installed));
+      .map((language) => `quick-${language}`);
+    const quick = packs.filter((id) => recognition.livePreview && models.some((model) => model.id === id && !model.installed));
+    // The packs are enough when both languages are certain.
+    const translator = recognition.sourceLanguage !== null && !packs.some(isMissing) ? packs[0] : "hy-mt3-1.8b";
     const speaks = ({ kind, id, languages }: LocalModel) =>
       kind === "voice" && id !== "supertonic-3" && languages.includes(translation.targetLanguage);
     const isOpen = recognition.latencyMode !== "accuracy" && !dubbing.voices[translation.targetLanguage];
     const quickVoices = isOpen ? models.filter((model) => speaks(model) && !model.installed).map(({ id }) => id) : [];
     return {
       recognition: check(data.setup.recognition, recognition.service.connectionId, "cohere-transcribe-2-nano", helpers),
-      translation: check(data.setup.translation, translation.service.connectionId, "hy-mt3-1.8b", quick),
+      translation: check(data.setup.translation, translation.service.connectionId, translator ?? "hy-mt3-1.8b", quick),
       speech: check(data.setup.speech, voice, "supertonic-3", quickVoices),
     };
   }
@@ -285,7 +287,8 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
       const { apiKey, id, ...input } = object(args, "input");
       const known = connections.find((connection) => connection.id === id);
       const base = known ?? { ...data.connections[2]!, id: newId(), hasKey: false };
-      const state = { hasKey: base.hasKey || Boolean(apiKey), status: "unknown" as const, statusMessage: null, checkedAt: null };
+      const hasKey = apiKey === null ? base.hasKey : apiKey !== "";
+      const state = { hasKey, status: "unknown" as const, statusMessage: null, checkedAt: null };
       const saved: Connection = Object.assign({ ...base }, input, state);
       if (known) connections.splice(connections.indexOf(known), 1, saved);
       else connections.push(saved);
