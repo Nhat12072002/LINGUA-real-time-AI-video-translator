@@ -176,6 +176,10 @@ async function open({ installed = [], connections = [HERE], settings: change }: 
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
 const heading = (name: string) => screen.findByRole("heading", { level: 2, name });
 const page = () => routerStore.getState().entries.at(-1)?.page;
+/** Clicks on the texts that a user reads, one after the other. */
+const follow = async (...texts: string[]) => {
+  for (const text of texts) await userEvent.click(await screen.findByText(text));
+};
 const services = async () => {
   await act(settingsSaved);
   const { recognition, translation } = getBackend().settings;
@@ -262,26 +266,20 @@ it("gives a new account every job that it can do", async () => {
 });
 
 it.each([
-  { server: "Ollama", job: /^Translation/, model: "gemma3:12b", chosen: ["local", "new"], download: "heard" },
-  { server: "faster-whisper", job: /^Recognition/, model: "whisper-large-v3", chosen: ["new", "local"], download: "translated" },
+  { server: "Ollama", job: "Translation", model: "gemma3:12b", chosen: ["local", "new"], download: "heard" },
+  { server: "faster-whisper", job: "Recognition", model: "whisper-large-v3", chosen: ["new", "local"], download: "translated" },
 ])("leads a new user with $server from the first click to the start", async ({ server, job, model, chosen, download }) => {
   const { backend, report } = await open();
-  await userEvent.click(button("Continue"));
-  await userEvent.click(screen.getByRole("radio", { name: "With your own account" }));
-  await userEvent.click(button("Add an account"));
-  await userEvent.click(await screen.findByRole("button", { name: /^OpenAI-compatible server/ }));
-  await userEvent.click(button(server));
-  await userEvent.click(button("Save and load models"));
-  await userEvent.click(await screen.findByRole("combobox", { name: job }));
-  await userEvent.click(screen.getByRole("option", { name: model }));
-  await userEvent.click(button("Save"));
+  await follow("Continue", "With your own account", "Add an account", "OpenAI-compatible server", server, "Save and load models");
+  await userEvent.click(await screen.findByLabelText(job));
+  await follow(model, "Save");
 
   // The server does what it has a model for. The rest stays on this computer.
   await waitFor(async () => expect(await services()).toEqual(chosen));
-  await userEvent.click(await screen.findByRole("button", { name: "Download 500 MB" }));
+  await follow("Download 500 MB");
   expect(backend.argsOf("download_models")).toEqual([{ ids: [download] }]);
   await report(download, "installed", 1);
-  await userEvent.click(await screen.findByRole("button", { name: "Start translating" }));
+  await follow("Start translating");
   await waitFor(() => expect(backend.argsOf("start_session")).toHaveLength(1));
   expect(page()).toBe("live");
 });
