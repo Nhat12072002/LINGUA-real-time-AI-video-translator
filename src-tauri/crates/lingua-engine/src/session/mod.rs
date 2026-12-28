@@ -138,7 +138,8 @@ impl<T> Slot<T> {
 pub(crate) struct Book {
     /// In the order of the dialogue.
     lines: BTreeMap<i64, TranscriptSegment>,
-    /// For lines that nobody has finished: the words that their visible translation belongs to.
+    /// For lines that nobody has finished: the words that their visible translation belongs to. Half a
+    /// translation belongs to none.
     drafts: BTreeMap<i64, String>,
     pub conversation: Conversation,
     pub speakers: SpeakerTracker,
@@ -535,6 +536,7 @@ impl Session {
         let before = line.clone();
         edit(line);
         if *line != before {
+            self.recordings.line_changed(&before, line);
             line.revision += 1;
             line.updated_at = unix_ms();
             self.publish(line);
@@ -742,21 +744,8 @@ impl Session {
         let open: Vec<i64> = self.book().lines.keys().copied().collect();
         for sequence in open {
             self.remove_partial(sequence);
-            let mut book = self.book();
-            let has_draft = book.line(sequence).is_some_and(|l| book.has_draft(l));
-            let words = book.drafts.remove(&sequence);
-            self.change_in(&mut book, sequence, |l| {
-                if !l.translation_status.is_open() {
-                    // Somebody has finished this line.
-                } else if has_draft {
-                    l.translation_status = TranslationStatus::Done;
-                } else {
-                    l.translation_status = TranslationStatus::Failed;
-                    l.error = Some("LINGUA was stopped before this line was translated.".into());
-                    if words.is_some() {
-                        l.translated_text = None;
-                    }
-                }
+            translate::give_up(self, sequence, "LINGUA was stopped before this line was translated.");
+            self.change(sequence, |l| {
                 if matches!(
                     l.voice_status,
                     VoiceStatus::Pending | VoiceStatus::Generating | VoiceStatus::Ready | VoiceStatus::Playing

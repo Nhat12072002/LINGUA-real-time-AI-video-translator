@@ -34,6 +34,16 @@ fn texts(engine: &Engine) -> Vec<String> {
     engine.segments().into_iter().map(|l| l.original_text).collect()
 }
 
+/// The user corrects the line at this place.
+fn correct(engine: &Engine, at: usize, original: Option<&str>, translated: Option<&str>) -> TranscriptSegment {
+    let patch = SegmentPatch {
+        original_text: original.map(Into::into),
+        translated_text: translated.map(Into::into),
+        speaker_id: None,
+    };
+    engine.edit(&engine.segments()[at].id, &patch).unwrap()
+}
+
 const LINE: [Take; 2] = [Speech(1_600), Silence(800)];
 
 #[tokio::test(flavor = "multi_thread")]
@@ -66,6 +76,19 @@ async fn a_dialogue_becomes_translated_lines() {
     assert_eq!(fakes.sound.running.load(Ordering::Relaxed), 0, "the device was not released");
     assert_eq!(fakes.recorder.activity(), Default::default());
     assert!(fakes.recorder.levels.load(Ordering::Relaxed) > 20);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mode_decides_how_many_lines_a_translator_reads_along() {
+    for (mode, count) in [(LatencyMode::LowLatency, 1), (LatencyMode::Balanced, 2), (LatencyMode::Accuracy, 4)] {
+        let mut s = settings(false);
+        s.recognition.latency_mode = mode;
+        s.translation.context_lines = 2;
+        let (engine, fakes) = engine(&[LINE; 5].concat(), s);
+        engine.start().await.unwrap();
+        eventually("five lines", || done(&engine, 5)).await;
+        assert_eq!(fakes.script.translated.lock().unwrap()[4].context.len(), count, "{mode:?}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -660,6 +683,77 @@ async fn a_voice_that_fails_does_not_stop_the_others() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn half_a_voice_is_spoken_but_not_kept() {
+    let (engine, fakes) = engine(&LINE, settings(true));
+    *fakes.script.broken_voice.lock().unwrap() = Some(problem(ErrorCode::Offline));
+    engine.start().await.unwrap();
+    eventually("half the line is spoken", || fakes.sound.played.lock().unwrap().len() == 1).await;
+    assert_eq!(fakes.sound.played.lock().unwrap()[0].samples, 4_800);
+    let line = engine.segments().remove(0);
+    assert!(engine.recordings().get(&line.id).is_none(), "nobody would ever hear the rest of it");
+}
+
+/// Gives the first line to a new speaker, who has a voice of their own.
+fn give_away(engine: &Engine) {
+    let speaker = engine.add_speaker(&engine.status().session_id.unwrap(), "Tom".into()).unwrap();
+    assert_ne!(speaker.voice, engine.speakers()[0].voice);
+    let patch = SegmentPatch { speaker_id: Some(speaker.id), ..Default::default() };
+    engine.edit(&engine.segments()[0].id, &patch).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recording_has_the_words_and_the_voice_of_its_line() {
+    let corrections: [(fn(&Engine), bool); 3] = [
+        (|engine| drop(correct(engine, 0, Some("Corrected."), None)), true),
+        (|engine| drop(correct(engine, 0, None, Some("Bằng tay"))), false),
+        (give_away, false),
+    ];
+    for (correct_it, is_kept) in corrections {
+        // The user is faster than the voice, or the line was spoken before.
+        for status in [VoiceStatus::Playing, VoiceStatus::Played] {
+            let (engine, fakes) = engine(&LINE, settings(true));
+            fakes.script.hold_voice.store(status == VoiceStatus::Playing, Ordering::Relaxed);
+            engine.start().await.unwrap();
+            eventually("the line is spoken", || engine.segments().iter().any(|l| l.voice_status == status)).await;
+            correct_it(&engine);
+            fakes.script.hold_voice.store(false, Ordering::Relaxed);
+            eventually("the voice has ended", || fakes.sound.played.lock().unwrap().len() == 1).await;
+            let line = engine.segments().remove(0);
+            assert_eq!(engine.recordings().get(&line.id).is_some(), is_kept, "{status:?}: {line:?}");
+        }
+    }
+}
+
+#[test]
+fn recordings_go_when_the_user_chooses_another_voice() {
+    let (engine, _) = engine(&[], settings(true));
+    let voice = |id: &str| lingua_types::VoiceRef { connection_id: "local".into(), voice_id: id.into() };
+    let recording =
+        crate::Recording { samples: vec![0.0; 10].into(), rate: 24_000, voice: voice("anna"), has_speed: true };
+    engine.recordings().put("line", recording);
+    let mut s = settings(true);
+    s.dubbing.tuning.volume = 0.5;
+    engine.apply(&s);
+    assert!(engine.recordings().get("line").is_some());
+    s.dubbing.voices.insert("vi".into(), voice("cleo"));
+    engine.apply(&s);
+    assert!(engine.recordings().get("line").is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_translation_without_words_is_not_spoken() {
+    let (engine, fakes) = engine(&[LINE, LINE].concat(), settings(true));
+    fakes.script.answers.lock().unwrap().push_back("...".into());
+    engine.start().await.unwrap();
+    let is_spoken = |l: &TranscriptSegment| l.voice_status == VoiceStatus::Played;
+    eventually("the second line is spoken", || engine.segments().get(1).is_some_and(is_spoken)).await;
+    let first = engine.segments().remove(0);
+    assert_eq!((first.translated_text.as_deref(), first.voice_status), (Some("..."), VoiceStatus::Skipped));
+    assert_eq!((first.error, fakes.recorder.notices().len()), (None, 0), "nothing is wrong");
+    assert_eq!(fakes.script.spoken.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_original_can_be_muted_or_left_alone() {
     for (choice, wanted) in [(OriginalAudio::Mute, Some(0.002)), (OriginalAudio::Keep, None)] {
         let mut s = settings(true);
@@ -1115,16 +1209,7 @@ async fn corrections_win_over_late_results() {
     fakes.script.translation_ms.store(300, Ordering::Relaxed);
     engine.start().await.unwrap();
     eventually("a line is being translated", || fakes.recorder.activity().translating == 1).await;
-    let id = engine.segments()[0].id.clone();
-    let edit = |original: Option<&str>, translated: Option<&str>| {
-        let patch = SegmentPatch {
-            original_text: original.map(Into::into),
-            translated_text: translated.map(Into::into),
-            speaker_id: None,
-        };
-        engine.edit(&id, &patch).unwrap()
-    };
-    edit(None, Some("Bằng tay"));
+    let id = correct(&engine, 0, None, Some("Bằng tay")).id;
     eventually("the late result arrives", || fakes.recorder.activity().translating == 0).await;
     let line = engine.segments().remove(0);
     assert_eq!(
@@ -1132,16 +1217,120 @@ async fn corrections_win_over_late_results() {
         (Some("Bằng tay"), TranslationStatus::Edited)
     );
 
-    assert_eq!(edit(Some("Corrected."), None).transcription_status, TranscriptionStatus::Edited);
+    let line = correct(&engine, 0, Some("Corrected."), None);
+    assert_eq!(line.transcription_status, TranscriptionStatus::Edited);
+    assert_eq!(line.translated_text.as_deref(), Some("Bằng tay"), "it stays until the user asks for another one");
     assert_eq!(engine.retranslate(&id).unwrap().translation_status, TranslationStatus::Pending);
     eventually("the corrected line is translated", || done(&engine, 1)).await;
-    assert_eq!(engine.segments()[0].translated_text.as_deref(), Some("Tongue:vi: Corrected."));
+    let line = engine.segments().remove(0);
+    assert_eq!(line.translated_text.as_deref(), Some("Tongue:vi: Corrected."));
+    assert_eq!(line.latency.subtitle_delay_ms, None, "nobody was waiting for it");
 
     engine.stop().await;
     assert!(engine.retranslate(&id).is_none(), "nothing translates after the end");
     assert!(engine.edit("unknown", &SegmentPatch::default()).is_none());
     engine.forget(None);
     assert!(engine.segments().is_empty());
+}
+
+/// One line is being translated for as long as the test wants, and the next one waits for its turn.
+async fn busy(rest: &[Take], voice: bool) -> (Engine, Fakes) {
+    let (engine, fakes) = engine(&[&LINE[..], &LINE, rest].concat(), settings(voice));
+    fakes.script.hold_translation.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    let is_busy = || fakes.script.translated.lock().unwrap().len() == 1 && engine.segments().len() == 2;
+    eventually("two lines", is_busy).await;
+    (engine, fakes)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_translator_that_gives_up_leaves_corrected_lines_alone() {
+    for is_switched_off in [false, true] {
+        let (engine, fakes) = busy(&[], false).await;
+        let typed = [correct(&engine, 0, None, Some("Một")), correct(&engine, 1, None, Some("Hai"))];
+        if is_switched_off {
+            let mut s = settings(false);
+            s.features.translated_subtitles = false;
+            engine.apply(&s);
+            eventually("the translation is off", || engine.status().translation.is_none()).await;
+        } else {
+            fakes.script.translations.lock().unwrap().push_back(problem(ErrorCode::ProviderFailed));
+        }
+        fakes.script.hold_translation.store(false, Ordering::Relaxed);
+        engine.stop().await;
+        assert_eq!(engine.segments(), typed);
+        assert_eq!(fakes.recorder.notices().len(), 0, "no translation is missing");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn corrected_words_are_translated_and_remembered() {
+    let (engine, fakes) = busy(&[&[Gate], &LINE[..]].concat(), true).await;
+    correct(&engine, 0, Some("Where is John?"), None);
+    correct(&engine, 1, Some("He is late."), None);
+    fakes.script.hold_translation.store(false, Ordering::Relaxed);
+    eventually("both lines are spoken", || fakes.sound.played.lock().unwrap().len() == 2).await;
+    fakes.sound.go_on();
+    eventually("the third line", || done(&engine, 3)).await;
+    let translated = engine.segments().into_iter().map(|l| l.translated_text.unwrap());
+    let expected = ["Where is John?", "He is late.", "This is line 3."].map(|text| format!("Tongue:vi: {text}"));
+    assert_eq!(translated.collect::<Vec<_>>(), expected);
+    let context = fakes.script.translated.lock().unwrap().last().unwrap().context.clone();
+    assert_eq!(context.into_iter().map(|l| l.translation.unwrap()).collect::<Vec<_>>(), expected[..2]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_typed_translation_is_spoken_at_once() {
+    let (engine, fakes) = busy(&[], true).await;
+    let typed = [correct(&engine, 0, None, Some("Một")), correct(&engine, 1, None, Some("Hai"))];
+    // The translator is still busy with the first line.
+    eventually("both lines are spoken", || fakes.sound.played.lock().unwrap().len() == 2).await;
+    let played = fakes.sound.played.lock().unwrap().iter().map(|line| line.sequence).collect::<Vec<_>>();
+    assert_eq!(played, typed.map(|line| line.sequence));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_that_is_corrected_before_its_turn_gets_another_voice() {
+    let (engine, fakes) = engine(&[LINE, LINE].concat(), settings(true));
+    // Several lines are translated at the same time, and the first one takes far too long.
+    fakes.script.is_cloud.store(true, Ordering::Relaxed);
+    fakes.script.first_translation_ms.store(600_000, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    let has_voice = |count: usize| {
+        let is_ready = |l: &TranscriptSegment| l.voice_status == VoiceStatus::Ready;
+        fakes.script.spoken.lock().unwrap().len() == count && engine.segments().get(1).is_some_and(is_ready)
+    };
+    eventually("the second line has a voice", || has_voice(1)).await;
+    let line = correct(&engine, 1, None, Some("Hai"));
+    eventually("it has a voice for the new words", || has_voice(2)).await;
+    let speaker_id = engine.segments()[0].speaker_id.clone();
+    engine.edit(&line.id, &SegmentPatch { speaker_id, ..Default::default() }).unwrap();
+    eventually("it has the voice of the other speaker", || has_voice(3)).await;
+    correct(&engine, 0, None, Some("Một"));
+    eventually("both lines are spoken", || fakes.sound.played.lock().unwrap().len() == 2).await;
+    let spoken = fakes.script.spoken.lock().unwrap();
+    let texts: Vec<_> = spoken.iter().map(|r| r.text.as_str()).collect();
+    assert_eq!(texts, ["Tongue:vi: This is line 2.", "Hai", "Hai", "Một"]);
+    assert_ne!(spoken[1].voice_id, spoken[2].voice_id);
+    assert_eq!(spoken[2].voice_id, spoken[3].voice_id);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_corrected_line_is_tried_again_in_silence_as_well() {
+    let (engine, fakes) = paused(&[Silence(640)], false);
+    fakes.script.translations.lock().unwrap().extend([(); 2].map(|()| problem(ErrorCode::ProviderFailed)));
+    fakes.script.hold_translation.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    let requests = || fakes.script.translated.lock().unwrap().len();
+    eventually("the early attempt", || requests() == 1).await;
+    fakes.sound.go_on();
+    let is_final = || engine.segments()[0].transcription_status == TranscriptionStatus::Final;
+    eventually("the line is finished", is_final).await;
+    correct(&engine, 0, Some("Corrected."), None);
+    fakes.script.hold_translation.store(false, Ordering::Relaxed);
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert_eq!(engine.segments()[0].translated_text.as_deref(), Some("Tongue:vi: Corrected."));
+    assert_eq!((requests(), fakes.recorder.notices().len()), (3, 0));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1151,12 +1340,13 @@ async fn a_slow_translator_loses_the_oldest_lines() {
     fakes.script.hold_translation.store(true, Ordering::Relaxed);
     engine.start().await.unwrap();
     eventually("ten lines", || engine.segments().len() == 10).await;
+    let typed = correct(&engine, 1, None, Some("Bằng tay"));
     fakes.script.hold_translation.store(false, Ordering::Relaxed);
     eventually("the last line", || {
         engine.segments().last().is_some_and(|l| l.translation_status == TranslationStatus::Done)
     })
     .await;
-    // The first line was in progress. Six lines may wait.
+    // The first line was in progress, and the user has finished the second one. Six lines may wait.
     let given_up: Vec<_> = engine
         .segments()
         .into_iter()
@@ -1164,7 +1354,8 @@ async fn a_slow_translator_loses_the_oldest_lines() {
         .filter(|(_, l)| l.translation_status == TranslationStatus::Failed)
         .map(|(at, _)| at)
         .collect();
-    assert_eq!(given_up, [1, 2]);
+    assert_eq!(given_up, [2]);
+    assert_eq!(engine.segments()[1], typed);
 }
 
 #[tokio::test(flavor = "multi_thread")]

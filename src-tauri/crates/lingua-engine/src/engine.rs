@@ -180,11 +180,16 @@ impl Engine {
     /// Changed settings take effect at once, also in a running session.
     pub fn apply(&self, settings: &Settings) {
         let mut state = self.state();
-        state.settings = settings.clone();
+        let old = std::mem::replace(&mut state.settings, settings.clone()).dubbing;
         match &state.session {
             Some(session) if state.running.is_some() => session.apply(settings.clone()),
             _ if state.starting.is_none() => self.0.board.preset(settings.features),
             _ => {}
+        }
+        let new = &settings.dubbing;
+        if (&old.service, old.auto_assign, &old.voices) != (&new.service, new.auto_assign, &new.voices) {
+            // The lines have other voices now.
+            self.0.recordings.clear();
         }
     }
 

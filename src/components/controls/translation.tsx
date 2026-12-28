@@ -71,7 +71,7 @@ export function ContextLinesSetting({ compact }: CompactProps) {
       description={
         isSlower
           ? "Earlier lines that the large model reads along. They help with names, pronouns and jokes. The quick models see one line at a time."
-          : "Earlier lines that the translator reads along. They help with names, pronouns and jokes. A cloud service gets more text with every line."
+          : "Earlier lines that the translator reads along. They help with names, pronouns and jokes. Fast takes half as many lines, and Accurate twice as many. A cloud service gets more text with every line."
       }
     >
       <Slider

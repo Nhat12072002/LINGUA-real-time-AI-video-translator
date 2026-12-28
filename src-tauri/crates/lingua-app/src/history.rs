@@ -137,19 +137,18 @@ impl App {
         edit: impl FnOnce(&mut TranscriptSegment) + Send + 'static,
     ) -> AppResult<TranscriptSegment> {
         self.0.journal.flush().await;
-        let (line, spoken) = self
+        let (before, line) = self
             .with_store(move |store| {
-                let mut spoken = None;
+                let mut before = None;
                 let line = store.change_segment(&id, |line| {
-                    spoken.clone_from(&line.translated_text);
+                    before = Some(line.clone());
                     edit(line);
                 })?;
-                Ok((line, spoken))
+                Ok((before, line))
             })
             .await?;
-        if line.translated_text != spoken {
-            // The recording no longer says what the line says.
-            self.0.engine.recordings().forget(&line.id);
+        if let Some(before) = before {
+            self.0.engine.recordings().line_changed(&before, &line);
         }
         Ok(line)
     }
@@ -197,13 +196,14 @@ impl App {
         } else {
             vec![]
         };
+        let count = settings.recognition.latency_mode.context_lines(settings.translation.context_lines);
         let request = TranslationRequest {
             text: line.original_text.clone(),
             source_language: line.source_language.clone(),
             target_language: line.target_language.clone(),
             style: settings.translation.style,
             speaker: name(line.speaker_id.as_ref()),
-            context: conversation.before(line.sequence, line.start_ms, settings.translation.context_lines as usize),
+            context: conversation.before(line.sequence, line.start_ms, count),
             glossary,
         };
         service.worker.prepare().await?;

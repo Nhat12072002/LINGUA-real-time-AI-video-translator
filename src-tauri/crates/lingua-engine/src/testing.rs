@@ -345,10 +345,16 @@ pub struct Script {
     pub is_draft: AtomicBool,
     /// Lines wait to be recognised as long as this is set.
     pub hold_recognition: AtomicBool,
-    /// Answers for translations. When it is empty, translation works.
+    /// Errors for translations. When it is empty, translation works.
     pub translations: Mutex<VecDeque<AppError>>,
+    /// Answers for translations. When it is empty, the original is repeated.
+    pub answers: Mutex<VecDeque<String>>,
     pub translated: Mutex<Vec<TranslationRequest>>,
     pub voices: Mutex<VecDeque<AppError>>,
+    /// The next voice breaks off in the middle.
+    pub broken_voice: Mutex<Option<AppError>>,
+    /// Voices wait in the middle as long as this is set.
+    pub hold_voice: AtomicBool,
     pub spoken: Mutex<Vec<SpeechRequest>>,
     pub recognition_ms: AtomicU32,
     pub translation_ms: AtomicU32,
@@ -559,7 +565,9 @@ impl Translator for Worker {
         tokio::time::sleep(Duration::from_millis(self.0.first_translation_ms.swap(0, Ordering::Relaxed) as u64)).await;
         match lock(&self.0.translations).pop_front() {
             Some(error) => Err(error),
-            None => Ok(format!("{}:{}: {}", self.1, request.target_language, request.text)),
+            None => Ok(lock(&self.0.answers)
+                .pop_front()
+                .unwrap_or_else(|| format!("{}:{}: {}", self.1, request.target_language, request.text))),
         }
     }
     /// When the quick translator has the same name, it is the same one.
@@ -629,8 +637,16 @@ impl SpeechSynthesizer for Worker {
         }
         lock(&self.0.spoken).push(request.clone());
         let (sender, chunks) = tokio::sync::mpsc::channel(SpeechStream::CAPACITY);
+        let (script, mut error) = (self.0.clone(), lock(&self.0.broken_voice).take());
         tokio::spawn(async move {
-            for _ in 0..5 {
+            for chunk in 0..5 {
+                while chunk == 2 && script.hold_voice.load(Ordering::Relaxed) {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                if let Some(error) = error.take_if(|_| chunk == 2) {
+                    let _ = sender.send(Err(error)).await;
+                    return;
+                }
                 let _ = sender.send(Ok(vec![0.1; 2_400])).await;
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }

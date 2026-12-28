@@ -3,7 +3,7 @@
 //! One task owns the player, the schedule and the volume of the original sound.
 //! Voices are generated beside it and handed over while they are still arriving.
 
-use super::{Breaker, Session, blocking};
+use super::{Book, Breaker, Session, blocking};
 use crate::board::Work;
 use crate::ports::{OriginalSound, Service, VoiceOutput};
 use crate::recordings::Recording;
@@ -62,10 +62,12 @@ enum Message {
     Ready {
         sequence: i64,
         audio: Audio,
+        cancel: CancellationToken,
     },
     Failed {
         sequence: i64,
         error: AppError,
+        cancel: CancellationToken,
     },
     Player(PlayerEvent),
     CaptureChanged,
@@ -184,9 +186,8 @@ impl Voice {
         })
     }
 
-    fn request(&self, session: &Session, sequence: i64) -> Option<(SpeechRequest, String, i64)> {
-        let settings = session.settings();
-        let book = session.book();
+    /// What the line says now, and whose voice it has. `None` when there is nothing to say.
+    fn request(&self, book: &Book, sequence: i64, settings: &Settings) -> Option<(SpeechRequest, String, i64)> {
         let line = book.line(sequence).filter(|l| l.target_language == self.language)?;
         let speaker = line.speaker_id.as_deref().and_then(|id| book.speakers.get(id));
         let mut tuning = settings.dubbing.tuning.clone();
@@ -194,9 +195,10 @@ impl Voice {
             tuning.speed = 1.0; // the player changes the speed instead
         }
         let request = SpeechRequest {
-            text: line.translated_text.clone()?,
+            // Dots alone make no sound, and some services take money for them.
+            text: line.translated_text.clone().filter(|t| t.chars().any(char::is_alphanumeric))?,
             language: self.language.clone(),
-            voice_id: self.choose(speaker, &settings).voice_id,
+            voice_id: self.choose(speaker, settings).voice_id,
             tuning,
         };
         Some((request, line.id.clone(), line.end_ms))
@@ -205,11 +207,17 @@ impl Voice {
     /// Generates the voice of one line and passes the audio on as it arrives.
     async fn generate(&self, session: &Session, sequence: i64, cancel: &CancellationToken) -> AppResult<()> {
         let _permit = self.slots.acquire().await.map_err(|_| AppError::cancelled())?;
-        let Some((request, segment_id, line_end_ms)) = self.request(session, sequence) else {
+        let ordered = self.request(&session.book(), sequence, &session.settings());
+        let Some((request, segment_id, line_end_ms)) = ordered else {
             self.forget(sequence);
             return Ok(());
         };
-        session.change(sequence, |l| l.voice_status = VoiceStatus::Generating);
+        session.change(sequence, |l| {
+            // Nobody waits for a line that was skipped a moment ago.
+            if !cancel.is_cancelled() {
+                l.voice_status = VoiceStatus::Generating;
+            }
+        });
         let _busy = session.board.busy(Work::GeneratingVoice);
         let started = Instant::now();
         let mut stream = session
@@ -221,7 +229,8 @@ impl Voice {
         let (sender, chunks) = std::sync::mpsc::channel();
         let mut chunks = Some(chunks);
         let mut all: Vec<f32> = vec![];
-        while let Some(chunk) = stream.chunks.recv().await {
+        let is_whole = loop {
+            let Some(chunk) = stream.chunks.recv().await else { break true };
             match chunk {
                 Ok(chunk) if chunk.is_empty() => continue,
                 Ok(chunk) => {
@@ -232,25 +241,33 @@ impl Voice {
                 // Half a line is better than none.
                 Err(error) => {
                     session.board.problem("A voice line is incomplete", &error);
-                    break;
+                    break false;
                 }
             }
             if let Some(chunks) = chunks.take() {
                 let voice_ms = started.elapsed().as_millis() as u32;
                 session.stats().voice.record(voice_ms);
                 session.change(sequence, |l| l.latency.voice_ms = Some(voice_ms));
-                self.send(Message::Ready { sequence, audio: Audio { rate: stream.rate, chunks } });
+                let audio = Audio { rate: stream.rate, chunks };
+                self.send(Message::Ready { sequence, audio, cancel: cancel.clone() });
             }
             if all.len() > LONGEST_VOICE_S * stream.rate as usize {
-                break;
+                break false;
             }
-        }
+        };
         if all.is_empty() {
             return Err(AppError::new(ErrorCode::InvalidResponse, "The provider returned no audio."));
         }
-        let voice = VoiceRef { connection_id: self.service.info.connection_id.clone(), voice_id: request.voice_id };
-        let has_speed = self.service.worker.capabilities().speed;
-        session.recordings.put(&segment_id, Recording { samples: all.into(), rate: stream.rate, voice, has_speed });
+        // The user may have corrected the line meanwhile, and cannot do it now while the book is locked.
+        let book = session.book();
+        let is_current = self
+            .request(&book, sequence, &session.settings())
+            .is_some_and(|(now, ..)| now.text == request.text && now.voice_id == request.voice_id);
+        if is_whole && is_current {
+            let voice = VoiceRef { connection_id: self.service.info.connection_id.clone(), voice_id: request.voice_id };
+            let has_speed = self.service.worker.capabilities().speed;
+            session.recordings.put(&segment_id, Recording { samples: all.into(), rate: stream.rate, voice, has_speed });
+        }
         Ok(())
     }
 }
@@ -336,7 +353,10 @@ impl Speaker {
                 }
             }
             Message::Speak { sequence } => {
-                let Some(line) = self.lines.get(&sequence) else { return };
+                let Some(line) = self.lines.get_mut(&sequence) else { return };
+                // The line may have a voice already that says something else.
+                std::mem::take(line).cancel.cancel();
+                self.schedule.renew(sequence);
                 let (session, voice, cancel) = (self.session.clone(), self.voice.clone(), line.cancel.clone());
                 self.session.tasks.spawn(async move {
                     let result = tokio::select! {
@@ -345,7 +365,7 @@ impl Speaker {
                         result = voice.generate(&session, sequence, &cancel) => result,
                     };
                     if let Err(error) = result {
-                        voice.send(Message::Failed { sequence, error });
+                        voice.send(Message::Failed { sequence, error, cancel });
                     }
                 });
             }
@@ -355,14 +375,16 @@ impl Speaker {
                     self.skip(sequence);
                 }
             }
-            Message::Ready { sequence, audio } => {
+            // The line got another voice meanwhile, or it was given up.
+            Message::Ready { cancel, .. } | Message::Failed { cancel, .. } if cancel.is_cancelled() => {}
+            Message::Ready { sequence, audio, .. } => {
                 if let Some(line) = self.lines.get_mut(&sequence) {
                     line.audio = Some(audio);
                     self.schedule.ready(sequence);
                     self.session.change(sequence, |l| l.voice_status = VoiceStatus::Ready);
                 }
             }
-            Message::Failed { sequence, error } => {
+            Message::Failed { sequence, error, .. } => {
                 self.schedule.remove(sequence);
                 if self.lines.remove(&sequence).is_some() && !error.is_cancelled() {
                     self.session.change(sequence, |l| {

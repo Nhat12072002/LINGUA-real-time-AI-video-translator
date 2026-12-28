@@ -89,6 +89,13 @@ impl Scheduler {
         }
     }
 
+    /// The voice of the line is generated again, because the line says something else now.
+    pub fn renew(&mut self, sequence: i64) {
+        if let Some(e) = self.waiting.get_mut(&sequence) {
+            e.voice = Voice::Generating;
+        }
+    }
+
     /// The voice could not be generated or was cancelled.
     pub fn remove(&mut self, sequence: i64) {
         self.waiting.remove(&sequence);
@@ -181,6 +188,18 @@ mod tests {
         assert_eq!(played(s.next(1200)), 1);
         s.finished(1500);
         assert_eq!(played(s.next(1700)), 2);
+    }
+
+    #[test]
+    fn a_line_that_says_something_else_waits_for_its_new_voice() {
+        let mut s = scheduler();
+        add(&mut s, 1, 0);
+        s.renew(1);
+        assert_eq!(s.next(1000), None);
+        s.ready(1);
+        assert_eq!(played(s.next(1200)), 1);
+        s.renew(1);
+        assert_eq!(s.waiting(), 0, "a line that is being spoken does not come back");
     }
 
     #[test]
