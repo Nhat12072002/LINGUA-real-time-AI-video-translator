@@ -7,7 +7,7 @@ import { disconnect } from "@/stores/start";
 import { useVoices } from "@/stores/voices";
 import { readySetup, startApp } from "@/test/app";
 import { appError, defaultSettings } from "@/test/backend";
-import type { Bootstrap, DownloadProgress, LocalModel } from "@/types";
+import type { Bootstrap, DownloadProgress, LatencyMode, LocalModel } from "@/types";
 import { describeDownload } from "./describe";
 import { DownloadPanel } from "./download-panel";
 import { LocalModels } from "./local-models";
@@ -168,6 +168,8 @@ const [first, second] = [model("a", "recognition", here), model("b", "recognitio
 const thai = model("c", "recognition", { ...here, languages: ["th"] });
 const STOPS = "until you download a model again or choose another provider.";
 const OTHER_LANGUAGES = "LINGUA does not use it for the languages that you have chosen.";
+const PREVIEW_OFF = "LINGUA does not use it right now, because the live preview is off.";
+const TRANSLATION_OFF = "LINGUA does not use it right now, because the translated subtitles and the voice are off.";
 
 interface Situation {
   /** The first one is deleted. */
@@ -177,6 +179,8 @@ interface Situation {
   spoken?: string;
   target?: string;
   livePreview?: boolean;
+  mode?: LatencyMode;
+  translated?: boolean;
 }
 
 it.each<[string, Situation, string]>([
@@ -186,7 +190,7 @@ it.each<[string, Situation, string]>([
   ["another model was chosen", { have: [first, second], chosen: "b" }, "LINGUA does not use it right now, because you have chosen Model b."],
   ["a provider listens", { have: [first], provider: "cloud" }, "LINGUA does not use it right now, because you have chosen OpenAI."],
   ["a provider listens, so nothing is written along", { have: [words], provider: "cloud" }, "LINGUA does not use it right now, because you have chosen OpenAI."],
-  ["the user wants nothing to be written along", { have: [words], livePreview: false }, "LINGUA does not use it right now, because the live preview is off."],
+  ["the user wants nothing to be written along", { have: [words], livePreview: false }, PREVIEW_OFF],
   ["it cannot write the language along", { have: [words], spoken: "th" }, OTHER_LANGUAGES],
   ["the packs go on translating", { have: [large, german, vietnamese], spoken: "de" }, "LINGUA then translates with the quick translation."],
   ["the packs do not know the language", { have: [large, vietnamese], spoken: "ja" }, `Translation stops ${STOPS}`],
@@ -197,14 +201,22 @@ it.each<[string, Situation, string]>([
   ["the other packs go on", { have: [german, vietnamese] }, "Lines in German can then no longer be translated on this computer."],
   ["the large model may not help", { have: [german, vietnamese, large], chosen: "quick" }, "Lines in German can then no longer be translated, because you have chosen the quick translation."],
   ["a provider translates", { have: [german, vietnamese], provider: "cloud" }, "Lines in German then wait for OpenAI, so their subtitles come later."],
+  ["a provider translates, and nothing is shown before", { have: [german, vietnamese], provider: "cloud", livePreview: false }, PREVIEW_OFF],
+  ["the large model was chosen, and nothing is shown before", { have: [german, vietnamese, large], chosen: "t", livePreview: false }, PREVIEW_OFF],
+  ["the large model writes every line, and nothing is shown before", { have: [german, vietnamese, large], mode: "accuracy", livePreview: false }, PREVIEW_OFF],
+  ["the packs write finished lines, but nothing before", { have: [german, vietnamese, large], livePreview: false }, "Lines in German then wait for Model t"],
+  ["only the original is shown, and the large model has no work", { have: [large], translated: false }, TRANSLATION_OFF],
+  ["only the original is shown, and the packs have no work", { have: [german, vietnamese], translated: false }, TRANSLATION_OFF],
   ["the pack is for another language", { have: [german, vietnamese, large], spoken: "en" }, OTHER_LANGUAGES],
   ["the pack needs another one that is missing", { have: [german, large], spoken: "de" }, OTHER_LANGUAGES],
   ["the pack is for the other script of Chinese", { have: [pack("zh-Hant", here), pack("zh-Hans", here)], target: "zh-Hans" }, OTHER_LANGUAGES],
 ])("says before a model is deleted what follows when %s", async (_, situation, says) => {
-  const { have, chosen = null, provider = "local", spoken = null, target = "vi", livePreview = true } = situation;
+  const { have, chosen = null, provider = "local", spoken = null, target = "vi" } = situation;
+  const { livePreview = true, mode = "balanced", translated = true } = situation;
   const settings = defaultSettings();
+  settings.features.translatedSubtitles = translated;
   const service = { connectionId: provider, model: chosen };
-  Object.assign(settings.recognition, { service, livePreview, sourceLanguage: spoken });
+  Object.assign(settings.recognition, { service, livePreview, latencyMode: mode, sourceLanguage: spoken });
   Object.assign(settings.translation, { service, targetLanguage: target });
   const connections = [testConnection("local", "local"), testConnection("cloud", "open_ai", { name: "OpenAI" })];
   await open(<LocalModels />, have, { state: { settings, connections } });

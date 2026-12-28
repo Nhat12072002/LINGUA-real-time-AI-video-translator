@@ -2,12 +2,15 @@
 import { joinWords } from "@/components/providers/services";
 import { formatLanguage } from "@/lib/format";
 import { getBackend } from "@/stores/backend";
+import { requiredServices } from "@/stores/setup";
 import type { LocalModel } from "@/types";
 import { knows } from "./describe";
 import { AUTOMATIC, localChoice, type LocalJob, QUICK_TRANSLATION } from "./local-translation";
 
 const UNTIL = "until you download a model again or choose another provider.";
 const OTHER_LANGUAGES = "LINGUA does not use it for the languages that you have chosen.";
+const PREVIEW_OFF = "LINGUA does not use it right now, because the live preview is off.";
+const TRANSLATION_OFF = "LINGUA does not use it right now, because the translated subtitles and the voice are off.";
 
 const namesOf = (models: readonly LocalModel[]) => joinWords(models.map(({ name }) => name));
 
@@ -42,7 +45,7 @@ function withoutRecognition(model: LocalModel, left: readonly LocalModel[]): str
 function withoutInstantText(model: LocalModel): string {
   const { sourceLanguage, livePreview } = getBackend().settings.recognition;
   if (localChoice(getBackend(), "recognition") === null) return unused(providerOf("recognition"));
-  if (!livePreview) return "LINGUA does not use it right now, because the live preview is off.";
+  if (!livePreview) return PREVIEW_OFF;
   if (!knows(model, sourceLanguage)) return OTHER_LANGUAGES;
   return "Words then appear later, and a few at a time. The finished lines stay as good as they are.";
 }
@@ -66,7 +69,7 @@ function withoutLargeModel(left: readonly LocalModel[]): string {
 }
 
 function withoutPack(pack: LocalModel, left: readonly LocalModel[]): string {
-  const { languages } = getBackend();
+  const { settings, languages } = getBackend();
   const others = quickLanguages(left);
   const lost = quickLanguages([...left, pack]).filter((code) => !others.includes(code));
   if (lost.length === 0) return OTHER_LANGUAGES;
@@ -77,25 +80,32 @@ function withoutPack(pack: LocalModel, left: readonly LocalModel[]): string {
     return `${lines} can then no longer be translated, because you have chosen the quick translation.`;
   }
   const translator = choice === null ? providerOf("translation") : left.find(({ kind }) => kind === "translation")?.name;
-  if (translator) return `${lines} then wait for ${translator}, so their subtitles come later.`;
-  return others.length > 0 ? `${lines} can then no longer be translated on this computer.` : `Translation stops ${UNTIL}`;
+  if (!translator) {
+    return others.length > 0 ? `${lines} can then no longer be translated on this computer.` : `Translation stops ${UNTIL}`;
+  }
+  // Where somebody else writes the finished lines, the packs only show what comes before them.
+  const { livePreview, latencyMode } = settings.recognition;
+  const finishes = choice === QUICK_TRANSLATION || (choice === AUTOMATIC && latencyMode !== "accuracy");
+  return livePreview || finishes ? `${lines} then wait for ${translator}, so their subtitles come later.` : PREVIEW_OFF;
 }
 
 /**
- * What changes for the user, by the rules of the backend (`runtime.rs` in `lingua-local`). A chosen model has to be
- * installed. When it is deleted, the choice goes back to `AUTOMATIC`, and LINGUA takes what is left.
+ * What changes for the user, by the rules of the backend: `runtime.rs` in `lingua-local` for the choice of the models,
+ * `sketch.rs` in `lingua-engine` for the preview of a translation. A chosen model has to be installed. When it is
+ * deleted, the choice goes back to `AUTOMATIC`, and LINGUA takes what is left.
  */
 export function deletionEffect(model: LocalModel, models: readonly LocalModel[]): string {
   const left = models.filter((other) => other.installed && other.id !== model.id);
+  const translates = requiredServices(getBackend().settings.features).includes("translation");
   switch (model.kind) {
     case "recognition":
       return whyUnused("recognition", model, models) ?? withoutRecognition(model, left);
     case "instant_text":
       return withoutInstantText(model);
     case "translation":
-      return whyUnused("translation", model, models) ?? withoutLargeModel(left);
+      return translates ? (whyUnused("translation", model, models) ?? withoutLargeModel(left)) : TRANSLATION_OFF;
     case "quick_translation":
-      return withoutPack(model, left);
+      return translates ? withoutPack(model, left) : TRANSLATION_OFF;
     case "voice":
       return `The voices of ${model.name} can no longer speak, also where you have chosen one of them.`;
     case "speaker_identification":
