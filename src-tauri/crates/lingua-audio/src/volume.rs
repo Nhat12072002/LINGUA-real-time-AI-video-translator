@@ -498,15 +498,16 @@ impl<M: Mixer> Keeper<M> {
 }
 
 /// The inverse of `level`, but only if everything that is heard has been turned down that far.
-/// A program that the user has turned up again would only be distorted.
+/// A program that the user has turned up again is loud enough without it.
 ///
-/// While nothing is heard, the silent programs decide, so that the first words after a pause are not lost.
+/// While nothing is heard, one program that is turned down is enough. Otherwise its first words after
+/// a pause would be lost, because they are too quiet.
 fn makeup_gain(sliders: &[Slider], level: f32) -> f32 {
+    let is_low = |s: &Slider| s.volume <= level + SAME;
     let targets = || sliders.iter().filter(|s| s.is_target);
-    let is_silent = !targets().any(|s| s.is_heard);
-    let mut deciding = targets().filter(|s| s.is_heard || is_silent).peekable();
-    let is_low = deciding.peek().is_some() && deciding.all(|s| s.volume <= level + SAME);
-    if is_low { 1.0 / level } else { 1.0 }
+    let mut heard = targets().filter(|s| s.is_heard).peekable();
+    let makes_up = if heard.peek().is_some() { heard.all(is_low) } else { targets().any(is_low) };
+    if makes_up { 1.0 / level } else { 1.0 }
 }
 
 #[cfg(test)]
@@ -860,6 +861,9 @@ mod tests {
         assert_eq!(k.apply(0.2, false), 1.0, "the user has turned the call up");
         mixer.pause(&call);
         assert_eq!(k.apply(0.2, false), 5.0, "now only the film is heard");
+        mixer.pause(&film);
+        assert_eq!(k.apply(0.2, false), 5.0, "the film is more likely to go on than the call");
+        mixer.play(&film);
         mixer.set(&film, 0.7);
         assert_eq!(k.apply(0.2, false), 1.0);
         assert_eq!(k.apply(1.0, false), 1.0);
