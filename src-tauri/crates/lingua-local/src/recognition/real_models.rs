@@ -5,7 +5,7 @@
 
 use super::*;
 use lingua_audio::dsp::{FRAME_LEN, SPEECH_RATE, resample::resample, wav};
-use lingua_providers::{LiveRecognizer, Recognition, RecognitionRequest, SpeechRecognizer};
+use lingua_providers::{LiveRecognizer, Recognition, RecognitionRequest, Said, SpeechRecognizer};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -39,6 +39,7 @@ impl Bench {
             words: true,
             preview: false,
             draft: None,
+            before: None,
         }
     }
 
@@ -217,6 +218,31 @@ async fn cohere_is_not_misled_by_a_draft() {
     let hiss: Arc<[f32]> = (0..32_000).map(|i| (i * 7_919 % 101) as f32 * 1e-5).collect();
     let nothing = write(&hiss, None).await.0;
     assert_eq!(write(&hiss, Some(text)).await.0, nothing, "words for a sound without speech");
+}
+
+/// Nonstop speech is cut anywhere, perhaps inside a word.
+#[tokio::test]
+async fn cohere_goes_on_after_the_line_before() {
+    let Some(bench) = Bench::open(RecognitionModel::Cohere).await else { return };
+    let write = async |request: &RecognitionRequest| {
+        let started = Instant::now();
+        let text = bench.recognizer.transcribe(request.clone(), &CancellationToken::new()).await.unwrap().text;
+        println!("{} ms: {text}", started.elapsed().as_millis());
+        text
+    };
+    for (file, language) in [("vi_vn-1675__row_000005", "vi"), ("en_us-1852__row_000300", "en")] {
+        let whole = bench.request(&format!("{COHERE_WAVS}/{file}.wav"), Some(language));
+        let (first, second) = whole.samples.split_at(whole.samples.len() / 2);
+        let first = RecognitionRequest { samples: first.into(), ..whole.clone() };
+        let second = RecognitionRequest { samples: second.into(), ..whole.clone() };
+        let (all, beginning, _) = (write(&whole).await, write(&first).await, write(&second).await);
+        let before = Some(Said { samples: first.samples, text: beginning.clone() });
+        let rest = write(&RecognitionRequest { before, ..second }).await;
+        assert!(rest.starts_with(char::is_alphanumeric), "{rest}");
+        let words = |text: &str| text.split_whitespace().count();
+        let (both, all) = (words(&beginning) + words(&rest), words(&all));
+        assert!(both.abs_diff(all) <= 2, "{all} words became {both}");
+    }
 }
 
 #[tokio::test]

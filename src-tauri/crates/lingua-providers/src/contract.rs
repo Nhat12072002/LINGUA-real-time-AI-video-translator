@@ -28,6 +28,17 @@ pub struct RecognitionRequest {
     /// Words that a live recogniser has already written for this sound. The model checks them instead
     /// of writing from the beginning. Wrong words cost time, but they never get into the text.
     pub draft: Option<String>,
+    /// The line before, when this one goes on from it. A model that can listen to both understands this
+    /// one better. Only the text of this one is wanted.
+    pub before: Option<Said>,
+}
+
+/// A line that was recognised.
+#[derive(Debug, Clone)]
+pub struct Said {
+    /// 16 kHz mono, -1 to 1.
+    pub samples: Arc<[f32]>,
+    pub text: String,
 }
 
 /// An empty text means that nobody spoke.

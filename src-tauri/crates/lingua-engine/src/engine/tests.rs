@@ -3,8 +3,8 @@
 use super::*;
 use crate::testing::{Dialogue, Fakes, Take, Take::*, eventually, problem};
 use lingua_types::{
-    CaptureSource, ErrorCode, LanguageGuess, OriginalAudio, OutputFeatures, TranscriptionStatus, TranslationStatus,
-    VoiceStatus,
+    CaptureSource, ErrorCode, LanguageGuess, LatencyMode, OriginalAudio, OutputFeatures, TranscriptionStatus,
+    TranslationStatus, VoiceStatus,
 };
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -431,6 +431,46 @@ async fn visible_words_get_the_beginning_of_their_sentence() {
     fakes.sound.go_on();
     eventually("two translated lines", || done(&engine, 2)).await;
     assert_eq!(texts(&engine), ["I told you not to come here again.", "But you never listen to me."]);
+}
+
+/// The texts of the lines that the recogniser got along with each line.
+fn lines_before(fakes: &Fakes) -> Vec<Option<String>> {
+    let hints = fakes.script.hints.lock().unwrap();
+    hints.iter().map(|request| request.before.as_ref().map(|said| said.text.clone())).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_recogniser_hears_the_line_before_as_well() {
+    // The last line comes after a long break.
+    let takes = [&LINE[..], &[Speech(1_600), Silence(3_000)], &LINE].concat();
+    let first = Some("Where are you?".to_owned());
+    for (mode, language, expected) in [
+        (LatencyMode::Balanced, Some("en"), [None, first, None]),
+        // It takes longer.
+        (LatencyMode::LowLatency, Some("en"), [None, None, None]),
+        // Somebody else may answer in another language.
+        (LatencyMode::Balanced, None, [None, None, None]),
+    ] {
+        let mut s = settings(false);
+        s.recognition.latency_mode = mode;
+        s.recognition.source_language = language.map(Into::into);
+        let (engine, fakes) = engine(&takes, s);
+        fakes.say(&["Where are you?", "I missed the bus.", "Then come home by taxi."]);
+        engine.start().await.unwrap();
+        eventually("three translated lines", || done(&engine, 3)).await;
+        assert_eq!(lines_before(&fakes), expected, "{mode:?} {language:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nonstop_speech_is_in_one_language() {
+    let mut s = settings(false);
+    s.recognition.source_language = None;
+    let (engine, fakes) = engine(&[Speech(6_000), Murmur(64), Speech(2_000), Silence(800)], s);
+    fakes.say(&["I told you not to come here again. But you", "never listen to me."]);
+    engine.start().await.unwrap();
+    eventually("two translated lines", || done(&engine, 2)).await;
+    assert_eq!(lines_before(&fakes), [None, Some("I told you not to come here again. But you".to_owned())]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

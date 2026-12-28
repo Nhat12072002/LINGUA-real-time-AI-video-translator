@@ -11,7 +11,7 @@ use crate::queue::{Heard, HeardKind, Written};
 use crate::text::{self, Piece};
 use lingua_audio::dsp::pitch;
 use lingua_audio::dsp::segmenter::SegmentEnd;
-use lingua_providers::{Recognition, RecognitionRequest};
+use lingua_providers::{Recognition, RecognitionRequest, Said};
 use lingua_types::{
     AppError, ErrorCode, LatencyMode, SegmentLatency, Settings, TranscriptSegment, TranscriptionStatus,
     TranslationStatus, VoiceStatus, Word, same_language,
@@ -28,6 +28,10 @@ const MAX_PREVIEW_PACE: f32 = 0.25;
 const MAX_SETTLED_PACE: f32 = 0.5;
 /// Previous text that is sent along as a hint, in characters.
 const HINT_CHARS: usize = 200;
+/// After a longer break the line before says little about the next one.
+const LONGEST_BREAK_MS: i64 = 1_500;
+/// Most sound of two lines together. The recogniser listens to both and needs time for each second.
+const LONGEST_PAIR_MS: i64 = 12_000;
 /// Numbers for the lines of one piece of audio. The words of the next piece can be visible before
 /// anybody knows how many lines this one makes, and their order must be right from the start.
 const ROOM: i64 = 1_000;
@@ -43,6 +47,7 @@ pub(super) async fn run(session: Arc<Session>) {
         partials: BTreeMap::new(),
         done: 0,
         latest: None,
+        before: None,
         carried: None,
         early: vec![],
         pace: 0.0,
@@ -91,6 +96,15 @@ struct Early {
     recognition_ms: u32,
 }
 
+/// A line that the next one may go on from.
+struct Before {
+    said: Said,
+    start_ms: i64,
+    end_ms: i64,
+    /// The speaker has not stopped.
+    goes_on: bool,
+}
+
 struct Desk {
     session: Arc<Session>,
     /// Lines that show what is being said, each with the work on the translation of its text so far.
@@ -99,6 +113,8 @@ struct Desk {
     done: u64,
     /// The newest words that somebody has written along.
     latest: Option<Heard>,
+    /// The line that was recognised last.
+    before: Option<Before>,
     carried: Option<Carried>,
     /// One for each pause in the open line.
     early: Vec<Early>,
@@ -120,6 +136,7 @@ impl Desk {
         let duration_ms = heard.end_ms - heard.start_ms;
         let written = self.latest.as_ref().filter(|words| words.index == heard.index);
         let draft = written.and_then(|words| words.written.as_ref()).map(|w| w.recognition.text.clone());
+        let before = self.before.as_ref().filter(|_| !preview).filter(|before| self.is_helpful(before, heard, stage));
         let book = self.session.book();
         RecognitionRequest {
             samples: heard.samples.clone(),
@@ -128,7 +145,22 @@ impl Desk {
             words,
             preview,
             draft,
+            before: before.map(|before| before.said.clone()),
         }
+    }
+
+    /// Whether the recogniser should listen to the line before as well. It makes fewer mistakes then, but it
+    /// needs more time. A long line helps itself.
+    fn is_helpful(&self, before: &Before, heard: &Heard, stage: &Stage) -> bool {
+        let is_fast_enough =
+            self.pace < MAX_PREVIEW_PACE && self.session.settings().recognition.latency_mode != LatencyMode::LowLatency;
+        // After a pause somebody else may speak, perhaps in another language. The recogniser could not
+        // find that out with the voice of the first one in its ear.
+        let is_same_language = before.goes_on || stage.language.is_some();
+        is_fast_enough
+            && is_same_language
+            && heard.start_ms - before.end_ms < LONGEST_BREAK_MS
+            && heard.end_ms - before.start_ms < LONGEST_PAIR_MS
     }
 
     /// Does some work, and meanwhile shows the words that somebody writes along.
@@ -283,6 +315,7 @@ impl Desk {
     fn finish(&mut self, index: u64) {
         self.done = index + 1;
         self.early.clear();
+        self.before = None;
         self.drop_partials(first_line(self.done));
     }
 
@@ -295,6 +328,7 @@ impl Desk {
         }
 
         let early = self.early.iter().position(|e| e.heard.has_words_of(&heard)).map(|at| self.early.remove(at));
+        let samples = early.as_ref().map_or(&heard.samples, |early| &early.heard.samples).clone();
         let (recognition, print, recognition_ms) = match (heard.written.take(), early) {
             (Some(written), _) => {
                 (written.recognition, self.meanwhile(voice_print(&session, &heard)).await, written.took_ms)
@@ -333,6 +367,7 @@ impl Desk {
             speaker_id: print.and_then(|p| self.speaker(&p, &heard)),
             recognition_ms,
         };
+        let said = Said { samples, text: recognition.text.clone() };
         let (text, start_ms, words) = match self.carried.take() {
             Some(c) => (text::join(&c.text, &text), c.start_ms, vec![]),
             None => (text, heard.start_ms, placed(recognition.words, &heard)),
@@ -349,6 +384,7 @@ impl Desk {
             sequence += 1;
         }
         self.finish(heard.index);
+        self.before = Some(Before { said, start_ms: heard.start_ms, end_ms: heard.end_ms, goes_on: end.goes_on() });
         if !unfinished.is_empty() {
             self.carried = Some(Carried {
                 sequence,

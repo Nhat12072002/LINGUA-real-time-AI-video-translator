@@ -253,6 +253,7 @@ mod tests {
             words: true,
             preview: false,
             draft: None,
+            before: None,
         }
     }
 

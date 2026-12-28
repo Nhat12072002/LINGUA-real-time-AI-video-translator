@@ -485,6 +485,7 @@ mod tests {
                 words: false,
                 preview: false,
                 draft: None,
+                before: None,
             };
             let heard = recogniser.transcribe(request, &CancellationToken::new()).await.unwrap().text;
             assert_eq!(letters(&heard), letters(text));
