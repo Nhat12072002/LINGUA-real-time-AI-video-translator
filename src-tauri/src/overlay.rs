@@ -25,6 +25,8 @@ const LINGER: Duration = Duration::from_millis(2_500);
 const EXPLAIN: Duration = Duration::from_secs(7);
 /// A window that is being arranged stays this long after the user has turned to something else.
 const ARRANGE: Duration = Duration::from_secs(8);
+/// How often in a row LINGUA goes above the window in front. Some, like the start menu, stay on top whatever it does.
+const TRIES: u32 = 10;
 /// A window that is being moved is stored once, when it has come to rest.
 const REST: Duration = Duration::from_millis(600);
 
@@ -198,6 +200,27 @@ impl Plan {
     }
 }
 
+/// The window in front. It must not cover the subtitles.
+#[derive(Default)]
+struct Front {
+    window: Option<Handle>,
+    /// How often in a row it was found above the subtitles.
+    tries: u32,
+}
+
+impl Front {
+    /// Returns whether the subtitles have to go up again. A player may put itself above all others, also long after it
+    /// has come to the front, and more than once.
+    fn look_at(&mut self, window: Handle, is_above: bool) -> bool {
+        if self.window.replace(window) != Some(window) {
+            self.tries = 0;
+            return true;
+        }
+        self.tries = if is_above { self.tries + 1 } else { 0 };
+        (1..=TRIES).contains(&self.tries)
+    }
+}
+
 /// Between START and the end of the last line.
 pub fn is_session(state: EngineState) -> bool {
     !matches!(state, EngineState::Idle | EngineState::Failed)
@@ -224,7 +247,7 @@ impl Overlay {
             plan: Plan::new(settings.into()),
             area: None,
             takes_mouse: false,
-            front: None,
+            front: Front::default(),
         };
         std::thread::Builder::new().name("lingua-overlay".into()).spawn(move || keeper.run(&messages))?;
         Ok(Self(Mutex::new(sender)))
@@ -284,8 +307,7 @@ struct Keeper {
     plan: Plan,
     area: Option<MouseArea>,
     takes_mouse: bool,
-    /// The window in front, and whether it lies above the subtitles.
-    front: Option<(Handle, bool)>,
+    front: Front,
 }
 
 impl Keeper {
@@ -441,9 +463,7 @@ impl Keeper {
 
     fn watch_foreground(&mut self, window: Handle) {
         let foreground = native::foreground();
-        let front = Some((foreground, foreground.is_above(window)));
-        // A player may put itself above all others, also long after it has come to the front.
-        if std::mem::replace(&mut self.front, front) != front {
+        if self.front.look_at(foreground, foreground.is_above(window)) {
             self.on_main_thread(move || window.raise());
         }
         self.plan.keep(self.takes_mouse, foreground.is_own(), Instant::now());
@@ -523,6 +543,7 @@ fn bottom_center(screen: &Screen) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::Foundation::HWND;
 
     const SECOND: Duration = Duration::from_secs(1);
 
@@ -696,6 +717,31 @@ mod tests {
         plan.note_move(now);
         assert!(!plan.settle(bottom_center(&DESK)));
         assert!(!plan.has_come_to_rest(now + 2 * REST));
+    }
+
+    fn window(number: usize) -> Handle {
+        HWND(number as *mut _).into()
+    }
+
+    #[test]
+    fn a_player_that_goes_up_twice_in_a_row_does_not_stay_above_the_subtitles() {
+        let (player, mut front) = (window(1), Front::default());
+        assert!(front.look_at(player, false));
+        assert!(!front.look_at(player, false));
+        // It fills the screen, and puts itself above all others once more before the next look.
+        assert!(front.look_at(player, true));
+        assert!(front.look_at(player, true));
+        assert!(!front.look_at(player, false));
+        assert!(front.look_at(player, true));
+    }
+
+    #[test]
+    fn a_window_that_nothing_can_cover_is_left_alone() {
+        let mut front = Front::default();
+        for menu in [1, 2] {
+            let tries = (0..100).filter(|_| front.look_at(window(menu), true)).count();
+            assert!((2..20).contains(&tries), "{tries}");
+        }
     }
 
     const DESK: Screen = Screen { area: Rect { x: 0, y: 0, width: 1920, height: 1040 }, scale: 1.0 };
