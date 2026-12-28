@@ -176,6 +176,7 @@ it("offers a speaker only voices for the language of the session", async () => {
   const list = await screen.findByRole("listbox");
   expect(await within(list).findByRole("option", { name: /Sarah/ })).toBeInTheDocument();
   expect(within(list).queryByRole("option", { name: /Hans/ })).not.toBeInTheDocument();
+  expect(within(list).getByRole("option", { name: /^Automatic/ })).toHaveTextContent("The voice for Vietnamese");
   await user.click(within(list).getByRole("option", { name: /Sarah/ }));
   await waitFor(() =>
     expect(backend.argsOf("update_speaker")).toEqual([

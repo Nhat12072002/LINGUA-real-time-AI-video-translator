@@ -8,7 +8,7 @@ import { VoicePicker } from "@/components/voices/voice-picker";
 import { ipc } from "@/lib/ipc";
 import { showError } from "@/lib/notify";
 import { useBackend } from "@/stores/backend";
-import { speakerName } from "@/stores/hooks";
+import { speakerName, useLanguage } from "@/stores/hooks";
 import { refOf, useVoice } from "@/stores/voices";
 import type { SpeakerPatch, SpeakerProfile, TranscriptSegment } from "@/types";
 import { lineCount } from "../history/describe";
@@ -81,6 +81,7 @@ interface SpeakerProps {
 
 function Speaker({ speaker, lines, language, onSave }: SpeakerProps) {
   const voice = useVoice(speaker.voice);
+  const languageName = useLanguage(language)?.name ?? language;
   // While its session runs, one provider speaks for everybody.
   const connectionId = useBackend(({ status }) =>
     status.sessionId === speaker.sessionId ? status.speech?.connectionId : undefined,
@@ -93,7 +94,7 @@ function Speaker({ speaker, lines, language, onSave }: SpeakerProps) {
         <div className="flex min-w-0 items-center gap-1.5">
           <VoicePicker
             label={`Voice of ${speakerName(speaker)}`}
-            automatic="The voice of the language, not one of its own"
+            automatic={`The voice for ${languageName}`}
             language={language}
             connectionId={connectionId}
             value={speaker.voice}
