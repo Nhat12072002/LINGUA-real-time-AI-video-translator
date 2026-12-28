@@ -28,6 +28,11 @@ const RUNNING: i32 = 0;
 /// A line takes 10 to 30 ms, so a shorter interval gains nothing.
 const POLL_INTERVAL: Duration = Duration::from_millis(3);
 
+/// The one engine of the program. Creating it takes about five times as long as speaking a line, so it is kept.
+/// Two engines are not possible: when both speak their first line at the same moment, the code of Windows
+/// (`MSTTSEngine_OneCore.dll`) now and then ends the whole process.
+static ENGINE: Mutex<Option<Engine>> = Mutex::new(None);
+
 /// Speech with the voices installed in Windows. Needs no key and no download.
 pub struct WindowsVoices;
 
@@ -56,7 +61,7 @@ impl Provider for WindowsVoices {
     }
 
     fn synthesizer(&self, config: &ConnectionConfig, _model: Option<&str>) -> AppResult<Arc<dyn SpeechSynthesizer>> {
-        Ok(Arc::new(WindowsSpeech { connection_id: config.connection.id.clone(), engine: Arc::default() }))
+        Ok(Arc::new(WindowsSpeech { connection_id: config.connection.id.clone() }))
     }
 
     async fn test(&self, config: &ConnectionConfig, cancel: &CancellationToken) -> AppResult<String> {
@@ -81,8 +86,6 @@ fn capabilities() -> Capabilities {
 
 struct WindowsSpeech {
     connection_id: String,
-    /// Creating the engine takes about five times as long as speaking a line, so it is kept.
-    engine: Arc<Mutex<Option<Engine>>>,
 }
 
 #[async_trait]
@@ -97,10 +100,10 @@ impl SpeechSynthesizer for WindowsSpeech {
     }
 
     async fn prepare(&self, voice_id: &str) -> AppResult<()> {
-        let (engine, voice_id) = (self.engine.clone(), voice_id.to_owned());
+        let voice_id = voice_id.to_owned();
         blocking(move || {
             let voice = find_voice(&voice_id)?;
-            speak(&engine, &voice, "1", 1.0, &CancellationToken::new()).map(drop)
+            speak(&voice, "1", 1.0, &CancellationToken::new()).map(drop)
         })
         .await
     }
@@ -113,13 +116,13 @@ impl SpeechSynthesizer for WindowsSpeech {
         if !request.text.chars().any(char::is_alphanumeric) {
             return Ok(SpeechStream::complete(vec![], SILENT_RATE));
         }
-        let (engine, request) = (self.engine.clone(), request.clone());
+        let request = request.clone();
         let stop = cancel.child_token();
         // Also stops Windows when the caller drops this future.
         let _stop_on_drop = stop.clone().drop_guard();
         let work = blocking(move || {
             let voice = voice_for(&request)?;
-            speak(&engine, &voice, &request.text, request.tuning.speed, &stop)
+            speak(&voice, &request.text, request.tuning.speed, &stop)
         });
         let (samples, rate) = tokio::select! {
             biased;
@@ -130,10 +133,9 @@ impl SpeechSynthesizer for WindowsSpeech {
     }
 
     async fn release(&self) {
-        let engine = self.engine.clone();
         // A line that is being generated holds the lock.
-        let released = blocking(move || {
-            engine.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let released = blocking(|| {
+            ENGINE.lock().unwrap_or_else(|e| e.into_inner()).take();
             Ok(())
         });
         if let Err(error) = released.await {
@@ -226,14 +228,8 @@ fn voice_for(request: &SpeechRequest) -> AppResult<VoiceInformation> {
 }
 
 /// Speaks one line at a time. The lock also protects the options, which belong to the engine.
-fn speak(
-    engine: &Mutex<Option<Engine>>,
-    voice: &VoiceInformation,
-    text: &str,
-    speed: f32,
-    cancel: &CancellationToken,
-) -> AppResult<(Vec<f32>, u32)> {
-    let mut slot = engine.lock().unwrap_or_else(|e| e.into_inner());
+fn speak(voice: &VoiceInformation, text: &str, speed: f32, cancel: &CancellationToken) -> AppResult<(Vec<f32>, u32)> {
+    let mut slot = ENGINE.lock().unwrap_or_else(|e| e.into_inner());
     if cancel.is_cancelled() {
         return Err(AppError::cancelled());
     }
