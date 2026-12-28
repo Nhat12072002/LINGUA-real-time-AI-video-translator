@@ -2,6 +2,7 @@ import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from "lucide-react";
 import type { CSSProperties } from "react";
 import { Toaster as Sonner } from "sonner";
 import { useTheme } from "@/lib/theme";
+import { useRoute } from "@/stores/router";
 
 const colors: CSSProperties & Record<`--${string}`, string> = {
   "--normal-bg": "var(--popup)",
@@ -15,13 +16,19 @@ const colors: CSSProperties & Record<`--${string}`, string> = {
   "--toast-close-button-transform": "translate(35%, -35%)",
 };
 
+/** Space around the toasts. */
+const EDGE = 16;
+/** The setup has its buttons in the corner where the toasts appear, so they stay above them. */
+const ABOVE_FOOTER = 84;
+
 /** Draws the toasts of `showError`, `showSuccess` and the backend. Mounted once by the application. */
 export function Toaster() {
+  const bottom = useRoute().page === "setup" ? ABOVE_FOOTER : EDGE;
   return (
     <Sonner
       theme={useTheme()}
       position="bottom-right"
-      offset={16}
+      offset={{ bottom, right: EDGE }}
       gap={10}
       closeButton
       style={colors}

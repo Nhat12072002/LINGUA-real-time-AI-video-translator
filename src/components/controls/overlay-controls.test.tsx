@@ -34,7 +34,7 @@ it("lets clicks through only while the window is locked, and names the way back"
   await userEvent.click(clicks());
   await act(settingsSaved);
   expect(getBackend().settings.overlay).toMatchObject({ locked: true, clickThrough: true });
-  expect(clicks()).toHaveAccessibleDescription(/Ctrl.*Shift.*L.*unlocks it again/);
+  expect(clicks()).toHaveAccessibleDescription(/Ctrl.*Shift.*K.*unlocks it again/);
 });
 
 it("warns before clicks go through when there is no shortcut to come back", async () => {
