@@ -1,5 +1,6 @@
 //! Chooses a model for every line.
 
+use super::opinion::SecondOpinion;
 use super::{LiveModel, LocalRecognizer, RecognitionModel, known};
 use async_trait::async_trait;
 use lingua_providers::{Live, Recognition, RecognitionRequest, SpeechRecognizer};
@@ -10,6 +11,8 @@ use tokio_util::sync::CancellationToken;
 /// "Automatic": passes every line to the best installed model for its language.
 pub struct AutomaticRecognizer {
     models: Vec<Arc<LocalRecognizer>>,
+    /// Takes the lines while the language is detected, when one model knows languages that the other does not.
+    opinion: Option<SecondOpinion>,
     /// Shows the words until the line is finished.
     live: Option<Arc<LiveModel>>,
     preferred: Mutex<Option<String>>,
@@ -18,7 +21,7 @@ pub struct AutomaticRecognizer {
 impl AutomaticRecognizer {
     /// `models` are the installed ones, best first. [`RecognitionModel::ALL`] has a good order.
     pub fn new(models: Vec<Arc<LocalRecognizer>>, live: Option<Arc<LiveModel>>) -> Self {
-        Self { models, live, preferred: Mutex::new(None) }
+        Self { opinion: SecondOpinion::new(&models), models, live, preferred: Mutex::new(None) }
     }
 
     /// The language the next session will ask for, `None` when it is detected. Call this before
@@ -32,9 +35,12 @@ impl AutomaticRecognizer {
         self.preferred().map(|m| m.model())
     }
 
+    fn language(&self) -> Option<String> {
+        self.preferred.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
     fn preferred(&self) -> AppResult<&Arc<LocalRecognizer>> {
-        let language = self.preferred.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        self.choose(language.as_deref())
+        self.choose(self.language().as_deref())
     }
 
     fn choose(&self, language: Option<&str>) -> AppResult<&Arc<LocalRecognizer>> {
@@ -58,7 +64,7 @@ impl AutomaticRecognizer {
 fn not_installed(message: impl Into<String>, download: Option<RecognitionModel>) -> AppError {
     let error = AppError::new(ErrorCode::ModelNotInstalled, message);
     match download {
-        Some(model) => error.with_hint(format!("Download {} in Settings, under Models.", model.name())),
+        Some(model) => error.with_hint(format!("Download {} in Settings, under Advanced.", model.name())),
         None => error.with_hint("Use a cloud service for this language."),
     }
 }
@@ -74,6 +80,9 @@ impl SpeechRecognizer for AutomaticRecognizer {
     /// Loads the model for the preferred language and frees the others, which can take a gigabyte each.
     async fn prepare(&self) -> AppResult<()> {
         let chosen = self.preferred()?;
+        if let Some(opinion) = &self.opinion {
+            opinion.reset().await;
+        }
         for other in self.models.iter().filter(|m| !Arc::ptr_eq(m, chosen)) {
             other.release().await;
         }
@@ -86,12 +95,11 @@ impl SpeechRecognizer for AutomaticRecognizer {
         tokio::join!(chosen.prepare(), writes_along).0
     }
 
-    async fn transcribe(&self, mut request: RecognitionRequest, cancel: &CancellationToken) -> AppResult<Recognition> {
-        let model = self.preferred()?;
-        // As long as the language is detected, a request only names the one that was heard before. That
-        // may be wrong, so it neither loads another model nor ends the session.
-        request.language = request.language.filter(|code| model.model().supports(code));
-        model.transcribe(request, cancel).await
+    async fn transcribe(&self, request: RecognitionRequest, cancel: &CancellationToken) -> AppResult<Recognition> {
+        match &self.opinion {
+            Some(opinion) if self.language().is_none() => opinion.transcribe(request, cancel).await,
+            _ => self.preferred()?.transcribe_with_hint(request, cancel).await,
+        }
     }
 
     async fn listen(&self) -> AppResult<Option<Live>> {
@@ -100,6 +108,9 @@ impl SpeechRecognizer for AutomaticRecognizer {
     }
 
     async fn release(&self) {
+        if let Some(opinion) = &self.opinion {
+            opinion.reset().await;
+        }
         if let Some(live) = &self.live {
             live.release().await;
         }

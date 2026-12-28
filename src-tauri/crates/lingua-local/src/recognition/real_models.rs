@@ -298,6 +298,38 @@ async fn qwen_writes_what_was_said() {
     assert_contains(&vietnamese, &["luôn bắt đầu bằng"]);
 }
 
+/// Cohere does not know Russian and writes something like Polish.
+#[tokio::test]
+async fn qwen_takes_over_in_a_language_that_cohere_does_not_know() {
+    let Some(folder) = std::env::var_os("LINGUA_TEST_MODELS").map(PathBuf::from) else { return };
+    let open = |model: RecognitionModel| Arc::new(LocalRecognizer::new(model, folder.join(model.id()), 4));
+    let (cohere, qwen) = (open(RecognitionModel::Cohere), open(RecognitionModel::QwenAsr));
+    let automatic = AutomaticRecognizer::new(vec![cohere, qwen.clone()], None);
+    automatic.prepare().await.unwrap();
+    let russian = Bench { folder, recognizer: qwen.clone() }.request("qwen3-asr-0.6b/test_wavs/ru1.wav", None);
+    // Lines with different beginnings.
+    let write = async |start: usize| {
+        let request = RecognitionRequest { samples: russian.samples[start..].into(), ..russian.clone() };
+        let started = Instant::now();
+        let line = automatic.transcribe(request, &CancellationToken::new()).await.unwrap();
+        println!("{} ms, {:?}: {}", started.elapsed().as_millis(), line.language, line.text);
+        line
+    };
+    write(0).await;
+    write(4_000).await;
+    // It is being loaded in the background.
+    qwen.prepare().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let line = write(8_000).await;
+    assert_contains(&line, &["побег"]);
+    assert_eq!(line.language.unwrap().code, "ru");
+    assert_contains(&write(12_000).await, &["побег"]);
+    let started = Instant::now();
+    let guess = qwen.language_of(russian.samples.clone(), &CancellationToken::new()).await.unwrap().unwrap();
+    println!("{} ms for the language alone", started.elapsed().as_millis());
+    assert_eq!(guess.code, "ru");
+}
+
 #[tokio::test]
 async fn parakeet_writes_what_was_said_and_when() {
     let Some(bench) = Bench::open(RecognitionModel::Parakeet).await else { return };

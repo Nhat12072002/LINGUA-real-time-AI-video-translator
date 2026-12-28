@@ -50,7 +50,7 @@ pub fn open(folder: &Path, threads: usize) -> AppResult<Box<dyn Engine>> {
     if folder.join(WEIGHTS).metadata().map_or(0, |f| f.len()) != WEIGHTS_SIZE {
         let message = "The installed files of Supertonic 3 do not fit this version of LINGUA.";
         return Err(AppError::new(ErrorCode::ModelLoadFailed, message)
-            .with_hint("Delete the model in Settings, under Models, and download it again."));
+            .with_hint("Delete the model in Settings, under Advanced, and download it again."));
     }
     let engine = Supertonic::load(folder, &Graph::new(threads)).map_err(|Failure(reason)| {
         tracing::error!(reason, "Supertonic could not be loaded");

@@ -232,7 +232,7 @@ fn load(model: &Model, folder: &Path, threads: usize) -> AppResult<Box<dyn Engin
     if !folder.is_dir() {
         let message = format!("The voices of {} are not installed.", model.name);
         return Err(AppError::new(ErrorCode::ModelNotInstalled, message)
-            .with_hint("Download the model in Settings, under Models."));
+            .with_hint("Download the model in Settings, under Advanced."));
     }
     if !model.is_complete(folder) {
         return Err(not_loaded());
@@ -257,7 +257,7 @@ fn supported(model: &Model, language: &str) -> AppResult<&'static str> {
 
 fn not_loaded() -> AppError {
     AppError::new(ErrorCode::ModelLoadFailed, "The local voice could not be loaded.")
-        .with_hint("Delete the model in Settings, under Models, and download it again.")
+        .with_hint("Delete the model in Settings, under Advanced, and download it again.")
 }
 
 fn cannot_speak() -> AppError {

@@ -49,7 +49,7 @@ impl Translator for LocalTranslator {
             context: vec![],
             glossary: vec![],
         };
-        self.model.run(move |model| model.translate(&first, &|| false, &|_| ()).map(drop).map_err(broken)).await
+        self.model.prepare(move |model| model.translate(&first, &|| false, &|_| ()).map(drop).map_err(broken)).await
     }
 
     async fn translate(&self, request: &TranslationRequest, cancel: &CancellationToken) -> AppResult<String> {
@@ -94,7 +94,7 @@ impl Translator for LocalTranslator {
 fn not_loaded(Failure(reason): Failure) -> AppError {
     tracing::error!(reason, "the translation model could not be loaded");
     AppError::new(ErrorCode::ModelLoadFailed, "The translation model could not be loaded.").with_hint(
-        "Close other programs if the memory is full. Otherwise delete the model in Settings, under Models, and \
+        "Close other programs if the memory is full. Otherwise delete the model in Settings, under Advanced, and \
          download it again.",
     )
 }
@@ -138,6 +138,9 @@ mod tests {
         let Some(models) = std::env::var_os("LINGUA_TEST_MODELS") else { return };
         let translator = LocalTranslator::new(PathBuf::from(models).join("hy-mt3-1.8b"), 4);
         translator.prepare().await.unwrap();
+        let started = Instant::now();
+        translator.prepare().await.unwrap();
+        assert!(started.elapsed() < Duration::from_millis(20), "it is in memory already");
         let never = CancellationToken::new();
 
         let mut line = request("Where is the train station?", "vi");

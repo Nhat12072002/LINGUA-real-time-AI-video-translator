@@ -122,7 +122,7 @@ fn near_speech(spoken: &[bool], margin: usize) -> Vec<bool> {
 
 fn not_loaded() -> AppError {
     AppError::new(ErrorCode::ModelLoadFailed, "The model that recognises speakers could not be loaded.")
-        .with_hint("Delete the model in Settings, under Models, and download it again.")
+        .with_hint("Delete the model in Settings, under Advanced, and download it again.")
 }
 
 fn failed(reason: impl std::fmt::Display) -> AppError {

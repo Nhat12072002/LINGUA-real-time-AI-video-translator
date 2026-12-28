@@ -19,6 +19,21 @@ impl<M: Send + 'static> Worker<M> {
         Self { load: Arc::new(load), slot: Arc::default() }
     }
 
+    /// Loads the model and gives it a `first` job, because that one always takes longer than the next ones.
+    /// A model that is in memory already has nothing to do.
+    pub async fn prepare(&self, first: impl FnOnce(&mut M) -> AppResult<()> + Send + 'static) -> AppResult<()> {
+        let load = self.load.clone();
+        self.with_slot(move |slot| {
+            if slot.is_none() {
+                let mut model = load()?;
+                first(&mut model)?;
+                *slot = Some(model);
+            }
+            Ok(())
+        })
+        .await
+    }
+
     /// Runs `job` as soon as the model is free. Dropping the future before that means that the
     /// job never starts. A job that runs already keeps the model until it returns.
     pub async fn run<T: Send + 'static>(
@@ -100,6 +115,25 @@ mod tests {
         assert_eq!(freed.load(SeqCst), 1);
         worker.run(|_| Ok(())).await.unwrap();
         assert_eq!(loads.load(SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn only_a_model_that_was_just_loaded_gets_a_first_job() {
+        let (worker, loads, _) = worker(0);
+        let first_jobs = Arc::new(AtomicUsize::new(0));
+        let prepare = || {
+            let count = first_jobs.clone();
+            worker.prepare(move |_| {
+                count.fetch_add(1, SeqCst);
+                Ok(())
+            })
+        };
+        prepare().await.unwrap();
+        prepare().await.unwrap();
+        assert_eq!((loads.load(SeqCst), first_jobs.load(SeqCst)), (1, 1));
+        worker.release().await;
+        prepare().await.unwrap();
+        assert_eq!((loads.load(SeqCst), first_jobs.load(SeqCst)), (2, 2));
     }
 
     #[tokio::test]
