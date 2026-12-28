@@ -73,9 +73,11 @@ export function parseAddress(address: string): URL | null {
   }
 }
 
-/** The same rule as in the backend. */
-export const isThisComputer = (address: string) =>
-  ["localhost", "127.0.0.1", "[::1]"].includes(parseAddress(address.trim())?.hostname ?? "");
+/** The same rule as `is_loopback` in the backend. */
+export function isThisComputer(address: string): boolean {
+  const host = parseAddress(address.trim())?.hostname ?? "";
+  return host === "localhost" || host.endsWith(".localhost") || /^127(\.\d+){3}$/.test(host) || host === "[::1]";
+}
 
 /** Nothing leaves this computer: its own models and voices, or a server that runs here. */
 export const isLocal = ({ kind, endpoint }: Pick<Connection, "kind" | "endpoint">, provider?: ProviderDescriptor) =>
