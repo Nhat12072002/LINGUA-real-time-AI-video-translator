@@ -703,7 +703,8 @@ fn give_away(engine: &Engine) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_recording_has_the_words_and_the_voice_of_its_line() {
-    let corrections: [(fn(&Engine), bool); 3] = [
+    type Correction = fn(&Engine);
+    let corrections: [(Correction, bool); 3] = [
         (|engine| drop(correct(engine, 0, Some("Corrected."), None)), true),
         (|engine| drop(correct(engine, 0, None, Some("Bằng tay"))), false),
         (give_away, false),
