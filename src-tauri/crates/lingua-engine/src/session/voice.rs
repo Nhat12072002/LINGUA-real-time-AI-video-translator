@@ -464,8 +464,9 @@ impl Speaker {
         }
         let source = self.session.board.status().capture.map(|c| c.source);
         let target = match source {
+            Some(CaptureSource::System) => VolumeTarget::AllApplications,
             Some(CaptureSource::Application { process_id, .. }) => VolumeTarget::Application(process_id),
-            Some(CaptureSource::System | CaptureSource::Device { .. }) => VolumeTarget::AllApplications,
+            Some(CaptureSource::Device { device_id }) => VolumeTarget::Device(device_id),
             // The voice in a room has no volume control.
             Some(CaptureSource::Microphone { .. }) | None => return,
         };

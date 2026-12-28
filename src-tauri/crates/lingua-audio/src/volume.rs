@@ -30,11 +30,25 @@ const LOOK_AGAIN: Duration = Duration::from_secs(2);
 const FADE_DOWN: Duration = Duration::from_millis(120);
 const FADE_UP: Duration = Duration::from_millis(350);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Whose volume LINGUA controls.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VolumeTarget {
     AllApplications,
     /// Main process of one application.
     Application(u32),
+    /// Id of a playback device. Everything that plays there.
+    Device(String),
+}
+
+impl VolumeTarget {
+    /// Whether it includes what a process plays on a device.
+    fn includes(&self, process_id: u32, device_id: Option<&str>, processes: &ProcessTable) -> bool {
+        match self {
+            Self::AllApplications => true,
+            Self::Application(root) => processes.is_within(process_id, *root),
+            Self::Device(id) => device_id == Some(id),
+        }
+    }
 }
 
 /// Looks after the volumes of other applications as long as LINGUA runs.
@@ -118,7 +132,7 @@ fn serve<M: Mixer>(keeper: &mut Keeper<M>, control: &Control) {
     loop {
         if looked.is_none_or(|at| at.elapsed() >= RESCAN) {
             looked = Some(Instant::now());
-            keeper.look(Some(control.target));
+            keeper.look(Some(&control.target));
         }
         let level = fade.level(Instant::now());
         control.capture.set_makeup_gain(keeper.apply(level, !fade.done()));
@@ -193,7 +207,7 @@ impl Slider {
 /// The part of the Windows mixer that is needed here. Replaced by a fake in tests.
 trait Mixer {
     /// Looks for the sessions of this moment. LINGUA listens to those of the `target`.
-    fn refresh(&mut self, target: Option<VolumeTarget>);
+    fn refresh(&mut self, target: Option<&VolumeTarget>);
     /// Ends the hold on the sessions. Windows keeps a closed one alive as long as somebody holds it.
     fn let_go(&mut self);
     fn sliders(&self) -> Vec<Slider>;
@@ -213,18 +227,17 @@ struct WindowsSession {
 }
 
 impl Mixer for WindowsMixer {
-    fn refresh(&mut self, target: Option<VolumeTarget>) {
-        let Ok((sessions, _)) = sessions::all() else { return };
+    fn refresh(&mut self, target: Option<&VolumeTarget>) {
+        let Ok((sessions, devices)) = sessions::all() else { return };
+        let devices: Vec<_> = devices.iter().map(sessions::device_id).collect();
         let table = ProcessTable::snapshot();
         let own = std::process::id();
         self.sessions = sessions
             .into_iter()
             .filter(|s| !table.is_within(s.process_id, own))
             .filter_map(|handle| {
-                let is_target = target.is_some_and(|target| match target {
-                    VolumeTarget::AllApplications => true,
-                    VolumeTarget::Application(root) => table.is_within(handle.process_id, root),
-                });
+                let device = devices[handle.device_index].as_deref();
+                let is_target = target.is_some_and(|t| t.includes(handle.process_id, device, &table));
                 Some((handle.instance()?, WindowsSession { program: handle.identifier()?, is_target, handle }))
             })
             .collect();
@@ -384,7 +397,7 @@ impl<M: Mixer> Keeper<M> {
     ///
     /// Windows remembers the volume of the session of a program that ended last. So the entry of a
     /// session is needed until one that was open later is over too.
-    fn look(&mut self, target: Option<VolumeTarget>) {
+    fn look(&mut self, target: Option<&VolumeTarget>) {
         self.mixer.refresh(target);
         let open = self.mixer.sliders();
         let Self { mixer, ledger, .. } = self;
@@ -499,6 +512,7 @@ fn makeup_gain(sliders: &[Slider], level: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::process::testing::table;
     use std::path::Path;
     use std::sync::MutexGuard;
 
@@ -594,7 +608,7 @@ mod tests {
     }
 
     impl Mixer for FakeMixer {
-        fn refresh(&mut self, _: Option<VolumeTarget>) {}
+        fn refresh(&mut self, _: Option<&VolumeTarget>) {}
         fn let_go(&mut self) {}
 
         fn sliders(&self) -> Vec<Slider> {
@@ -814,6 +828,17 @@ mod tests {
         k.apply(0.2, false);
         k.restore();
         assert_eq!(mixer.get(&film), 0.6);
+    }
+
+    #[test]
+    fn a_target_includes_only_what_lingua_listens_to() {
+        let processes = table(&[(10, 1, "chrome.exe"), (11, 10, "chrome.exe"), (20, 1, "vlc.exe")]);
+        let included = |target: VolumeTarget| {
+            [(11, "television"), (20, "headset")].map(|(id, device)| target.includes(id, Some(device), &processes))
+        };
+        assert_eq!(included(VolumeTarget::AllApplications), [true, true]);
+        assert_eq!(included(VolumeTarget::Application(10)), [true, false]);
+        assert_eq!(included(VolumeTarget::Device("headset".into())), [false, true]);
     }
 
     #[test]

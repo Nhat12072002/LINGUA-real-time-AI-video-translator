@@ -151,6 +151,10 @@ pub fn list_apps() -> AppResult<Vec<AudioApp>> {
     Ok(apps)
 }
 
+pub(crate) fn device_id(device: &IMMDevice) -> Option<String> {
+    take_string(unsafe { device.GetId() }.ok()?)
+}
+
 fn device_name(device: &IMMDevice) -> Option<String> {
     unsafe {
         let value = device.OpenPropertyStore(STGM_READ).ok()?.GetValue(&PKEY_Device_FriendlyName).ok()?;
