@@ -30,7 +30,7 @@ export function VoiceStep() {
         />
       </SettingRow>
       {features.voice && (
-        <SettingRow label="Voice" description="Automatic takes the first voice that knows your language." stacked>
+        <SettingRow label="Voice" description="Automatic takes a voice that speaks your language." stacked>
           <LanguageVoicePicker className="max-w-120" />
         </SettingRow>
       )}
