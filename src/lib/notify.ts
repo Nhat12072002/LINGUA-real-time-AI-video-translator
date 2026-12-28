@@ -70,6 +70,8 @@ export function solutionFor(code: ErrorCode | null, text = ""): NoticeAction | u
 }
 
 const READ_MS = { info: 5000, success: 4000, warning: 8000, error: 10_000 };
+/** Slow readers need this long for one character. */
+const CHARACTER_MS = 65;
 
 export function showNotice(
   { level, title, message, code }: Notice,
@@ -77,7 +79,8 @@ export function showNotice(
 ) {
   // One toast per problem. The same failure for ten lines in a row must not fill the screen.
   const id = code ?? `${level}:${title}`;
-  return toast[level](title, { id, description: message ?? undefined, duration: READ_MS[level], action });
+  const duration = Math.max(READ_MS[level], CHARACTER_MS * (title.length + (message?.length ?? 0)));
+  return toast[level](title, { id, description: message ?? undefined, duration, action });
 }
 
 /** Takes a toast away that is not true any more. `showNotice` returns its id. */
