@@ -514,6 +514,7 @@ fn makeup_gain(sliders: &[Slider], level: f32) -> f32 {
 mod tests {
     use super::*;
     use crate::process::testing::table;
+    use std::ops::Deref;
     use std::path::Path;
     use std::sync::MutexGuard;
 
@@ -626,10 +627,27 @@ mod tests {
         }
     }
 
-    fn setup(name: &str) -> (FakeMixer, PathBuf) {
+    /// The journal of a test. It is removed with the value.
+    struct TestFile(PathBuf);
+
+    impl Deref for TestFile {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TestFile {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    fn setup(name: &str) -> (FakeMixer, TestFile) {
         let path = std::env::temp_dir().join(format!("lingua-volume-{name}-{}.json", std::process::id()));
         let _ = std::fs::remove_file(&path);
-        (FakeMixer::default(), path)
+        (FakeMixer::default(), TestFile(path))
     }
 
     /// LINGUA after a start.
@@ -893,7 +911,7 @@ mod tests {
     #[test]
     fn a_journal_of_an_earlier_version_is_read() {
         let (mixer, path) = setup("old");
-        std::fs::write(&path, r#"{"vlc":0.7,"chrome":1.0,"firefox":0.6}"#).unwrap();
+        std::fs::write(&*path, r#"{"vlc":0.7,"chrome":1.0,"firefox":0.6}"#).unwrap();
         let (vlc, firefox) = (mixer.open_at("vlc", 0.14), mixer.open_at("firefox", 0.8));
         let mut k = keeper(&mixer, &path);
         assert_eq!((mixer.get(&vlc), mixer.get(&firefox)), (0.7, 0.8));
@@ -990,7 +1008,7 @@ mod tests {
         mixer.close(&closed);
 
         let (controls, wanted) = channel();
-        let keeper = Keeper::new(mixer.clone(), Ledger::load(path));
+        let keeper = Keeper::new(mixer.clone(), Ledger::load(path.to_path_buf()));
         let thread = std::thread::spawn(move || look_after(keeper, &wanted, Duration::from_millis(5)));
         let volumes = Volumes { controls };
         wait_until(|| mixer.get(&film) == 0.7);
