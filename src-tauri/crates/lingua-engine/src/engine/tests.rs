@@ -465,6 +465,17 @@ fn lines_before(fakes: &Fakes) -> Vec<Option<String>> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_long_line_is_recognised_once() {
+    let (engine, fakes) = engine(&[Lively(4_096), Silence(1_600), Gate], settings(false));
+    fakes.script.hold_recognition.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    eventually("the silence after the line", || fakes.sound.at_gate.load(Ordering::Relaxed)).await;
+    fakes.script.hold_recognition.store(false, Ordering::Relaxed);
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert_eq!(fakes.script.asked.load(Ordering::Relaxed), 1, "what began with the pause was in vain");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_recogniser_hears_the_line_before_as_well() {
     // The last line comes after a long break.
     let takes = [&LINE[..], &[Speech(1_600), Silence(3_000)], &LINE].concat();
