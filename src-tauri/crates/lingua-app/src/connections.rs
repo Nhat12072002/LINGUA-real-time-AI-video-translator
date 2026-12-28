@@ -120,6 +120,13 @@ impl App {
             let message = format!("{} belongs to LINGUA and cannot be deleted.", account.connection.name);
             return Err(AppError::new(ErrorCode::InvalidInput, message));
         }
+        // Where nothing on this computer can take over, the session would go on with the deleted key.
+        let status = self.0.engine.status();
+        let in_use = [status.recognition, status.translation, status.speech];
+        if in_use.into_iter().flatten().any(|service| service.connection_id == id) {
+            let message = format!("{} is in use.", account.connection.name);
+            return Err(AppError::new(ErrorCode::InvalidInput, message).with_hint("Stop the translation first."));
+        }
         let mut settings = self.settings();
         release(&mut settings, &id);
         self.adopt(settings).await?;

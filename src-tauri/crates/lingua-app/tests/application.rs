@@ -480,6 +480,23 @@ async fn a_sample_only_complains_about_the_device_when_it_was_cut_off() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_provider_cannot_be_deleted_while_a_session_works_with_it() {
+    let (computer, server) = (Computer::new(vec![]), a_server().await);
+    let app = computer.open();
+    use_server(&app, &server, false).await;
+    let before = app.settings();
+    let id = before.recognition.service.connection_id.clone();
+    app.start_session().await.unwrap();
+    assert_eq!(app.delete_connection(id.clone()).await.unwrap_err().message, "My server is in use.");
+    assert_eq!(app.settings(), before);
+
+    app.stop_session().await;
+    app.delete_connection(id).await.unwrap();
+    assert_eq!(app.settings().recognition.service.connection_id, LOCAL_CONNECTION_ID);
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_spoken_line_is_recognised_translated_spoken_and_stored() {
     let Some(speech) = speech() else { return };
     let (computer, server) = (Computer::new(speech), a_server().await);
