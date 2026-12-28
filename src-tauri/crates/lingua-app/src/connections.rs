@@ -91,7 +91,7 @@ impl App {
             let id = &new.connection.id;
             if old.as_ref().is_some_and(|old| !same_account(old, &new)) {
                 // Another account has other voices.
-                store.cache_voices(id, &[], 0)?;
+                store.forget_voices(id)?;
             }
             let old_key = old.as_ref().and_then(|o| o.key.as_ref());
             change_key(keys.as_ref(), id, old_key, new.key.as_ref(), || store.save_connection(&new.connection))

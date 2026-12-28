@@ -5,7 +5,9 @@ use lingua_types::{AppError, ErrorCode};
 use rusqlite::{Connection, TransactionBehavior};
 
 /// Step `n` leads from version `n` to version `n + 1`. A released step is never changed.
-pub const MIGRATIONS: &[&str] = &["CREATE TABLE settings (
+pub const MIGRATIONS: &[&str] = &[FIRST_TABLES, MODEL_OF_VOICES];
+
+const FIRST_TABLES: &str = "CREATE TABLE settings (
         section TEXT NOT NULL PRIMARY KEY,
         value TEXT NOT NULL
     ) STRICT, WITHOUT ROWID;
@@ -116,7 +118,10 @@ pub const MIGRATIONS: &[&str] = &["CREATE TABLE settings (
     -- Everything the statistics need, so that they never read the text.
     CREATE INDEX segment_totals ON segments (session_id, end_ms, word_count, voice_status, subtitle_delay_ms);
     -- Holds only what the search reads. Searching the table itself takes five times as long.
-    CREATE INDEX segment_search ON segments (session_id, search_text);"];
+    CREATE INDEX segment_search ON segments (session_id, search_text);";
+
+/// Which languages a voice speaks depends on the model that the list was made for.
+const MODEL_OF_VOICES: &str = "ALTER TABLE cached_voices ADD COLUMN model TEXT;";
 
 fn version(db: &Connection) -> DbResult<usize> {
     Ok(db.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))? as usize)

@@ -151,6 +151,8 @@ A local voice speaks a line piece by piece, and the first piece is played while 
 
 Audio is never written to disk.
 
+The voices of an online provider are remembered for a week. Another model has other voices, which speak other languages, so the list counts only for the model that it was fetched for.
+
 ## Windows and IPC
 
 There are two windows. `main` is the application. `overlay` shows the subtitles: transparent, always on top, without a taskbar entry, and it never takes the keyboard focus. Position and size are remembered. While the overlay is locked it can let the mouse through to the video.
