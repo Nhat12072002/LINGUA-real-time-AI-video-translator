@@ -67,14 +67,15 @@ export default function SetupPage() {
   const canStart = ready && !active;
   const loading = missing.length > 0 && missing.every(arrives);
   const showsDownload = step === "ready" || (step === "place" && place.place === "local");
-  const downloadWaits = sum.active === 0 && missing.some((state) => state.missingModels.length > 0);
+  const waiting = sum.active > 0 ? [] : missing.filter((state) => state.missingModels.length > 0);
   // Whatever makes LINGUA ready is the main action. "Continue" and "Go to the dashboard" then step back.
   const hasMainAction =
     step === "place"
       ? place.place === "local"
-        ? downloadWaits
-        : place.accounts.length === 0
-      : step === "ready" && (canStart || downloadWaits);
+        ? waiting.length > 0
+        : // The lists of the accounts leave the voice to its own step.
+          place.accounts.length === 0 || waiting.some((state) => state.service !== "speech")
+      : step === "ready" && (canStart || waiting.length > 0);
 
   const texts: Record<StepName, { title: string; description: ReactNode }> = {
     languages: {
