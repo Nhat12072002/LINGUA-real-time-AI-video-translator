@@ -9,6 +9,7 @@ mod engine;
 mod live;
 mod local;
 mod nemotron;
+mod opinion;
 mod split;
 mod words;
 

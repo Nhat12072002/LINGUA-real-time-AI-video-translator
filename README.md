@@ -135,7 +135,7 @@ LINGUA runs all models inside its own process. There is no server to start, no P
 | Speakers | **CAM++** (recommended) | Any | 28 MB | Apache-2.0 |
 | Voice detection | Silero VAD | Any | Part of LINGUA | MIT |
 
-With "Automatic", LINGUA uses the best installed recognition model for the language that is spoken.
+With "Automatic", LINGUA uses the best installed recognition model for the language that is spoken. When the language is detected, Cohere Transcribe listens first, and Qwen3-ASR or Whisper takes over as soon as it hears a language that Cohere does not know.
 
 The quick translation needs milliseconds instead of seconds, so a first translation appears while somebody is still speaking: on a laptop with a Ryzen 5 5600H about 20 ms for a sentence of 14 words from English into Vietnamese, and 50 to 100 ms from Japanese into Vietnamese, which takes two packs. Who writes the finished line depends on "Speed or accuracy":
 

@@ -50,6 +50,40 @@ impl LocalRecognizer {
         self.model
     }
 
+    /// Whether the model could begin with a line right now.
+    pub(super) fn is_ready(&self) -> bool {
+        self.slot.try_lock().is_ok_and(|slot| slot.is_some())
+    }
+
+    /// Transcribes a line whose language is not certain. The request may name the one that was heard before.
+    /// When the model does not know it, it finds out by itself.
+    pub(super) async fn transcribe_with_hint(
+        &self,
+        mut request: RecognitionRequest,
+        cancel: &CancellationToken,
+    ) -> AppResult<Recognition> {
+        request.language = request.language.filter(|code| self.model.supports(code));
+        self.transcribe(request, cancel).await
+    }
+
+    /// The language of a line, without its text. `None` when the model cannot tell or is not loaded.
+    pub(super) async fn language_of(
+        &self,
+        samples: Arc<[f32]>,
+        cancel: &CancellationToken,
+    ) -> AppResult<Option<LanguageGuess>> {
+        let model = self.model;
+        let work = self.with_slot(move |slot| {
+            let Some(engine) = slot else { return Ok(None) };
+            engine.language(&samples).map_err(|e| broken(model, e))
+        });
+        tokio::select! {
+            biased;
+            () = cancel.cancelled() => Err(AppError::cancelled()),
+            result = work => result,
+        }
+    }
+
     fn previews(&self) -> MutexGuard<'_, CancellationToken> {
         self.previews.lock().unwrap_or_else(|e| e.into_inner())
     }

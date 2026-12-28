@@ -24,6 +24,11 @@ pub trait Engine: Send {
         draft: Option<&str>,
         stop: &CancellationToken,
     ) -> Result<Recognition>;
+
+    /// The language that is spoken, without the text. `None` when the model cannot tell.
+    fn language(&mut self, _samples: &[f32]) -> Result<Option<LanguageGuess>> {
+        Ok(None)
+    }
 }
 
 impl RecognitionModel {
@@ -78,6 +83,9 @@ impl Engine for Cohere {
         Cohere::transcribe(self, samples, name, draft, stop)
     }
 }
+
+/// So much of a line tells its language.
+const TELLING: usize = 4 * SPEECH_RATE as usize;
 
 /// The three models that sherpa-onnx runs. A running call cannot be stopped.
 struct Sherpa {
@@ -166,6 +174,33 @@ impl Engine for Sherpa {
             ),
         })
     }
+
+    fn language(&mut self, samples: &[f32]) -> Result<Option<LanguageGuess>> {
+        let beginning = &samples[..samples.len().min(TELLING)];
+        if self.model != RecognitionModel::QwenAsr {
+            return Ok(self.transcribe(beginning, None, None, &CancellationToken::new())?.language);
+        }
+        // Each answer begins with the name of the language and a mark, and sherpa-onnx cuts both off. Before the
+        // mark is written, it takes the name for text. The name has one token, or a few of them.
+        for tokens in ["2", "3", "4"] {
+            let stream = self.recognizer.create_stream();
+            stream.set_option("max_new_tokens", tokens);
+            stream.accept_waveform(SPEECH_RATE as i32, beginning);
+            self.recognizer.decode(&stream);
+            let answer = stream.get_result().ok_or_else(|| failed("sherpa-onnx returned no result"))?.text;
+            let guess = named_language(&answer);
+            if guess.is_some() || !answer.trim().starts_with("language") {
+                return Ok(guess);
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// The language at the beginning of an answer of Qwen3-ASR, for example "language Thai".
+fn named_language(answer: &str) -> Option<LanguageGuess> {
+    let code = normalize_language(answer.trim().strip_prefix("language ")?)?;
+    Some(LanguageGuess { code: code.to_owned(), confidence: None })
 }
 
 /// Longest text of Qwen3-ASR in tokens. Audio takes 13 tokens per second, and audio, prompt and
@@ -211,6 +246,17 @@ mod tests {
         let all = names.len();
         names.dedup();
         assert_eq!(names.len(), all);
+    }
+
+    #[test]
+    fn qwen_names_the_language_before_the_text() {
+        let code = |answer| named_language(answer).map(|guess| guess.code);
+        assert_eq!(code("language Thai").as_deref(), Some("th"));
+        assert_eq!(code("language Chinese").as_deref(), Some("zh-Hans"));
+        assert_eq!(code("language Filipino ").as_deref(), Some("tl"));
+        for nothing in ["language", "language Filip", "language None", "Thai", ""] {
+            assert_eq!(code(nothing), None, "{nothing}");
+        }
     }
 
     #[test]
