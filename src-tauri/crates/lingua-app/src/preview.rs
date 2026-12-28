@@ -13,13 +13,10 @@ use lingua_types::{
 };
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
 use tokio::sync::{mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 
 const LONGEST_SAMPLE: usize = 400;
-/// The device still plays its buffer when the last sound was handed over.
-const FADE_OUT: Duration = Duration::from_millis(150);
 
 /// The sample that is loading or playing. There is only one at a time.
 #[derive(Default)]
@@ -262,7 +259,6 @@ impl App {
                         return problem.or(device_problem).map_or(Ok(()), Err);
                     }
                     Some(PlayerEvent::Finished { completed: true, .. }) | None => {
-                        tokio::time::sleep(FADE_OUT).await;
                         return problem.map_or(Ok(()), Err);
                     }
                 },
