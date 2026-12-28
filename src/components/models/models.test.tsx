@@ -1,4 +1,4 @@
-import { act, render, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -135,6 +135,20 @@ it("removes what failed downloads have left, and then offers them again", async 
   await removeFrom(second!);
   await waitFor(() => expect(screen.getAllByRole("alert")).toEqual([first]));
   expect(backend.argsOf("delete_model")).toEqual([{ id: "a" }, { id: "quick-fr" }]);
+});
+
+it("removes only one failed download with a double click", async () => {
+  const { backend, report } = await open(<LocalModels />, [pack("vi"), pack("fr")]);
+  await report(progress("quick-vi", "failed"));
+  await report(progress("quick-fr", "failed"));
+  const [first, second] = screen.getAllByRole("alert");
+  const press = (alert: HTMLElement, detail: number) =>
+    act(async () => fireEvent.click(within(alert).getByRole("button", { name: "Remove" }), { detail }));
+  await press(first!, 1);
+  await waitFor(() => expect(screen.getAllByRole("alert")).toEqual([second]));
+  // The second notice is now where the first one was.
+  await press(second!, 2);
+  expect(backend.argsOf("delete_model")).toEqual([{ id: "quick-vi" }]);
 });
 
 it("names what stops before a model is deleted, and checks the setup again afterwards", async () => {
