@@ -113,7 +113,11 @@ impl App {
         let Opened { store, moved_aside } = Store::open(&paths.database())?;
         if let Some(file) = moved_aside {
             let name = file.file_name().unwrap_or_default().to_string_lossy();
-            let message = format!("The old one was damaged. It is still in the data folder, as {name}.");
+            let message = format!(
+                "The old one was damaged. It is still in the data folder, as {name}. Add your online providers again. \
+                 Their old keys stay in the Credential Manager of Windows, as LINGUA/connection/…, until you delete \
+                 them there."
+            );
             news.push(Notice {
                 message: Some(message),
                 ..Notice::new(NoticeLevel::Warning, "LINGUA started with a new database")
