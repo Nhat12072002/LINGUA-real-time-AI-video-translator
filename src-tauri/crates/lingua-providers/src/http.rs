@@ -176,15 +176,16 @@ impl Http {
                 ))
                 .retryable(true);
         }
-        // Connecting has a time limit of its own. When it is over, the provider was
-        // not slow: nothing at all came back.
-        if error.is_timeout() && !error.is_connect() {
-            return self.timeout_error();
-        }
-        if error.is_connect() || error.is_request() {
+        // This comes before the check for the time, because connecting has a time limit of
+        // its own. When it is over, the provider was not slow: nothing at all came back.
+        if error.is_connect() {
             return AppError::new(ErrorCode::Offline, format!("{} cannot be reached.", self.provider))
                 .with_hint("Check the internet connection, or the address of your server.");
         }
+        if error.is_timeout() {
+            return self.timeout_error();
+        }
+        // For example a server that has just closed a connection which was idle for a while.
         AppError::new(ErrorCode::ProviderFailed, format!("The connection to {} broke off.", self.provider))
             .retryable(true)
     }
@@ -357,6 +358,7 @@ fn hide_keys(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -464,6 +466,28 @@ mod tests {
         let http = Http::new(shared_client().unwrap(), "TestAI", 5_000, 2);
         let error = http.send(Method::GET, &url, &CancellationToken::new(), |r| r).await.unwrap_err();
         assert_eq!(error.code, ErrorCode::Offline, "{error:?}");
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_breaks_off_is_replaced_at_once() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/x", listener.local_addr().unwrap());
+        // Takes every request, but answers only the third one.
+        tokio::spawn(async move {
+            for answer in ["", "", "HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n"] {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                assert!(stream.read(&mut [0; 1024]).await.unwrap() > 0);
+                stream.write_all(answer.as_bytes()).await.unwrap();
+            }
+        });
+        let get = async |retries| {
+            let http = Http::new(shared_client().unwrap(), "TestAI", 20_000, retries);
+            http.send(Method::GET, &url, &CancellationToken::new(), |r| r).await
+        };
+        let error = get(0).await.unwrap_err();
+        assert_eq!(error.message, "The connection to TestAI broke off.");
+        assert_eq!((error.code, error.retryable), (ErrorCode::ProviderFailed, true));
+        assert!(get(1).await.is_ok());
     }
 
     #[tokio::test]
