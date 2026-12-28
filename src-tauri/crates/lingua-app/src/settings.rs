@@ -63,6 +63,9 @@ impl App {
 
         self.configure_models(&settings);
         self.0.engine.apply(&settings);
+        if settings.privacy.local_only && !old.privacy.local_only {
+            self.stop_online();
+        }
         if settings.privacy != old.privacy {
             self.0.journal.set_privacy(settings.privacy.clone());
             if settings.privacy.save_history && !old.privacy.save_history {

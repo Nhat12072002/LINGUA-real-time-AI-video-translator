@@ -52,13 +52,15 @@ impl App {
         let Some(model) = models.into_iter().find(|m| m.id == id) else {
             return Err(AppError::new(ErrorCode::NotFound, "LINGUA does not know this model."));
         };
-        // What an interrupted download has left can always go.
-        if model.installed && self.is_in_use(&model) {
-            return Err(AppError::new(ErrorCode::InvalidInput, format!("{} is in use.", model.name))
-                .with_hint("Stop the translation first."));
+        // What an interrupted download has left can always go, and nobody works with it.
+        if model.installed {
+            if self.is_in_use(&model) {
+                return Err(AppError::new(ErrorCode::InvalidInput, format!("{} is in use.", model.name))
+                    .with_hint("Stop the translation first."));
+            }
+            self.stop_preview();
+            self.0.desk.runtime.close(&id).await;
         }
-        self.stop_preview();
-        self.0.desk.runtime.close(&id).await;
         let translates = |settings: &Settings| self.0.desk.obstacle(settings, ServiceKind::Translation).is_none();
         let translated = translates(&self.settings());
         let (store, deleted) = (self.0.desk.runtime.models().clone(), id.clone());

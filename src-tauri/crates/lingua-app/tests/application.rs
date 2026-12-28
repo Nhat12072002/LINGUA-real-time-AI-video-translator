@@ -224,6 +224,13 @@ async fn a_server() -> MockServer {
     server
 }
 
+/// Waits until the server has been asked for something.
+async fn was_asked(server: &MockServer, at: &str) {
+    while !server.received_requests().await.unwrap().iter().any(|r| r.url.path() == at) {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn settings_and_accounts_are_there_again_after_a_restart() {
     let (computer, server) = (Computer::new(vec![]), a_server().await);
@@ -472,6 +479,23 @@ async fn a_line_that_is_corrected_while_its_voice_is_made_does_not_keep_the_old_
     app.close().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_on_this_computer_goes_on_when_online_services_are_forbidden() {
+    let (computer, server) = (Computer::new(vec![]), MockServer::start().await);
+    let json = r#"{"choices":[{"message":{"role":"assistant","content":"Con tàu đến trễ."},"finish_reason":"stop"}]}"#;
+    let translation = ResponseTemplate::new(200).set_body_raw(json.as_bytes().to_vec(), "application/json");
+    answer(&server, "POST", "/v1/chat/completions", translation.set_delay(Duration::from_millis(500))).await;
+    remember_a_line(&computer);
+    let app = computer.open();
+    use_server(&app, &server, true).await;
+    let asker = app.clone();
+    let line = tokio::spawn(async move { asker.retranslate_segment("line".into()).await });
+    was_asked(&server, "/v1/chat/completions").await;
+    app.change_settings(|s| s.privacy.local_only = true).await.unwrap();
+    assert_eq!(line.await.unwrap().unwrap().translated_text.as_deref(), Some("Con tàu đến trễ."));
+    app.close().await;
+}
+
 /// Somebody who really speaks, because the voice detector is the real one.
 fn speech() -> Option<Vec<f32>> {
     let models = PathBuf::from(std::env::var_os("LINGUA_TEST_MODELS")?);
@@ -592,8 +616,17 @@ async fn the_rest_of_a_download_can_be_removed_during_a_session() {
     let rest = app.paths().models().join("campplus.partial");
     std::fs::create_dir_all(&rest).unwrap();
     app.start_session().await.unwrap();
+    // Nobody works with it, so whatever is being spoken goes on.
+    let sound = ResponseTemplate::new(200).set_body_raw([0u8, 64].repeat(12_000), "audio/pcm");
+    let sound = Mock::given(method("POST")).respond_with(sound.set_delay(Duration::from_millis(500)));
+    sound.with_priority(1).mount(&server).await;
+    let (listener, voice) = (app.clone(), app.settings().dubbing.voices["vi"].clone());
+    let sample = tokio::spawn(async move { listener.preview_voice(voice, "vi".into(), None).await });
+    was_asked(&server, "/v1/audio/speech").await;
     app.delete_model("campplus".into()).await.unwrap();
     assert!(!rest.exists());
+    sample.await.unwrap().unwrap();
+    eventually("the sample is heard", || computer.sound.played.load(Ordering::Relaxed) > 0).await;
     app.close().await;
 }
 
