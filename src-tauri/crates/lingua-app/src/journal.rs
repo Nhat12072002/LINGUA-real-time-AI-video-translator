@@ -31,8 +31,8 @@ enum Entry {
     Changed(Change),
     Finished(Session),
     Privacy(PrivacySettings),
-    /// All lines of the latest session have been sent again.
-    Repeated,
+    /// What the latest session has so far.
+    Repeat(Vec<SpeakerProfile>, Vec<TranscriptSegment>),
     Forget(Option<String>),
     /// Answered when everything before it is stored.
     Flush(oneshot::Sender<()>),
@@ -81,11 +81,10 @@ impl Journal {
         self.send(Entry::Privacy(privacy));
     }
 
-    /// Adds the latest session to a history that was switched on after its start.
+    /// Adds the latest session to a history that was switched on after its start. Everything comes in
+    /// one entry: the session may end right now, and one without lines would count as empty.
     pub fn repeat(&self, speakers: Vec<SpeakerProfile>, lines: Vec<TranscriptSegment>) {
-        let (speakers, lines) = (speakers.into_iter().map(Change::Speaker), lines.into_iter().map(Change::Line));
-        speakers.chain(lines).for_each(|change| self.send(Entry::Changed(change)));
-        self.send(Entry::Repeated);
+        self.send(Entry::Repeat(speakers, lines));
     }
 
     /// Waits until the database knows everything that has happened so far.
@@ -188,9 +187,12 @@ impl Writer {
                 }
             }
             Entry::Privacy(privacy) => self.adopt(privacy),
-            Entry::Repeated => {
-                let latest = lock(&self.latest).clone();
-                if let Some(session) = latest.filter(|_| !self.running) {
+            Entry::Repeat(speakers, lines) => {
+                let Some(session) = lock(&self.latest).clone() else { return };
+                self.add(Change::Session(session.clone()));
+                speakers.into_iter().for_each(|speaker| self.add(Change::Speaker(speaker)));
+                lines.into_iter().for_each(|line| self.add(Change::Line(line)));
+                if !self.running {
                     self.add(Change::End(session));
                 }
             }
@@ -205,11 +207,9 @@ impl Writer {
     fn adopt(&mut self, privacy: PrivacySettings) {
         let before = std::mem::replace(&mut self.privacy, privacy);
         self.forget_old_sessions();
+        let is_unwanted = self.running && before.save_history && !self.privacy.save_history;
         let latest = lock(&self.latest).clone();
-        let Some(session) = latest.filter(|_| before.save_history != self.privacy.save_history) else { return };
-        if self.privacy.save_history {
-            self.add(Change::Session(session));
-        } else if self.running {
+        if let Some(session) = latest.filter(|_| is_unwanted) {
             self.backlog.forget(Some(&session.id));
             self.add(Change::Unwanted(session.id));
         }
@@ -450,6 +450,18 @@ mod tests {
         journal.flush().await;
         let stored = store.session("a").unwrap();
         assert_eq!((stored.session.title.as_str(), stored.segments[0].revision), ("Film night", 4));
+    }
+
+    #[tokio::test]
+    async fn a_session_that_ends_while_the_history_is_switched_on_is_kept() {
+        let (journal, store) = journal(false);
+        journal.started(&session("a"));
+        journal.set_privacy(privacy(true));
+        journal.finished(&Session { ended_at: Some(unix_ms()), ..session("a") });
+        journal.repeat(vec![], vec![line("a", 1, "The ship is late.")]);
+        journal.flush().await;
+        let stored = store.session("a").unwrap();
+        assert_eq!((stored.segments.len(), stored.session.ended_at.is_some()), (1, true));
     }
 
     #[tokio::test]
