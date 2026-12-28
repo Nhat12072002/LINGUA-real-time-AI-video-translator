@@ -107,7 +107,7 @@ function NobodyYet() {
       <p className="font-medium">No speaker recognised yet</p>
       <p className="mx-auto mt-0.5 max-w-xs text-balance text-ink-2 text-xs">
         {missing
-          ? "Telling speakers apart needs a small model. It works from the next session on."
+          ? "Telling speakers apart needs a small model. It works as soon as the model is downloaded."
           : running
             ? "Somebody appears here after the first sentence that is long enough to know the voice."
             : "Start a session, and everybody who speaks appears here."}

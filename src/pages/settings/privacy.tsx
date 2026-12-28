@@ -170,6 +170,10 @@ function HistoryPanel() {
   const { data, error, reload } = useAsync(async () => (await ipc.listSessions({ limit: 1 })).total, [active], {
     keepData: true,
   });
+  /** Switched on, it also keeps the session that has just ended. Switched off, it forgets the one that runs. */
+  const save = async (on: boolean) => {
+    if (await setPrivacy({ saveHistory: on })) reload();
+  };
   const saved = data ?? 0;
   const amount = saved === 1 ? "1 session is saved." : `${formatNumber(saved)} sessions are saved.`;
   const reason = active ? "Stop the running session first." : saved === 0 ? "Nothing is saved." : null;
@@ -195,7 +199,7 @@ function HistoryPanel() {
           </>
         }
       >
-        <Switch checked={saveHistory} onChange={(on) => void setPrivacy({ saveHistory: on })} />
+        <Switch checked={saveHistory} onChange={(on) => void save(on)} />
       </SettingRow>
       <OldSessions saved={saved} onDeleted={reload} />
       <SettingRow

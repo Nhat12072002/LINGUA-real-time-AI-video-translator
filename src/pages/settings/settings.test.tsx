@@ -126,6 +126,14 @@ it("deletes the whole history only after a question, and not during a session", 
   expect(backend.argsOf("delete_all_sessions")).toHaveLength(1);
 });
 
+it("counts again when the history is switched on, because that saves the last session", async () => {
+  const backend = await openSection("privacy", { change: ({ privacy }) => (privacy.saveHistory = false) });
+  await screen.findByText("5 sessions are saved.");
+  expect(backend.argsOf("list_sessions")).toHaveLength(1);
+  await userEvent.click(screen.getByRole("switch", { name: "Save the history" }));
+  await waitFor(() => expect(backend.argsOf("list_sessions")).toHaveLength(2));
+});
+
 it("names the providers that get data, and moves their jobs to this computer", async () => {
   await openSection("privacy", {
     change: ({ features, recognition, translation, dubbing }) => {

@@ -73,7 +73,7 @@ export function forgetSession(id: string | null) {
   if (!backend || isActive(backend.status)) return;
   appStore.setState((current) =>
     current.phase === "ready" && (id === null || current.backend.lineSession === id)
-      ? { backend: { ...current.backend, lines: {}, lineIds: [], speakers: [] } }
+      ? { backend: { ...current.backend, lines: {}, lineIds: [], speakers: [], metrics: null } }
       : current,
   );
 }
