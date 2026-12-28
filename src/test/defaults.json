@@ -426,7 +426,7 @@
       },
       {
         "action": "toggle_overlay_lock",
-        "keys": "Ctrl+Shift+L"
+        "keys": "Ctrl+Shift+K"
       }
     ],
     "subtitles": {

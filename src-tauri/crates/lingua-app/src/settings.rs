@@ -283,13 +283,13 @@ mod tests {
         // An older version knew fewer actions, and the user has given one of the new keys to another action.
         let tidy = tidied(|s| {
             s.shortcuts = vec![
-                Shortcut { action: ShortcutAction::ToggleListening, keys: "Ctrl + Shift + L".into() },
+                Shortcut { action: ShortcutAction::ToggleListening, keys: "Ctrl + Shift + K".into() },
                 Shortcut { action: ShortcutAction::CycleMode, keys: String::new() },
             ];
         })
         .unwrap();
         assert_eq!(tidy.shortcuts.len(), default_shortcuts().len());
-        assert_eq!(keys(&tidy, ShortcutAction::ToggleListening), "Ctrl+Shift+L");
+        assert_eq!(keys(&tidy, ShortcutAction::ToggleListening), "Ctrl+Shift+K");
         assert_eq!(keys(&tidy, ShortcutAction::ToggleOverlayLock), "");
         assert_eq!(keys(&tidy, ShortcutAction::CycleMode), "");
         assert_eq!(keys(&tidy, ShortcutAction::ToggleOverlay), "Ctrl+Shift+H");

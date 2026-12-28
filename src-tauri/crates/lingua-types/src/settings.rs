@@ -342,7 +342,8 @@ pub fn default_shortcuts() -> Vec<Shortcut> {
         (ShortcutAction::ToggleDualSubtitles, "Ctrl+Shift+D"),
         (ShortcutAction::ToggleOverlay, "Ctrl+Shift+H"),
         (ShortcutAction::CycleMode, "Ctrl+Shift+M"),
-        (ShortcutAction::ToggleOverlayLock, "Ctrl+Shift+L"),
+        // Not L, which belongs to the software of AMD on every computer that has it.
+        (ShortcutAction::ToggleOverlayLock, "Ctrl+Shift+K"),
     ]
     .into_iter()
     .map(|(action, keys)| Shortcut { action, keys: keys.into() })
