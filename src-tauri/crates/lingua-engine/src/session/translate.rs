@@ -350,7 +350,7 @@ mod tests {
     async fn quiet() -> (Fakes, Arc<Session>) {
         let (fakes, ports) = Fakes::new(&[]);
         let board = Arc::new(Board::new(ports.events.clone()));
-        let opened = Session::open(ports, board, Arc::default(), Settings::default(), Arc::default()).await;
+        let opened = Session::open(ports, board, Arc::default(), Default::default(), Arc::default()).await;
         (fakes, opened.unwrap())
     }
 

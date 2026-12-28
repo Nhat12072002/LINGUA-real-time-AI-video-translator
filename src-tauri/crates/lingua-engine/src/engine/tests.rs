@@ -26,6 +26,12 @@ fn engine(takes: &[Take], settings: Settings) -> (Engine, Fakes) {
     (Engine::new(ports, settings, vec![]), fakes)
 }
 
+/// Presses START and goes on at once.
+fn begin(engine: &Engine) -> tokio::task::JoinHandle<AppResult<EngineStatus>> {
+    let engine = engine.clone();
+    tokio::spawn(async move { engine.start().await })
+}
+
 fn done(engine: &Engine, count: usize) -> bool {
     engine.segments().iter().filter(|l| l.translation_status == TranslationStatus::Done).count() >= count
 }
@@ -742,21 +748,19 @@ async fn a_voice_that_is_switched_off_and_on_while_a_model_loads_comes_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_voice_that_is_ready_too_late_stays_silent() {
+async fn a_voice_that_is_switched_off_while_it_loads_is_given_up() {
     let (engine, fakes) = engine(&[], settings(false));
     engine.start().await.unwrap();
     fakes.script.hold_voices.store(true, Ordering::Relaxed);
     engine.apply(&settings(true));
-    eventually("the voice is wanted", || engine.status().features.voice).await;
-    // Long enough for the session to begin with it.
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    eventually("the voice loads", || fakes.script.listed.load(Ordering::Relaxed) == 1).await;
     let mut s = settings(false);
     s.translation.service.model = Some("Other".into());
     engine.apply(&s);
-    fakes.script.hold_voices.store(false, Ordering::Relaxed);
     let translator = || engine.status().translation.map(|t| t.name);
     eventually("the next change is made", || translator().as_deref() == Some("Other")).await;
     assert!(fakes.recorder.statuses().iter().all(|status| status.speech.is_none()));
+    assert!(fakes.recorder.notices().is_empty());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -767,9 +771,7 @@ async fn a_voice_that_is_forbidden_while_it_loads_is_given_up() {
     let mut s = settings(true);
     s.dubbing.service.connection_id = "cloud".into();
     engine.apply(&s);
-    eventually("the voice is wanted", || engine.status().features.voice).await;
-    // Long enough for the session to begin with it.
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    eventually("the voice loads", || fakes.script.listed.load(Ordering::Relaxed) == 1).await;
     s.privacy.local_only = true;
     engine.apply(&s);
     eventually("the reason", || !fakes.recorder.notices().is_empty()).await;
@@ -1108,10 +1110,7 @@ async fn half_a_translation_does_not_stay() {
 async fn stop_during_loading_gives_up_the_start() {
     let (engine, fakes) = engine(&[], settings(false));
     fakes.script.loading_ms.store(30_000, Ordering::Relaxed);
-    let starting = tokio::spawn({
-        let engine = engine.clone();
-        async move { engine.start().await }
-    });
+    let starting = begin(&engine);
     eventually("loading", || engine.status().state == EngineState::Starting).await;
     assert_eq!(engine.stop().await.state, EngineState::Idle);
     assert_eq!(starting.await.unwrap().unwrap().state, EngineState::Idle);
@@ -1137,10 +1136,7 @@ async fn the_last_session_stays_until_a_new_one_has_started() {
     assert!(has_voice() && correct("After a failed start."));
 
     fakes.script.loading_ms.store(60_000, Ordering::Relaxed);
-    let start = tokio::spawn({
-        let engine = engine.clone();
-        async move { engine.start().await }
-    });
+    let start = begin(&engine);
     eventually("a start", || engine.status().state == EngineState::Starting).await;
     assert!(correct("During a start."));
     engine.stop().await;
@@ -1156,14 +1152,62 @@ async fn the_last_session_stays_until_a_new_one_has_started() {
 async fn a_change_during_the_start_is_not_lost() {
     let (engine, fakes) = engine(&[], settings(false));
     fakes.script.loading_ms.store(100, Ordering::Relaxed);
-    let starting = tokio::spawn({
-        let engine = engine.clone();
-        async move { engine.start().await }
-    });
+    let starting = begin(&engine);
     eventually("the start begins", || engine.status().state != EngineState::Idle).await;
     engine.apply(&settings(true));
     starting.await.unwrap().unwrap();
     eventually("the voice is on", || engine.status().speech.is_some()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_user_forbids_during_the_start_holds_at_once() {
+    let mut s = settings(true);
+    // Without subtitles everything depends on the voice, so the start waits for it.
+    s.features = OutputFeatures::preset(OperatingMode::VoiceDubbing);
+    s.dubbing.service.connection_id = "cloud".into();
+    let (engine, fakes) = engine(&[], s.clone());
+    fakes.script.hold_voices.store(true, Ordering::Relaxed);
+    begin(&engine);
+    eventually("the provider is asked", || fakes.script.listed.load(Ordering::Relaxed) == 1).await;
+    s.privacy.local_only = true;
+    engine.apply(&s);
+    eventually("the start goes on", || engine.status().state == EngineState::Listening).await;
+    eventually("the reason", || !fakes.recorder.notices().is_empty()).await;
+    assert_eq!(fakes.recorder.notices()[0].code, Some(ErrorCode::ProviderNotConfigured));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_voice_that_is_ready_too_late_stays_silent() {
+    let (engine, fakes) = engine(&[&[Gate], &LINE[..]].concat(), settings(true));
+    fakes.script.loading_ms.store(100, Ordering::Relaxed);
+    let starting = begin(&engine);
+    // It is ready long before the recogniser.
+    eventually("the voice loads", || fakes.script.listed.load(Ordering::Relaxed) == 1).await;
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    engine.apply(&settings(false));
+    starting.await.unwrap().unwrap();
+    assert_eq!(engine.status().speech, None);
+    fakes.sound.go_on();
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert!(fakes.sound.played.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_voice_that_is_switched_off_and_on_during_the_start_comes_back() {
+    let (engine, fakes) = engine(&[&[Gate], &LINE[..]].concat(), settings(true));
+    fakes.script.loading_ms.store(100, Ordering::Relaxed);
+    fakes.script.hold_voices.store(true, Ordering::Relaxed);
+    let starting = begin(&engine);
+    eventually("the voice loads", || fakes.script.listed.load(Ordering::Relaxed) == 1).await;
+    engine.apply(&settings(false));
+    // Long enough to give it up.
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    engine.apply(&settings(true));
+    fakes.script.hold_voices.store(false, Ordering::Relaxed);
+    starting.await.unwrap().unwrap();
+    eventually("the voice is there again", || engine.status().speech.is_some()).await;
+    fakes.sound.go_on();
+    eventually("a spoken line", || fakes.sound.played.lock().unwrap().len() == 1).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1173,10 +1217,7 @@ async fn a_model_that_arrives_during_the_start_is_used() {
     let (engine, fakes) = engine(&LINE, s);
     fakes.script.loading_ms.store(100, Ordering::Relaxed);
     fakes.script.hold_translation.store(true, Ordering::Relaxed);
-    let starting = tokio::spawn({
-        let engine = engine.clone();
-        async move { engine.start().await }
-    });
+    let starting = begin(&engine);
     eventually("the services are chosen", || engine.status().recognition.is_some()).await;
     tokio::time::sleep(Duration::from_millis(20)).await;
     *fakes.script.quick.lock().unwrap() = Some("Quick".into());

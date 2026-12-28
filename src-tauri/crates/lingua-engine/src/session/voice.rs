@@ -13,7 +13,7 @@ use lingua_audio::playback::{PlayerEvent, VoiceLine};
 use lingua_audio::volume::{MUTED_LEVEL, VolumeTarget};
 use lingua_providers::{SpeechRequest, SpeechSynthesizer};
 use lingua_types::{
-    AppError, AppResult, CaptureSource, ErrorCode, Gender, LOCAL_CONNECTION_ID, OriginalAudio, Settings,
+    ActiveService, AppError, AppResult, CaptureSource, ErrorCode, Gender, LOCAL_CONNECTION_ID, OriginalAudio, Settings,
     SpeakerProfile, VoiceRef, VoiceStatus, WINDOWS_CONNECTION_ID, find_language,
 };
 use std::collections::HashMap;
@@ -81,12 +81,12 @@ struct Audio {
 }
 
 impl Voice {
-    /// Loads the voice, opens the playback device and starts to wait for lines.
+    /// Loads the voice, opens the playback device and starts to wait for lines. Gives up as soon as the
+    /// user does not want to hear it any more.
     pub async fn open(session: &Arc<Session>, service: Service<dyn SpeechSynthesizer>) -> AppResult<Arc<Self>> {
         tokio::select! {
             biased;
-            // The settings that forbid it will also say who speaks instead.
-            () = session.forbidden(), if !service.info.is_local => Err(AppError::cancelled()),
+            () = unwanted(session, &service.info) => Err(AppError::cancelled()),
             voice = Self::load(session, service.clone()) => voice,
         }
     }
@@ -182,7 +182,7 @@ impl Voice {
         let voices = async { session.ports.services.synthesizer(settings)?.worker.voices().await };
         let found = tokio::select! {
             biased;
-            () = session.forbidden(), if !self.service.info.is_local => return,
+            () = unwanted(session, &self.service.info) => return,
             found = voices => found,
         };
         match found {
@@ -194,11 +194,6 @@ impl Voice {
     /// True while the default playback device stands in for the chosen one.
     pub fn is_replaced(&self) -> bool {
         self.is_replaced.load(Ordering::Relaxed)
-    }
-
-    /// Whether the user wants to hear it. An online voice must be silent when nothing may leave this computer.
-    pub fn is_wanted(&self, settings: &Settings) -> bool {
-        settings.features.voice && (self.service.info.is_local || !settings.privacy.local_only)
     }
 
     /// Ends the stage. The voice stops at once.
@@ -327,6 +322,17 @@ impl Voice {
         }
         Ok(())
     }
+}
+
+/// Whether the user wants to hear this service. An online one must be silent when nothing may leave this
+/// computer.
+pub(super) fn is_wanted(service: &ActiveService, settings: &Settings) -> bool {
+    settings.features.voice && (service.is_local || !settings.privacy.local_only)
+}
+
+/// Completes when the user does not want to hear it any more.
+async fn unwanted(session: &Session, service: &ActiveService) {
+    let _ = session.settings.subscribe().wait_for(|settings| !is_wanted(service, settings)).await;
 }
 
 fn schedule_config(settings: &Settings) -> ScheduleConfig {

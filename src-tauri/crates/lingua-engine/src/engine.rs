@@ -9,6 +9,7 @@ use lingua_types::{
 };
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 /// Time to finish the text of lines that were heard before STOP.
@@ -47,7 +48,9 @@ struct State {
 struct Start {
     /// Gives it up while it is still loading.
     cancel: CancellationToken,
-    /// What has changed meanwhile. The session may have looked for its services before that.
+    /// Those of the new session. What the user forbids holds at once.
+    settings: watch::Sender<Arc<Settings>>,
+    /// What else has changed meanwhile. The session may have looked for its services before that.
     renewals: Vec<Renewal>,
 }
 
@@ -95,15 +98,16 @@ impl Engine {
             if state.running.is_some() {
                 return Ok(self.status());
             }
-            state.starting = Some(Start { cancel: cancel.clone(), renewals: vec![] });
-            (state.settings.clone(), state.glossary.clone())
+            let settings = watch::Sender::new(Arc::new(state.settings.clone()));
+            state.starting = Some(Start { cancel: cancel.clone(), settings: settings.clone(), renewals: vec![] });
+            (settings, state.glossary.clone())
         };
         self.0.board.reset();
         self.0.board.update(|s| {
             *s = EngineStatus {
                 state: EngineState::Starting,
                 detail: Some("Getting everything ready".into()),
-                features: settings.features,
+                features: settings.borrow().features,
                 ..Default::default()
             }
         });
@@ -214,10 +218,10 @@ impl Engine {
     pub fn apply(&self, settings: &Settings) {
         let mut state = self.state();
         let before = std::mem::replace(&mut state.settings, settings.clone());
-        match &state.session {
-            Some(session) if state.running.is_some() => session.apply(settings.clone()),
-            _ if state.starting.is_none() => self.0.board.preset(settings.features),
-            _ => {}
+        match (&state.starting, &state.session) {
+            (Some(start), _) => drop(start.settings.send_replace(Arc::new(settings.clone()))),
+            (None, Some(session)) if state.running.is_some() => session.apply(settings.clone()),
+            (None, _) => self.0.board.preset(settings.features),
         }
         drop(state);
         if before.performance.keep_models_loaded && !settings.performance.keep_models_loaded {

@@ -287,14 +287,16 @@ fn wants_translation(settings: &Settings) -> bool {
 }
 
 impl Session {
-    /// Loads everything, opens the devices and starts to listen.
+    /// Loads everything, opens the devices and starts to listen. The services are those of the first
+    /// settings. Changes that arrive meanwhile are carried out as soon as the session runs.
     pub async fn open(
         ports: Ports,
         board: Arc<Board>,
         recordings: Arc<Recordings>,
-        settings: Settings,
+        changes: watch::Sender<Arc<Settings>>,
         glossary: Arc<[GlossaryEntry]>,
     ) -> AppResult<Arc<Self>> {
+        let settings = changes.borrow().clone();
         let services = &ports.services;
         let recognizer = services.recognizer(&settings)?;
         let detector = services.voice_detector(&settings)?;
@@ -343,7 +345,7 @@ impl Session {
             new_words: Notify::new(),
             tasks: TaskTracker::new(),
             record: Mutex::new(record),
-            settings: watch::Sender::new(Arc::new(settings)),
+            settings: changes,
             renewals: watch::Sender::default(),
             book: Mutex::new(book),
             stages: RwLock::new(Stages {
@@ -367,7 +369,7 @@ impl Session {
         // From here on, every early return has to end what was started.
         let guard = session.cancel.clone().drop_guard();
 
-        let quick = sketch::wanted(&session, &session.settings());
+        let quick = sketch::wanted(&session, &settings);
         let (stream, (), (), translation, sketch, voice) = tokio::try_join!(
             session.open_capture(),
             recognizer.worker.prepare(),
@@ -384,7 +386,11 @@ impl Session {
             async {
                 let Some(service) = synthesizer else { return Ok(None) };
                 if needs_voice {
-                    return Voice::open(&session, service?).await.map(|voice| Some(Ok(voice)));
+                    return match Voice::open(&session, service?).await {
+                        Err(error) if !error.is_cancelled() => Err(error),
+                        // Also when the user does not want this voice any more.
+                        opened => Ok(Some(opened)),
+                    };
                 }
                 // The subtitles do not depend on it.
                 let opened = async {
@@ -407,7 +413,7 @@ impl Session {
         }
         let live = recognizer.worker.listen().await?;
         guard.disarm();
-        session.run(stream, detector, live);
+        session.run(stream, detector, live, settings);
         Ok(session)
     }
 
@@ -416,6 +422,7 @@ impl Session {
         stream: CaptureStream,
         detector: Box<dyn lingua_providers::VoiceDetector>,
         live: Option<Live>,
+        opened_with: Arc<Settings>,
     ) {
         // Sound from before the models were ready is not part of the session.
         stream.begin();
@@ -440,7 +447,7 @@ impl Session {
         self.tasks.spawn(recognize::run(self.clone()));
         self.tasks.spawn(sketch::run(self.clone()));
         self.tasks.spawn(monitor::run(self.clone()));
-        self.tasks.spawn(reconfigure::run(self.clone(), self.settings()));
+        self.tasks.spawn(reconfigure::run(self.clone(), opened_with));
     }
 
     async fn open_capture(self: &Arc<Self>) -> AppResult<CaptureStream> {
@@ -499,7 +506,7 @@ impl Session {
         self.board.update(|s| s.features = settings.features);
         let mut stages = self.stages_mut();
         if let Slot::On(voice) = &stages.voice
-            && !voice.is_wanted(&settings)
+            && !voice::is_wanted(&voice.service.info, &settings)
         {
             voice.silence();
             stages.voice = Slot::Off;
@@ -509,29 +516,32 @@ impl Session {
 
     /// Lets the voice speak that was opened. When there is none, the user learns why.
     fn put_voice(&self, opened: AppResult<Arc<Voice>>) {
+        let mut stages = self.stages_mut();
+        // Not before the lock, or a change in between would find no voice to silence.
         let settings = self.settings();
         match opened {
-            Ok(voice) => {
-                {
-                    let mut stages = self.stages_mut();
-                    // The user may have changed their mind while it was loading.
-                    if !voice.is_wanted(&settings) {
-                        return voice.silence();
-                    }
-                    stages.voice = Slot::On(voice.clone());
-                    self.board.update(|s| s.speech = Some(voice.service.info.clone()));
-                }
+            Ok(voice) if voice::is_wanted(&voice.service.info, &settings) => {
+                stages.voice = Slot::On(voice.clone());
+                self.board.update(|s| s.speech = Some(voice.service.info.clone()));
+                drop(stages);
                 let mut book = self.book();
                 if voice.cast(&mut book.speakers, &settings) {
                     self.publish_speakers(&book);
                 }
             }
-            Err(error) if settings.features.voice => {
+            // The user has changed their mind while it was loading.
+            Ok(voice) => {
+                voice.silence();
                 self.board.update(|s| s.speech = None);
-                self.board.problem("The voice is not available", &error);
-                self.stages_mut().voice = Slot::Broken(error);
             }
-            Err(_) => {}
+            Err(error) => {
+                self.board.update(|s| s.speech = None);
+                // The settings for which it was given up also say who speaks instead.
+                if settings.features.voice && !error.is_cancelled() {
+                    self.board.problem("The voice is not available", &error);
+                    stages.voice = Slot::Broken(error);
+                }
+            }
         }
     }
 
