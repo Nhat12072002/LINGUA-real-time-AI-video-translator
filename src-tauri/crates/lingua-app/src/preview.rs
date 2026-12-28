@@ -239,6 +239,8 @@ impl App {
         let (mut new_words, has_speed, mut stream) = match part.material {
             Material::Recording(r) => (None, r.has_speed, SpeechStream::complete(r.samples.to_vec(), r.rate)),
             Material::Generate(worker, request) => {
+                // Asked again, because the user may have forbidden online services since the voice was chosen.
+                self.speaker(&settings, &part.voice)?;
                 let stream = worker.synthesize(&request, cancel).await?;
                 (Some(request.text), worker.capabilities().speed, stream)
             }
@@ -373,10 +375,57 @@ fn sample_text(language: &str) -> String {
 mod tests {
     use super::*;
     use crate::testing::{TestApp, account, line, session, speaker};
-    use lingua_types::{ProviderKind, SpeakerProfile};
+    use async_trait::async_trait;
+    use lingua_types::{Capabilities, ProviderKind, SpeakerProfile, Voice};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
 
     fn voice_of(connection_id: &str) -> VoiceRef {
         VoiceRef { connection_id: connection_id.into(), voice_id: "anna".into() }
+    }
+
+    /// A provider that never answers. Counts how often it was asked.
+    #[derive(Default)]
+    struct Silent(AtomicUsize);
+
+    #[async_trait]
+    impl SpeechSynthesizer for Silent {
+        fn capabilities(&self) -> Capabilities {
+            Capabilities::default()
+        }
+        async fn voices(&self) -> AppResult<Vec<Voice>> {
+            Ok(vec![])
+        }
+        async fn synthesize(&self, _: &SpeechRequest, cancel: &CancellationToken) -> AppResult<SpeechStream> {
+            self.0.fetch_add(1, Ordering::Relaxed);
+            cancel.cancelled().await;
+            Err(AppError::cancelled())
+        }
+    }
+
+    #[tokio::test]
+    async fn an_online_voice_falls_silent_as_soon_as_those_are_forbidden() {
+        let test = TestApp::open();
+        let app = &test.app;
+        app.0.desk.put(account("cloud", ProviderKind::ElevenLabs));
+        let provider = Arc::new(Silent::default());
+        let part = || {
+            let tuning = Settings::default().dubbing.tuning;
+            let request =
+                SpeechRequest { text: "Xin chào".into(), language: "vi".into(), voice_id: "anna".into(), tuning };
+            Part { voice: voice_of("cloud"), segment_id: None, material: Material::Generate(provider.clone(), request) }
+        };
+        let (listener, first) = (app.clone(), part());
+        let sample = tokio::spawn(async move { listener.perform(first).await });
+        while provider.0.load(Ordering::Relaxed) == 0 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        app.change_settings(|s| s.privacy.local_only = true).await.unwrap();
+        sample.await.unwrap().unwrap();
+
+        // This one was chosen before the change, but nobody had asked for its sound yet.
+        let refused = app.perform(part()).await.unwrap_err();
+        assert_eq!((refused.code, provider.0.load(Ordering::Relaxed)), (ErrorCode::ProviderNotConfigured, 1));
     }
 
     #[tokio::test]

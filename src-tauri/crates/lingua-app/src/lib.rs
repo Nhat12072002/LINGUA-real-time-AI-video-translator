@@ -36,6 +36,7 @@ pub use outbox::Windows;
 use preview::Stage;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use tokio_util::sync::CancellationToken;
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 
 /// The folders of LINGUA.
@@ -99,6 +100,8 @@ struct Inner {
     /// Held while settings or connections change, so that two changes never mix.
     changes: tokio::sync::Mutex<()>,
     stage: Stage,
+    /// Ends when the user forbids online services. A session has its own.
+    online: Mutex<CancellationToken>,
     /// What happened before a window could show it.
     news: Mutex<Vec<Notice>>,
 }
@@ -165,6 +168,7 @@ impl App {
             settings: Mutex::new(settings.clone()),
             changes: tokio::sync::Mutex::default(),
             stage: Stage::default(),
+            online: Mutex::default(),
             news: Mutex::new(news),
         }));
         app.configure_models(&settings);
@@ -277,6 +281,18 @@ impl App {
             || CATALOG.iter().any(|m| m.license_url == url || m.source_url == url)
     }
 
+    /// Ends as soon as the user forbids online services. Whoever takes it before reading the settings also learns
+    /// of a change that comes right afterwards.
+    fn online(&self) -> CancellationToken {
+        self.0.online.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Ends what runs outside of a session and sends something to the internet.
+    fn stop_online(&self) {
+        std::mem::take(&mut *self.0.online.lock().unwrap_or_else(|e| e.into_inner())).cancel();
+        self.stop_preview();
+    }
+
     async fn with_store<T: Send + 'static>(
         &self,
         work: impl FnOnce(&Store) -> AppResult<T> + Send + 'static,
@@ -315,6 +331,16 @@ mod tests {
     use lingua_types::{
         PrivacySettings, SessionQuery, Settings, SubtitleSettings, TranscriptSegment, TranslationStatus,
     };
+
+    #[tokio::test]
+    async fn what_uses_the_internet_ends_when_the_user_forbids_that() {
+        let test = TestApp::open();
+        let running = test.app.online();
+        test.app.change_settings(|s| s.privacy.save_history = false).await.unwrap();
+        assert!(!running.is_cancelled());
+        test.app.change_settings(|s| s.privacy.local_only = true).await.unwrap();
+        assert!(running.is_cancelled() && !test.app.online().is_cancelled());
+    }
 
     #[tokio::test]
     async fn a_session_that_a_crash_left_open_looks_like_any_other_after_the_start() {

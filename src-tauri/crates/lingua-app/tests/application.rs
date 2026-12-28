@@ -479,6 +479,23 @@ async fn a_line_that_is_corrected_while_its_voice_is_made_does_not_keep_the_old_
     app.close().await;
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn a_server_on_this_computer_goes_on_when_online_services_are_forbidden() {
+    let (computer, server) = (Computer::new(vec![]), MockServer::start().await);
+    let json = r#"{"choices":[{"message":{"role":"assistant","content":"Con tàu đến trễ."},"finish_reason":"stop"}]}"#;
+    let translation = ResponseTemplate::new(200).set_body_raw(json.as_bytes().to_vec(), "application/json");
+    answer(&server, "POST", "/v1/chat/completions", translation.set_delay(Duration::from_millis(500))).await;
+    remember_a_line(&computer);
+    let app = computer.open();
+    use_server(&app, &server, true).await;
+    let asker = app.clone();
+    let line = tokio::spawn(async move { asker.retranslate_segment("line".into()).await });
+    was_asked(&server, "/v1/chat/completions").await;
+    app.change_settings(|s| s.privacy.local_only = true).await.unwrap();
+    assert_eq!(line.await.unwrap().unwrap().translated_text.as_deref(), Some("Con tàu đến trễ."));
+    app.close().await;
+}
+
 /// Somebody who really speaks, because the voice detector is the real one.
 fn speech() -> Option<Vec<f32>> {
     let models = PathBuf::from(std::env::var_os("LINGUA_TEST_MODELS")?);

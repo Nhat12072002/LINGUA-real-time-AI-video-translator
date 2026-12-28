@@ -171,10 +171,12 @@ impl App {
 
     /// Uses the lines before this one as context, like in a running session.
     async fn translate_again(&self, line: &TranscriptSegment) -> AppResult<String> {
+        let online = self.online();
         let mut settings: Settings = self.settings();
         settings.translation.target_language.clone_from(&line.target_language);
         settings.recognition.source_language.clone_from(&line.source_language);
         let service = self.0.desk.translator(&settings)?;
+        let cancel = if service.info.is_local { CancellationToken::new() } else { online };
 
         let detail = self.get_session(line.session_id.clone()).await?;
         let name = |id: Option<&String>| {
@@ -208,7 +210,7 @@ impl App {
         };
         let work = async {
             service.worker.prepare().await?;
-            service.worker.translate(&request, &CancellationToken::new()).await
+            service.worker.translate(&request, &cancel).await
         };
         let translation = work.await;
         self.0.engine.free_memory();
