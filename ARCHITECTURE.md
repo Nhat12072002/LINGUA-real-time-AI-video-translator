@@ -114,8 +114,8 @@ Everything runs inside the LINGUA process. There is no server, no Python and no 
 | Voice detection | Silero VAD, part of the program | ONNX Runtime |
 | Recognition, 14 languages | Cohere Transcribe 2 Nano | ONNX Runtime |
 | Recognition, 30 languages | Qwen3-ASR 0.6B | sherpa-onnx |
-| Recognition, 25 European languages with word times | Parakeet TDT 0.6B v3 | sherpa-onnx |
-| Recognition, 99 languages | Whisper small | sherpa-onnx |
+| Recognition, 24 European languages with word times | Parakeet TDT 0.6B v3 | sherpa-onnx |
+| Recognition, 47 languages | Whisper small | sherpa-onnx |
 | Translation, with context and glossary | Hy-MT3 1.8B | ONNX Runtime |
 | Quick translation, 15 languages from and to English | "Student" models that Mozilla has trained for Firefox | Own Rust code |
 | Voices, 31 languages | Supertonic 3 | ONNX Runtime |
