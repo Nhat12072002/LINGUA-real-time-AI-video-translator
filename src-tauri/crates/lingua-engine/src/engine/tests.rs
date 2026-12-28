@@ -513,6 +513,47 @@ async fn nonstop_speech_is_in_one_language() {
     assert_eq!(lines_before(&fakes), [None, Some("I told you not to come here again. But you".to_owned())]);
 }
 
+/// The user chooses this spoken language, and another recogniser takes over.
+async fn hear(engine: &Engine, language: &str) {
+    let mut s = settings(false);
+    s.recognition.live_preview = true;
+    s.recognition.source_language = Some(language.into());
+    s.recognition.service.model = Some("New ears".into());
+    engine.apply(&s);
+    eventually("the other recogniser", || engine.status().recognition.is_some_and(|r| r.name == "New ears")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_in_another_language_does_not_help_the_next_one() {
+    for (language, is_helpful) in [("en", true), ("ja", false)] {
+        let (engine, fakes) = engine(&[&LINE[..], &[Gate], &LINE[..]].concat(), settings(false));
+        engine.start().await.unwrap();
+        eventually("the first line", || done(&engine, 1)).await;
+        hear(&engine, language).await;
+        fakes.sound.go_on();
+        eventually("the second line", || done(&engine, 2)).await;
+        assert_eq!(lines_before(&fakes), [None, is_helpful.then(|| "This is line 1.".to_owned())], "{language}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_is_finished_in_the_language_that_was_chosen_in_its_pause() {
+    for (language, expected) in [("en", "Come hear."), ("ja", "神谷さん。")] {
+        let (engine, fakes) = paused(&[Silence(640)], false);
+        fakes.say(&["Come hear.", "神谷さん。"]);
+        engine.start().await.unwrap();
+        eventually("a translation of the open line", || done(&engine, 1)).await;
+        hear(&engine, language).await;
+        fakes.sound.go_on();
+        let is_final = || engine.segments()[0].transcription_status == TranscriptionStatus::Final;
+        eventually("a translated line", || is_final() && done(&engine, 1)).await;
+        let line = engine.segments().remove(0);
+        assert_eq!((line.original_text.as_str(), line.source_language.as_deref()), (expected, Some(language)));
+        assert_eq!(line.translated_text, Some(format!("Tongue:vi: {expected}")));
+        assert_eq!(fakes.script.translated.lock().unwrap().last().unwrap().source_language.as_deref(), Some(language));
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn previews_help_where_nobody_writes_along() {
     // The writer does not know the language, for example.

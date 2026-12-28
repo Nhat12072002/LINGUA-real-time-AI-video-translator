@@ -93,6 +93,8 @@ struct Origin {
 /// What was recognised when a pause began. It is valid if nobody said another word.
 struct Early {
     heard: Heard,
+    /// The spoken language that the user had chosen.
+    chosen: Option<String>,
     recognition: Recognition,
     print: Option<Vec<f32>>,
     recognition_ms: u32,
@@ -101,6 +103,8 @@ struct Early {
 /// A line that the next one may go on from.
 struct Before {
     said: Said,
+    /// The spoken language that the user had chosen.
+    chosen: Option<String>,
     start_ms: i64,
     speech_end_ms: i64,
     end_ms: i64,
@@ -161,6 +165,7 @@ impl Desk {
         let is_same_language = is_same_voice || stage.language.is_some();
         is_fast_enough
             && is_same_language
+            && before.chosen == stage.language
             && heard.start_ms - before.end_ms < LONGEST_BREAK_MS
             && heard.end_ms - before.start_ms < LONGEST_PAIR_MS
     }
@@ -239,7 +244,7 @@ impl Desk {
         if settled {
             self.early.retain(|e| e.heard.index == heard.index);
             let recognition_ms = started.elapsed().as_millis() as u32;
-            self.early.push(Early { heard, recognition, print, recognition_ms });
+            self.early.push(Early { heard, chosen: stage.language.clone(), recognition, print, recognition_ms });
         }
         // The speaker may have gone on meanwhile.
         if let Some(words) = newer {
@@ -328,7 +333,9 @@ impl Desk {
             self.publish_carried();
         }
 
-        let early = self.early.iter().position(|e| e.heard.has_words_of(&heard)).map(|at| self.early.remove(at));
+        let stage = session.recognition();
+        let is_answer = |e: &Early| e.heard.has_words_of(&heard) && e.chosen == stage.language;
+        let early = self.early.iter().position(is_answer).map(|at| self.early.remove(at));
         let samples = early.as_ref().map_or(&heard.samples, |early| &early.heard.samples).clone();
         let (recognition, print, recognition_ms) = match (heard.written.take(), early) {
             (Some(written), _) => {
@@ -337,7 +344,6 @@ impl Desk {
             (None, Some(early)) => (early.recognition, early.print, early.recognition_ms),
             (None, None) => {
                 let started = Instant::now();
-                let stage = session.recognition();
                 // Word times are free on this computer and slow in the cloud.
                 let words = stage.service.worker.capabilities().word_timestamps
                     && (stage.service.info.is_local || settings.recognition.latency_mode == LatencyMode::Accuracy);
@@ -364,7 +370,7 @@ impl Desk {
         }
         self.level = if self.level == 0.0 { heard.level } else { self.level * 0.8 + heard.level * 0.2 };
         let origin = Origin {
-            language: self.language(&recognition, &text, duration_ms),
+            language: self.language(&stage, &recognition, &text, duration_ms),
             speaker_id: print.and_then(|p| self.speaker(&p, &heard)),
             recognition_ms,
         };
@@ -385,8 +391,13 @@ impl Desk {
             sequence += 1;
         }
         self.finish(heard.index);
-        self.before =
-            Some(Before { said, start_ms: heard.start_ms, speech_end_ms: heard.speech_end_ms, end_ms: heard.end_ms });
+        self.before = Some(Before {
+            said,
+            chosen: stage.language.clone(),
+            start_ms: heard.start_ms,
+            speech_end_ms: heard.speech_end_ms,
+            end_ms: heard.end_ms,
+        });
         if !unfinished.is_empty() {
             self.carried = Some(Carried {
                 sequence,
@@ -404,8 +415,8 @@ impl Desk {
     }
 
     /// Language of the line. Automatic detection is smoothed over several lines.
-    fn language(&self, recognition: &Recognition, text: &str, duration_ms: i64) -> Option<String> {
-        if let Some(fixed) = &self.session.recognition().language {
+    fn language(&self, stage: &Stage, recognition: &Recognition, text: &str, duration_ms: i64) -> Option<String> {
+        if let Some(fixed) = &stage.language {
             return Some(fixed.clone());
         }
         let (language, current, is_lost) = {
