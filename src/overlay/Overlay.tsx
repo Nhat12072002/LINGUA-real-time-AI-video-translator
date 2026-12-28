@@ -1,7 +1,8 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AArrowDown, AArrowUp, CircleAlert, EyeOff, Lock, LockOpen } from "lucide-react";
-import { type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { SubtitleView } from "@/components/subtitles/SubtitleView";
+import { onFirstClick } from "@/lib/click";
 import { ipc } from "@/lib/ipc";
 import { useMouseArea } from "./useMouseArea";
 import { useFontSize, useOverlay } from "./useOverlay";
@@ -72,7 +73,8 @@ function OverlayWindow({ settings, lines, problem, applySettings }: Model) {
               <ToolButton label="Lock position" onClick={() => setLocked(true)}>
                 <Lock />
               </ToolButton>
-              <ToolButton label="Hide subtitles" onClick={hide}>
+              {/* It appears where "Unlock position" has been, under the mouse. */}
+              <ToolButton label="Hide subtitles" onClick={onFirstClick(hide)}>
                 <EyeOff />
               </ToolButton>
             </div>
@@ -101,7 +103,7 @@ function run(problem: string, action: Promise<unknown>) {
   action.catch((error: unknown) => console.error(problem, error));
 }
 
-function ToolButton(props: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode }) {
+function ToolButton(props: { label: string; onClick: (event: MouseEvent) => void; disabled?: boolean; children: ReactNode }) {
   const { label, children, ...button } = props;
   return (
     <button type="button" className="overlay-button" aria-label={label} title={label} {...button}>

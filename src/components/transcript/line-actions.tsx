@@ -9,8 +9,9 @@ import {
   Square,
   UserRound,
 } from "lucide-react";
-import { IconButton, type IconButtonProps, onFirstClick } from "@/components/ui/button";
+import { IconButton, type IconButtonProps } from "@/components/ui/button";
 import { DropdownMenu, type MenuAction } from "@/components/ui/dropdown-menu";
+import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import type { GlossaryInput, TranscriptSegment } from "@/types";
 import { useControls, useHoldList, useListState } from "./controls";

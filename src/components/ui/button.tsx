@@ -46,15 +46,6 @@ const pressOnce = (event: KeyboardEvent) => {
   if (event.key === "Enter" && event.repeat) event.preventDefault();
 };
 
-/**
- * For a button that turns into its opposite, such as "Play" into "Stop". The second click of a double click means the
- * same as the first one, so it does nothing.
- */
-export const onFirstClick = (action: () => void) => (event: MouseEvent) => {
-  // A key counts as zero clicks.
-  if (event.detail < 2) action();
-};
-
 export function Button({
   variant,
   size,

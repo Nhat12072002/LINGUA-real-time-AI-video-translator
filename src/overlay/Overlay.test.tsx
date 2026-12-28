@@ -326,6 +326,19 @@ describe("the window", () => {
     expect(argsOf("set_overlay_locked")).toEqual([{ locked: true }, { locked: false }]);
   });
 
+  it("stays on the screen after a double click on the button that unlocks it", async () => {
+    const { overlay, argsOf, send } = await open(
+      { settings: withOverlay({ locked: true }) },
+      { set_overlay_locked: () => null, hide_overlay: () => null },
+    );
+    fireEvent.pointerMove(overlay);
+    fireEvent.click(button("Unlock position") as Element, { detail: 1 });
+    await send({ type: "settings", settings: withOverlay({ locked: false }) });
+    // This button has taken the place of the other one before the second click.
+    fireEvent.click(button("Hide subtitles") as Element, { detail: 2 });
+    expect(argsOf("hide_overlay")).toEqual([]);
+  });
+
   it("offers no button that a click-through window could not receive", async () => {
     const { overlay } = await open({ settings: withOverlay({ locked: true, clickThrough: true }) });
     fireEvent.pointerMove(overlay);

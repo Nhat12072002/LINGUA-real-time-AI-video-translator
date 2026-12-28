@@ -1,7 +1,8 @@
 import { LoaderCircle, Play, Square } from "lucide-react";
 import type { CSSProperties } from "react";
 import { colorOf } from "@/components/avatar";
-import { IconButton, onFirstClick } from "@/components/ui/button";
+import { IconButton } from "@/components/ui/button";
+import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { playSample, speaks, stopSample, useSampleState } from "@/stores/voices";
 import type { Voice } from "@/types";
