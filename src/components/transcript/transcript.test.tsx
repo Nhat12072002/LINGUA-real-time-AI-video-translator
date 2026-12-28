@@ -323,8 +323,9 @@ it("moves between the lines with the arrow keys", async () => {
   expect(row(0)).toHaveFocus();
 });
 
-async function openLive(segments: TranscriptSegment[]) {
-  const backend = await startApp({ state: { status: exampleStatus("listening"), segments } });
+async function openLive(segments: TranscriptSegment[], commands: Commands = {}) {
+  const state = { status: exampleStatus("listening"), segments, speakers: [speaker(1)] };
+  const backend = await startApp({ state, commands });
   const transcript = createRef<TranscriptHandle>();
   render(
     <TooltipProvider>
@@ -356,6 +357,23 @@ async function openShortList(segments: TranscriptSegment[], height = 60) {
   settle();
   return { transcript, feed, settle, next, end: () => feed.scrollHeight - feed.clientHeight };
 }
+
+it("shows what was saved for a line that only the history still knows", async () => {
+  const user = userEvent.setup();
+  let line = translated({ speakerId: "speaker-1" });
+  // Both commands are answered without an event.
+  await openLive([line], {
+    update_segment: ({ patch }) => (line = { ...line, ...(patch as SegmentPatch), revision: line.revision + 1 }),
+    add_speaker: ({ name }) => speaker(2, String(name)),
+  });
+  focusRow();
+  await user.keyboard("{Enter} Nhanh lên{Enter}");
+  expect(await screen.findByText("Anh làm gì ở đây? Nhanh lên")).toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Speaker: Speaker 1" }));
+  await user.click(await screen.findByRole("menuitem", { name: "New speaker…" }));
+  await user.type(await screen.findByRole("textbox", { name: "Name" }), "Ilse{Enter}");
+  expect(await screen.findByRole("button", { name: "Speaker: Ilse" })).toBeInTheDocument();
+});
 
 it("draws only the row whose line has changed", async () => {
   const { say } = await openLive([1, 2, 3].map((sequence) => translated({ id: `${sequence}`, sequence, startMs: sequence })));

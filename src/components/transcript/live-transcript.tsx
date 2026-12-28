@@ -4,6 +4,7 @@ import { useStore } from "zustand";
 import { EmptyState } from "@/components/ui/empty-state";
 import { useBackend } from "@/stores/backend";
 import { useLine, useLineIds } from "@/stores/hooks";
+import { lineSaved, speakerSaved } from "@/stores/session";
 import type { TranscriptSegment } from "@/types";
 import { type Density, useCreateControls } from "./controls";
 import { createSearch, type TranscriptSearchState } from "./search";
@@ -34,8 +35,7 @@ export function LiveTranscript(options: TranscriptOptions) {
 function LiveList({ ref, density = "comfortable", search, empty, onActiveChange }: TranscriptOptions) {
   const [ownSearch] = useState(createSearch);
   const usedSearch = search ?? ownSearch;
-  // The answer of a command is not needed: every change arrives as an event.
-  const controls = useCreateControls(usedSearch, {});
+  const controls = useCreateControls(usedSearch, { onChange: lineSaved, onSpeaker: speakerSaved });
   const ids = useLineIds();
   const speakers = useBackend((backend) => backend.speakers);
 
