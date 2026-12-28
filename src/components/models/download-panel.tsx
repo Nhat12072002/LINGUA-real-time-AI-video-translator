@@ -1,12 +1,12 @@
 import { Check, CircleAlert, Download, HardDrive } from "lucide-react";
 import { useId, useState } from "react";
-import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Progress, Skeleton } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
+import { onFirstClick } from "@/lib/click";
 import { formatBytes, formatSpeed } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
 import type { LocalModel } from "@/types";

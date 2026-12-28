@@ -22,6 +22,8 @@ export interface SetupState {
 }
 
 export interface Backend extends Omit<Bootstrap, "segments"> {
+  /** When a session began or ended last, on the clock of `performance.now()`. */
+  switchedAt: number;
   activity: PipelineActivity;
   /** `null` until a session has measured something. */
   metrics: EngineMetrics | null;
@@ -30,8 +32,6 @@ export interface Backend extends Omit<Bootstrap, "segments"> {
   lines: Readonly<Record<string, TranscriptSegment>>;
   /** The session the lines belong to. */
   lineSession: string | null;
-  /** When a session began or ended last, on the clock of `performance.now()`. */
-  switchedAt: number;
   /** By model id. A cancelled download disappears, a finished or failed one stays until the next start. */
   downloads: Readonly<Record<string, DownloadProgress>>;
   /** The voice sample that is loading or playing, or the line whose voice is played again. */
@@ -86,12 +86,12 @@ export function fromBootstrap({ segments, ...rest }: Bootstrap): Backend {
   const sorted = segments.toSorted((a, b) => a.sequence - b.sequence);
   return {
     ...rest,
+    switchedAt: -Infinity,
     activity: QUIET,
     metrics: null,
     lineIds: sorted.map((line) => line.id),
     lines: Object.fromEntries(sorted.map((line) => [line.id, line])),
     lineSession: rest.status.sessionId ?? sorted[0]?.sessionId ?? null,
-    switchedAt: -Infinity,
     downloads: {},
     preview: null,
     setup: { status: null, checking: false, error: null },
