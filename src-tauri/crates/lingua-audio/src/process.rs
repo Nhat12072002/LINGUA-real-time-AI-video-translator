@@ -100,7 +100,7 @@ impl ProcessTable {
     /// Finds an application by its last known id, or by file name after a restart.
     pub fn find_application(&self, pid: u32, executable: &str) -> Option<u32> {
         if self.executable(pid).is_some_and(|e| e.eq_ignore_ascii_case(executable)) {
-            return Some(pid);
+            return Some(self.root(pid));
         }
         let mut roots: Vec<u32> = self
             .processes
@@ -148,10 +148,11 @@ pub(crate) fn audio_thread_priority() -> impl Drop {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod testing {
     use super::*;
 
-    fn table(rows: &[(u32, u32, &str)]) -> ProcessTable {
+    /// Processes with their id, the id of their parent and their file name.
+    pub fn table(rows: &[(u32, u32, &str)]) -> ProcessTable {
         ProcessTable {
             processes: rows
                 .iter()
@@ -159,6 +160,12 @@ mod tests {
                 .collect(),
         }
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testing::table;
+    use super::*;
 
     #[test]
     fn helper_processes_belong_to_their_application() {
@@ -183,8 +190,9 @@ mod tests {
         let t = table(&[(1, 0, "explorer.exe"), (50, 1, "chrome.exe"), (51, 50, "chrome.exe")]);
         assert_eq!(t.find_application(50, "Chrome.exe"), Some(50));
         assert_eq!(t.find_application(10, "chrome.exe"), Some(50));
-        // The old id now belongs to something else.
+        // The old id now belongs to something else, or to a helper process.
         assert_eq!(t.find_application(1, "chrome.exe"), Some(50));
+        assert_eq!(t.find_application(51, "chrome.exe"), Some(50));
         assert_eq!(t.find_application(1, "vlc.exe"), None);
     }
 

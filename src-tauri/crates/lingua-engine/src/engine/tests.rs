@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::testing::{Dialogue, Fakes, Take, Take::*, eventually, problem};
+use lingua_audio::volume::VolumeTarget;
 use lingua_types::{
     CaptureSource, ErrorCode, LanguageGuess, LatencyMode, OriginalAudio, OutputFeatures, TranscriptionStatus,
     TranslationStatus, VoiceStatus,
@@ -667,6 +668,47 @@ async fn the_original_can_be_muted_or_left_alone() {
         let restored = fakes.sound.volumes.lock().unwrap().last().copied();
         assert_eq!(restored, wanted.map(|_| 1.0));
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn only_what_lingua_listens_to_is_turned_down() {
+    let vlc = CaptureSource::Application { process_id: 7, executable: "vlc.exe".into(), name: "VLC".into() };
+    let headphones = CaptureSource::Device { device_id: "headphones".into() };
+    for (source, target) in [
+        (CaptureSource::System, VolumeTarget::AllApplications),
+        (vlc, VolumeTarget::Application(7)),
+        (headphones, VolumeTarget::Device("headphones".into())),
+    ] {
+        let mut s = settings(true);
+        s.audio.source = source;
+        let (engine, fakes) = engine(&[], s);
+        engine.start().await.unwrap();
+        eventually("it is turned down", || fakes.sound.target.lock().unwrap().as_ref() == Some(&target)).await;
+        engine.stop().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_voice_setting_does_not_let_a_muted_original_through() {
+    let mut s = settings(true);
+    s.audio.original_audio = OriginalAudio::Mute;
+    let (engine, fakes) = engine(&[], s.clone());
+    let volumes = || fakes.sound.volumes.lock().unwrap().clone();
+    engine.start().await.unwrap();
+    eventually("the voice follows a slider that the user drags", || {
+        s.dubbing.tuning.volume *= 0.99;
+        engine.apply(&s);
+        volumes().len() > 5
+    })
+    .await;
+    assert!(volumes().ends_with(&[0.002; 3]), "{:?}", volumes());
+
+    s.audio.source = CaptureSource::Application { process_id: 7, executable: "vlc.exe".into(), name: "VLC".into() };
+    engine.apply(&s);
+    eventually("another source is muted instead", || volumes().ends_with(&[1.0, 0.002])).await;
+    s.audio.original_audio = OriginalAudio::Keep;
+    engine.apply(&s);
+    eventually("the original is back", || volumes().last() == Some(&1.0)).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

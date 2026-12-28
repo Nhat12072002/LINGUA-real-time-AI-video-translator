@@ -128,6 +128,8 @@ pub struct FakeSound {
     pub opened: Mutex<Vec<CaptureSource>>,
     pub played: Arc<Mutex<Vec<Played>>>,
     pub volumes: Arc<Mutex<Vec<f32>>>,
+    /// Whose volume is controlled.
+    pub target: Mutex<Option<VolumeTarget>>,
     pub silenced: Arc<AtomicUsize>,
     pub running: Arc<AtomicUsize>,
     gate: Arc<AtomicUsize>,
@@ -218,7 +220,8 @@ impl Sound for FakeSound {
         }))
     }
 
-    fn original(&self, _: VolumeTarget, _: Arc<CaptureControl>) -> Box<dyn OriginalSound> {
+    fn original(&self, target: VolumeTarget, _: Arc<CaptureControl>) -> Box<dyn OriginalSound> {
+        *lock(&self.target) = Some(target);
         Box::new(FakeVolume(self.volumes.clone()))
     }
 }

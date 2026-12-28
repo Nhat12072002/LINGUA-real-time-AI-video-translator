@@ -8,7 +8,7 @@
 use lingua_audio::capture::{AudioCapture, CaptureEvent, CaptureStream, WasapiCapture};
 use lingua_audio::dsp::SPEECH_RATE;
 use lingua_audio::playback::{Player, PlayerEvent, VoiceLine};
-use lingua_audio::volume::{MUTED_LEVEL, OriginalVolume, VolumeTarget};
+use lingua_audio::volume::{MUTED_LEVEL, VolumeTarget, Volumes};
 use lingua_types::CaptureSource;
 use std::f32::consts::TAU;
 use std::sync::mpsc::channel;
@@ -136,7 +136,8 @@ fn verify(pid: u32) {
     let stream = capture.start(&app).unwrap();
     println!("  opening the capture took {} ms", started.elapsed().as_millis());
     let journal = std::env::temp_dir().join("lingua-audio-check.json");
-    let volume = OriginalVolume::new(VolumeTarget::Application(pid), journal.clone(), Some(stream.control.clone()));
+    let volumes = Volumes::new(journal.clone());
+    let volume = volumes.control(VolumeTarget::Application(pid), stream.control.clone());
     drain(&stream);
     let base = mean(&levels(&record(&stream, 0.6), 1000.0, block));
     println!("  before: {base:.1} dB");

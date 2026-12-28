@@ -4,7 +4,7 @@
 use lingua_audio::capture::{AudioCapture, CaptureControl, CaptureStream, WasapiCapture};
 use lingua_audio::devices;
 use lingua_audio::playback::{Player, PlayerEvent, VoiceLine};
-use lingua_audio::volume::{OriginalVolume, VolumeTarget};
+use lingua_audio::volume::{OriginalVolume, VolumeTarget, Volumes};
 use lingua_providers::{SpeakerIdentifier, SpeechRecognizer, SpeechSynthesizer, Translator, VoiceDetector};
 use lingua_types::{
     ActiveService, AppEvent, AppResult, AudioLevels, CaptureSource, Session, Settings, SpeakerProfile,
@@ -100,8 +100,14 @@ pub struct Ports {
 
 /// The real sound system.
 pub struct WindowsSound {
-    /// File that remembers changed volumes, see [`lingua_audio::volume`].
-    pub volume_journal: PathBuf,
+    volumes: Volumes,
+}
+
+impl WindowsSound {
+    /// The journal is a file that remembers changed volumes, see [`lingua_audio::volume`].
+    pub fn new(volume_journal: PathBuf) -> Self {
+        Self { volumes: Volumes::new(volume_journal) }
+    }
 }
 
 impl Sound for WindowsSound {
@@ -122,7 +128,7 @@ impl Sound for WindowsSound {
     }
 
     fn original(&self, target: VolumeTarget, capture: Arc<CaptureControl>) -> Box<dyn OriginalSound> {
-        Box::new(OriginalVolume::new(target, self.volume_journal.clone(), Some(capture)))
+        Box::new(self.volumes.control(target, capture))
     }
 }
 

@@ -17,7 +17,7 @@ mod voices;
 
 use desk::Desk;
 use journal::Journal;
-use lingua_audio::{devices, sessions, volume};
+use lingua_audio::{devices, sessions};
 use lingua_engine::Engine;
 use lingua_engine::ports::{Events, Ports, Services, Sound, WindowsSound};
 use lingua_local::catalog::CATALOG;
@@ -74,7 +74,8 @@ pub struct Surroundings {
 
 impl Surroundings {
     pub fn of_this_computer(paths: Paths, windows: Arc<dyn Windows>) -> Self {
-        let sound = Arc::new(WindowsSound { volume_journal: paths.volumes() });
+        // Before anything else: a crash may have left other applications silent, and this repairs it.
+        let sound = Arc::new(WindowsSound::new(paths.volumes()));
         Self { paths, keys: Arc::new(WindowsKeyStore), sound, windows }
     }
 }
@@ -105,9 +106,6 @@ impl App {
     pub fn open(around: Surroundings) -> AppResult<Self> {
         let Surroundings { paths, keys, sound, windows } = around;
         let mut news = vec![];
-        // Before anything else: a crash may have left other applications silent.
-        volume::restore_leftovers(&paths.volumes());
-
         let Opened { store, moved_aside } = Store::open(&paths.database())?;
         if let Some(file) = moved_aside {
             let name = file.file_name().unwrap_or_default().to_string_lossy();

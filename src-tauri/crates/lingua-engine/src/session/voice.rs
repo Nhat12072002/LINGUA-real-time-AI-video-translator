@@ -276,7 +276,7 @@ struct Speaker {
 
 impl Speaker {
     async fn run(mut self, mut inbox: mpsc::UnboundedReceiver<Message>) {
-        self.take_volume();
+        self.take_volume().await;
         loop {
             let waiting = self.lowered || self.playing.is_some() || self.schedule.waiting() > 0;
             let message = tokio::select! {
@@ -286,7 +286,7 @@ impl Speaker {
                 _ = tokio::time::sleep(TICK), if waiting => None,
             };
             if let Some(message) = message {
-                self.handle(message);
+                self.handle(message).await;
             }
             self.advance();
         }
@@ -303,7 +303,7 @@ impl Speaker {
         let _ = tokio::task::spawn_blocking(move || drop((self.player, self.original))).await;
     }
 
-    fn handle(&mut self, message: Message) {
+    async fn handle(&mut self, message: Message) {
         match message {
             Message::Expect { sequence, end_ms } => {
                 if self.schedule.expect(sequence, end_ms) {
@@ -350,12 +350,17 @@ impl Speaker {
                 }
             }
             Message::Player(event) => self.player_event(event),
-            Message::CaptureChanged => self.take_volume(),
+            Message::CaptureChanged => self.take_volume().await,
             Message::SettingsChanged => {
                 let settings = self.session.settings();
                 self.schedule.set_config(schedule_config(&settings));
                 self.player.set_device(settings.audio.output_device_id.clone());
-                self.take_volume();
+                // Taking the volume anew would let the original through for a moment.
+                if self.original.is_none() || settings.audio.original_audio == OriginalAudio::Keep {
+                    self.take_volume().await;
+                } else {
+                    self.set_volume();
+                }
             }
             Message::Hold(on) => {
                 self.held = on;
@@ -450,16 +455,20 @@ impl Speaker {
     }
 
     /// Takes control of the volume of what LINGUA listens to, if the user wants that.
-    fn take_volume(&mut self) {
-        self.original = None; // restores the volume first
+    async fn take_volume(&mut self) {
+        if let Some(original) = self.original.take() {
+            // Restoring the volume takes a moment.
+            let _ = tokio::task::spawn_blocking(move || drop(original)).await;
+        }
         let settings = self.session.settings();
         if settings.audio.original_audio == OriginalAudio::Keep {
             return;
         }
         let source = self.session.board.status().capture.map(|c| c.source);
         let target = match source {
+            Some(CaptureSource::System) => VolumeTarget::AllApplications,
             Some(CaptureSource::Application { process_id, .. }) => VolumeTarget::Application(process_id),
-            Some(CaptureSource::System | CaptureSource::Device { .. }) => VolumeTarget::AllApplications,
+            Some(CaptureSource::Device { device_id }) => VolumeTarget::Device(device_id),
             // The voice in a room has no volume control.
             Some(CaptureSource::Microphone { .. }) | None => return,
         };
