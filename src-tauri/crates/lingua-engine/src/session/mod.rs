@@ -370,7 +370,7 @@ impl Session {
         self.tasks.spawn(recognize::run(self.clone()));
         self.tasks.spawn(sketch::run(self.clone()));
         self.tasks.spawn(monitor::run(self.clone()));
-        self.tasks.spawn(reconfigure::run(self.clone()));
+        self.tasks.spawn(reconfigure::run(self.clone(), self.settings()));
     }
 
     async fn open_capture(self: &Arc<Self>) -> AppResult<CaptureStream> {

@@ -16,10 +16,11 @@ const LOOK: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 1_000 }
 const STEADY: u32 = 5;
 
 /// Handles one change after the other. Changes that arrive meanwhile are taken together.
-pub(super) async fn run(session: Arc<Session>) {
+///
+/// `active` are the settings with which the services were opened. They can be out of date already.
+pub(super) async fn run(session: Arc<Session>, mut active: Arc<Settings>) {
     let mut changes = session.settings.subscribe();
     let mut renewals = session.stale.subscribe();
-    let mut active = session.settings();
     let mut seen = 0;
     loop {
         let wanted = changes.borrow_and_update().clone();

@@ -689,6 +689,20 @@ async fn stop_during_loading_gives_up_the_start() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_change_during_the_start_is_not_lost() {
+    let (engine, fakes) = engine(&[], settings(false));
+    fakes.script.loading_ms.store(100, Ordering::Relaxed);
+    let starting = tokio::spawn({
+        let engine = engine.clone();
+        async move { engine.start().await }
+    });
+    eventually("the start begins", || engine.status().state != EngineState::Idle).await;
+    engine.apply(&settings(true));
+    starting.await.unwrap().unwrap();
+    eventually("the voice is on", || engine.status().speech.is_some()).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_start_that_fails_says_why() {
     let (engine, fakes) = engine(&[], settings(false));
     *fakes.sound.refuse.lock().unwrap() = Some(problem(ErrorCode::NoAudioDevice));
