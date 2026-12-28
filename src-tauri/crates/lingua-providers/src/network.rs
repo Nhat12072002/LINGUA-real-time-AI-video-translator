@@ -7,6 +7,8 @@ use hyper_util::client::proxy::matcher::{Intercept, Matcher};
 use reqwest::{Proxy, Url};
 use std::error::Error;
 use std::net::IpAddr;
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_SZ, RegGetValueW};
+use windows::core::w;
 
 /// True for an address of this computer. What is sent there does not leave it.
 pub fn is_loopback(url: &Url) -> bool {
@@ -25,7 +27,7 @@ pub fn host_ip(url: &Url) -> Option<IpAddr> {
 /// reqwest asks for every new connection, so a proxy that is switched on or off
 /// while LINGUA runs counts from the next connection on.
 pub fn system_proxy() -> Proxy {
-    beyond_this_computer(|url| named_proxy(&Matcher::from_env(), &Matcher::from_system(), url))
+    beyond_this_computer(|url| named_proxy(&Matcher::from_env(), &Matcher::from_system(), &windows_exceptions(), url))
 }
 
 /// Never sends an address of this computer to a proxy. The proxy would look for
@@ -34,14 +36,40 @@ fn beyond_this_computer(rule: impl Fn(&Url) -> Option<Url> + Send + Sync + 'stat
     Proxy::custom(move |url| if is_loopback(url) { None } else { rule(url) })
 }
 
-fn named_proxy(environment: &Matcher, windows: &Matcher, url: &Url) -> Option<Url> {
+fn named_proxy(environment: &Matcher, windows: &Matcher, exceptions: &str, url: &Url) -> Option<Url> {
     let target = url.as_str().parse().ok()?;
     if let Some(proxy) = environment.intercept(&target) {
         return address(proxy.uri().scheme_str()?, &proxy);
     }
+    // hyper-util knows all exceptions but this one, which means every name without a dot.
+    let is_plain_name = host_ip(url).is_none() && url.host_str().is_some_and(|h| !h.contains('.'));
+    if is_plain_name && exceptions.split(';').any(|e| e.trim() == "<local>") {
+        return None;
+    }
     // Windows writes "https=host:port" for the proxy of all https addresses. That
     // says nothing about the way to the proxy itself, which is not encrypted.
     address("http", &windows.intercept(&target)?)
+}
+
+/// What the user has excepted from the proxy in Windows, for example "192.168.*;<local>".
+fn windows_exceptions() -> String {
+    let mut text = [0u16; 4096];
+    let mut size = size_of_val(&text) as u32;
+    // SAFETY: Windows writes at most `size` bytes into the text.
+    let read = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"),
+            w!("ProxyOverride"),
+            RRF_RT_REG_SZ,
+            None,
+            Some(text.as_mut_ptr().cast()),
+            Some(&mut size),
+        )
+    };
+    // A zero ends the text.
+    let text = text.split(|c| *c == 0).next().filter(|_| read.is_ok());
+    String::from_utf16_lossy(text.unwrap_or_default())
 }
 
 /// The address of a proxy with the name and the password for it. hyper-util
@@ -135,7 +163,7 @@ mod tests {
         let proxy = listener().await;
         let environment = format!("http://anna:100%25%40home@{}", proxy.address());
         let rule = beyond_this_computer(move |url| {
-            named_proxy(&Matcher::builder().all(&environment).build(), &Matcher::builder().build(), url)
+            named_proxy(&Matcher::builder().all(&environment).build(), &Matcher::builder().build(), "", url)
         });
         let client = reqwest::Client::builder().proxy(rule).build().unwrap();
         get(&client, "http://nas.example/").await;
@@ -150,9 +178,24 @@ mod tests {
         // This is what "https=proxy:8888" in the settings of Windows becomes.
         let per_protocol = || Matcher::builder().https("https://proxy:8888").build();
         let target = url("https://api.example.com/v1");
-        assert_eq!(named_proxy(&nothing, &per_protocol(), &target), Some(url("http://proxy:8888")));
-        assert_eq!(named_proxy(&nothing, &per_protocol(), &url("http://nas.example")), None);
+        assert_eq!(named_proxy(&nothing, &per_protocol(), "", &target), Some(url("http://proxy:8888")));
+        assert_eq!(named_proxy(&nothing, &per_protocol(), "", &url("http://nas.example")), None);
         // Somebody who writes https:// into the environment means it.
-        assert_eq!(named_proxy(&per_protocol(), &nothing, &target), Some(url("https://proxy:8888")));
+        assert_eq!(named_proxy(&per_protocol(), &nothing, "", &target), Some(url("https://proxy:8888")));
+    }
+
+    #[test]
+    fn names_without_a_dot_follow_the_exception_for_local_addresses() {
+        let nothing = Matcher::builder().build();
+        let windows = Matcher::builder().all("http://proxy:8888").build();
+        for (address, exceptions, needs_proxy) in [
+            ("http://nas:11434/v1", "192.168.*;<local>", false),
+            ("http://nas:11434/v1", "192.168.*", true),
+            ("http://nas.example/v1", "<local>", true),
+            ("http://[fd00::1]:11434/v1", "<local>", true),
+        ] {
+            let proxy = named_proxy(&nothing, &windows, exceptions, &url(address));
+            assert_eq!(proxy.is_some(), needs_proxy, "{address} with {exceptions}");
+        }
     }
 }
