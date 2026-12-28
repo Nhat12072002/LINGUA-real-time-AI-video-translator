@@ -2,7 +2,7 @@
 
 use crate::{actions, main_window};
 use lingua_app::App;
-use lingua_types::{AppError, AppResult, ErrorCode, Notice, NoticeLevel, Shortcut, ShortcutAction};
+use lingua_types::{AppError, AppResult, ErrorCode, Notice, NoticeLevel, Shortcut, ShortcutAction, default_shortcuts};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Mutex, PoisonError};
@@ -11,6 +11,9 @@ use tauri::{AppHandle, Manager, Wry};
 use tauri_plugin_global_shortcut::{
     Builder, Error, GlobalShortcut, GlobalShortcutExt, Modifiers, Shortcut as Keys, ShortcutState,
 };
+
+/// With these keys the first version locked the subtitles. The software of AMD has them as well.
+const FIRST_LOCK: &str = "Ctrl+Shift+L";
 
 /// Where keys are registered. That is Windows, except in tests.
 trait Keyboard {
@@ -78,6 +81,23 @@ impl Shortcuts {
         self.register(keyboard, wanted)
     }
 
+    /// Lets the stored shortcuts work and returns those that are refused. Where another program has the first keys
+    /// for the lock, the present default takes their place in `stored`, because the user has not chosen them.
+    fn start(&self, keyboard: &impl Keyboard, stored: &mut [Shortcut]) -> Vec<Shortcut> {
+        let refused = self.activate(keyboard, stored);
+        let is_lock = |s: &Shortcut| s.action == ShortcutAction::ToggleOverlayLock;
+        let is_first = |s: &Shortcut| is_lock(s) && s.keys == FIRST_LOCK;
+        let is_free = |new: &Shortcut| !stored.iter().any(|s| s.keys == new.keys);
+        let new = default_shortcuts().into_iter().find(|new| is_lock(new) && is_free(new));
+        match (stored.iter().position(is_first), new) {
+            (Some(at), Some(new)) if refused.iter().any(is_first) => {
+                stored[at] = new;
+                self.activate(keyboard, stored)
+            }
+            _ => refused,
+        }
+    }
+
     /// Finds out whether new shortcuts are available. When a changed one is not, everything stays as it was.
     /// One that did not work before must not keep the user from changing another.
     fn replace(&self, keyboard: &impl Keyboard, old: &[Shortcut], new: &[Shortcut]) -> AppResult<()> {
@@ -107,7 +127,17 @@ pub fn plugin() -> TauriPlugin<Wry> {
 
 /// Lets the stored shortcuts work. LINGUA is useful without them, so a refused one is only reported.
 pub fn start(handle: &AppHandle, app: &App) {
-    let refused = handle.state::<Shortcuts>().activate(handle, &app.settings().shortcuts);
+    let stored = app.settings().shortcuts;
+    let mut wanted = stored.clone();
+    let refused = handle.state::<Shortcuts>().start(handle, &mut wanted);
+    if wanted != stored {
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = app.change_settings(|settings| settings.shortcuts = wanted).await {
+                tracing::warn!(%error, "the new keys for the lock could not be saved");
+            }
+        });
+    }
     if let Some(notice) = warning(&refused) {
         app.tell_later(notice);
     }
@@ -176,7 +206,6 @@ pub fn report(handle: &AppHandle, title: &str, error: &AppError) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lingua_types::default_shortcuts;
     use std::cell::RefCell;
 
     /// Another program has the keys in `taken`.
@@ -223,6 +252,24 @@ mod tests {
         assert_eq!((notice.level, notice.title.as_str()), (NoticeLevel::Warning, "Ctrl+Shift+S does not work"));
         assert!(warning(&default_shortcuts()[..2]).unwrap().title.starts_with("Ctrl+Shift+S, Ctrl+Shift+D do not"));
         assert!(warning(&[]).is_none());
+    }
+
+    #[test]
+    fn the_first_keys_for_the_lock_give_way_to_another_program() {
+        let lock = ShortcutAction::ToggleOverlayLock;
+        let start = |taken: &str, mut stored: Vec<Shortcut>| {
+            let (keyboard, shortcuts) = (keyboard(taken), Shortcuts::default());
+            let refused = shortcuts.start(&keyboard, &mut stored);
+            let keys = stored.into_iter().find(|s| s.action == lock).unwrap().keys;
+            assert_eq!(shortcuts.action_of(&keys.parse().unwrap()), refused.is_empty().then_some(lock));
+            keys
+        };
+        let first = || with(lock, FIRST_LOCK);
+        assert_eq!(start(FIRST_LOCK, first()), "Ctrl+Shift+K");
+        assert_eq!(start("F12", first()), FIRST_LOCK, "the user knows them by now");
+        let mut others = first();
+        others[0].keys = "Ctrl+Shift+K".into();
+        assert_eq!(start(FIRST_LOCK, others), FIRST_LOCK, "the new keys do something else");
     }
 
     #[test]
