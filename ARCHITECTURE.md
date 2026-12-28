@@ -33,6 +33,7 @@ Rules that hold everywhere:
 - Every queue has a limit. When the computer or a provider is too slow, LINGUA gives up the least useful work first and counts what it dropped.
 - Every line has a `sequence`. Results can arrive in any order, but they are shown at their place, stored and spoken by sequence.
 - Every change of a line raises its `revision`. A receiver ignores an older revision.
+- The user can correct a line at every moment, also while a machine works on it (`session/correct.rs` says what a correction means then). No machine changes what the user has typed. A result does not count, and neither does an error, when the line has other words by now.
 - Long work takes a `CancellationToken`. STOP cancels everything that belongs to the session.
 - A stage that fails marks its line and reports the error. The stages before it keep working.
 - A provider that needs the user (wrong key, no credit, missing model) is not asked again for 30 seconds, so a long film does not produce hundreds of errors.

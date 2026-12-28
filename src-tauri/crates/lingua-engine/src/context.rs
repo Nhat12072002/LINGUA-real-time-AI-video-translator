@@ -36,11 +36,15 @@ impl Conversation {
         }
     }
 
-    /// The user corrected a line, so later translations should follow the correction.
-    pub fn correct(&mut self, sequence: i64, original: &str, translation: Option<&str>) {
-        if let Some(l) = self.lines.get_mut(&sequence) {
-            l.line.original = original.to_owned();
-            l.line.translation = translation.map(str::to_owned);
+    /// The user corrected a line, so later translations should follow the correction. A translation of the
+    /// wrong words would mislead the translator.
+    pub fn correct(&mut self, sequence: i64, speaker: Option<String>, original: &str) {
+        if let Some(Line { line, .. }) = self.lines.get_mut(&sequence) {
+            line.speaker = speaker;
+            if line.original != original {
+                line.original = original.to_owned();
+                line.translation = None;
+            }
         }
     }
 
@@ -152,8 +156,15 @@ mod tests {
     fn corrections_reach_later_lines() {
         let mut c = Conversation::default();
         c.add(1, 0, None, "Hello Jon");
-        c.correct(1, "Hello John", Some("Chào John"));
-        assert_eq!(c.before(2, 0, 5)[0].original, "Hello John");
+        c.set_translation(1, "Chào Jon");
+        let line = |speaker: &str, original: &str, translation: Option<&str>| {
+            let (speaker, translation) = (Some(speaker.to_owned()), translation.map(str::to_owned));
+            [ContextLine { speaker, original: original.into(), translation }]
+        };
+        c.correct(1, Some("Anna".into()), "Hello Jon");
+        assert_eq!(c.before(2, 0, 5), line("Anna", "Hello Jon", Some("Chào Jon")));
+        c.correct(1, Some("Anna".into()), "Hello John");
+        assert_eq!(c.before(2, 0, 5), line("Anna", "Hello John", None), "the old translation has the wrong name");
     }
 
     #[test]

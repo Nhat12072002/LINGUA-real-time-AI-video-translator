@@ -478,7 +478,7 @@ impl Desk {
             guess.disarm();
         }
         if translate && !guessed {
-            translate::spawn(&session, line.sequence, None);
+            translate::spawn(&session, line.sequence, true);
         } else if guessed && line.translation_status == TranslationStatus::Done {
             session.stats().subtitle_delay.record(line.latency.subtitle_delay_ms.unwrap_or_default());
             translate::complete(&session, &line);
@@ -537,7 +537,7 @@ async fn recognize(
 }
 
 /// Status of a line that got new words. The translation of the old ones stays visible for now.
-fn waiting(line: &TranscriptSegment) -> TranslationStatus {
+pub(super) fn waiting(line: &TranscriptSegment) -> TranslationStatus {
     if line.translated_text.is_some() { TranslationStatus::Draft } else { TranslationStatus::Pending }
 }
 

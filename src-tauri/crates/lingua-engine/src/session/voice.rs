@@ -61,10 +61,12 @@ enum Message {
     Ready {
         sequence: i64,
         audio: Audio,
+        cancel: CancellationToken,
     },
     Failed {
         sequence: i64,
         error: AppError,
+        cancel: CancellationToken,
     },
     Player(PlayerEvent),
     CaptureChanged,
@@ -203,7 +205,12 @@ impl Voice {
             self.forget(sequence);
             return Ok(());
         };
-        session.change(sequence, |l| l.voice_status = VoiceStatus::Generating);
+        session.change(sequence, |l| {
+            // Nobody waits for a line that was skipped a moment ago.
+            if !cancel.is_cancelled() {
+                l.voice_status = VoiceStatus::Generating;
+            }
+        });
         let _busy = session.board.busy(Work::GeneratingVoice);
         let started = Instant::now();
         let mut stream = session
@@ -233,7 +240,8 @@ impl Voice {
                 let voice_ms = started.elapsed().as_millis() as u32;
                 session.stats().voice.record(voice_ms);
                 session.change(sequence, |l| l.latency.voice_ms = Some(voice_ms));
-                self.send(Message::Ready { sequence, audio: Audio { rate: stream.rate, chunks } });
+                let audio = Audio { rate: stream.rate, chunks };
+                self.send(Message::Ready { sequence, audio, cancel: cancel.clone() });
             }
             if all.len() > LONGEST_VOICE_S * stream.rate as usize {
                 break;
@@ -313,7 +321,10 @@ impl Speaker {
                 }
             }
             Message::Speak { sequence } => {
-                let Some(line) = self.lines.get(&sequence) else { return };
+                let Some(line) = self.lines.get_mut(&sequence) else { return };
+                // The line may have a voice already that says something else.
+                std::mem::take(line).cancel.cancel();
+                self.schedule.renew(sequence);
                 let (session, voice, cancel) = (self.session.clone(), self.voice.clone(), line.cancel.clone());
                 self.session.tasks.spawn(async move {
                     let result = tokio::select! {
@@ -322,7 +333,7 @@ impl Speaker {
                         result = voice.generate(&session, sequence, &cancel) => result,
                     };
                     if let Err(error) = result {
-                        voice.send(Message::Failed { sequence, error });
+                        voice.send(Message::Failed { sequence, error, cancel });
                     }
                 });
             }
@@ -332,14 +343,16 @@ impl Speaker {
                     self.skip(sequence);
                 }
             }
-            Message::Ready { sequence, audio } => {
+            // The line got another voice meanwhile, or it was given up.
+            Message::Ready { cancel, .. } | Message::Failed { cancel, .. } if cancel.is_cancelled() => {}
+            Message::Ready { sequence, audio, .. } => {
                 if let Some(line) = self.lines.get_mut(&sequence) {
                     line.audio = Some(audio);
                     self.schedule.ready(sequence);
                     self.session.change(sequence, |l| l.voice_status = VoiceStatus::Ready);
                 }
             }
-            Message::Failed { sequence, error } => {
+            Message::Failed { sequence, error, .. } => {
                 self.schedule.remove(sequence);
                 if self.lines.remove(&sequence).is_some() && !error.is_cancelled() {
                     self.session.change(sequence, |l| {
