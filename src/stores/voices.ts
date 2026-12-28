@@ -1,11 +1,11 @@
 /** The voices of all providers. Loaded when the first component needs them, then shared by all. */
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { ipc, toAppError } from "@/lib/ipc";
 import { showError } from "@/lib/notify";
-import type { AppError, LocalModel, Voice, VoiceRef } from "@/types";
+import type { AppError, LatencyMode, LocalModel, Voice, VoiceRef } from "@/types";
 import { appStore, type Backend, getBackend, useBackend } from "./backend";
-import { settingsSaved, updateSettings } from "./settings";
+import { settingsSaved, updateSettings, useSettings } from "./settings";
 
 interface VoicesState {
   /** `null` until the first list has arrived. It stays while a new one is loading. */
@@ -184,10 +184,25 @@ export function chooseVoice(language: string, voice: VoiceRef | null): Promise<b
   });
 }
 
-/** The voice that LINGUA takes when the user has chosen none. `pick_voice` in the engine follows the same rule. */
-export function automaticVoice(voices: readonly Voice[] | null, connectionId: string, language: string) {
+/**
+ * The voice that LINGUA takes when the user has chosen none. `pick_voice` in the engine follows the same rule: unless
+ * accuracy counts most, a voice that speaks nearly at once.
+ */
+export function automaticVoice(
+  voices: readonly Voice[] | null,
+  connectionId: string,
+  language: string,
+  mode: LatencyMode,
+): Voice | undefined {
   const usable = voices?.filter((v) => v.connectionId === connectionId && v.installed && speaks(v, language)) ?? [];
-  return usable.find((voice) => voice.favorite) ?? usable[0];
+  const fast = mode === "accuracy" ? undefined : usable.find((voice) => voice.tags.includes("fast"));
+  return usable.find((voice) => voice.favorite) ?? fast ?? usable[0];
+}
+
+export function useAutomaticVoice(connectionId: string, language: string): Voice | undefined {
+  const { voices } = useVoices();
+  const mode = useSettings(({ recognition }) => recognition.latencyMode);
+  return useMemo(() => automaticVoice(voices, connectionId, language, mode), [voices, connectionId, language, mode]);
 }
 
 // Samples

@@ -2,7 +2,7 @@
 import { useMemo } from "react";
 import { useBackend } from "@/stores/backend";
 import { useSettings } from "@/stores/settings";
-import { automaticVoice, useVoice, useVoices } from "@/stores/voices";
+import { useAutomaticVoice, useVoice } from "@/stores/voices";
 import type { Capabilities, Connection, Gender, Voice, VoiceRef } from "@/types";
 
 const GENDERS: Record<Gender, string | null> = { female: "Female", male: "Male", neutral: "Neutral", unknown: null };
@@ -53,13 +53,13 @@ export interface CurrentVoice {
 
 /** The voice for a target language, chosen by the user or by LINGUA. */
 export function useCurrentVoice(language: string): CurrentVoice {
-  const { voices } = useVoices();
   const chosen = useSettings(({ dubbing }) => dubbing.voices[language] ?? null);
   const service = useSettings(({ dubbing }) => dubbing.service.connectionId);
   const listed = useVoice(chosen);
+  const automatic = useAutomaticVoice(service, language);
   const voice = useMemo(
-    () => (chosen ? (listed ?? typedVoice(chosen)) : automaticVoice(voices, service, language)),
-    [chosen, listed, voices, service, language],
+    () => (chosen ? (listed ?? typedVoice(chosen)) : automatic),
+    [chosen, listed, automatic],
   );
   return { chosen, voice, connectionId: chosen?.connectionId ?? service };
 }

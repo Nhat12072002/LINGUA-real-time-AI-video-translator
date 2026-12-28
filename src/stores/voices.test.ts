@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { testConnection, testModel, testVoice } from "@/components/voices/testVoice";
 import { startApp } from "@/test/app";
 import { appError, defaultSettings } from "@/test/backend";
-import type { DownloadState, Voice } from "@/types";
+import type { DownloadState, LatencyMode, Voice } from "@/types";
 import { getBackend } from "./backend";
 import { settingsSaved, updateSection } from "./settings";
 import { disconnect } from "./start";
@@ -161,9 +161,15 @@ it("chooses like the engine when the user has not chosen", () => {
     testVoice("local", "first"),
     testVoice("local", "star", { favorite: true }),
   ];
-  expect(automaticVoice(voices, "local", "vi")?.voiceId).toBe("star");
-  expect(automaticVoice(voices.slice(0, 4), "local", "vi")?.voiceId).toBe("first");
-  expect(automaticVoice(voices, "azure", "vi")).toBeUndefined();
+  const chosen = (list: Voice[], mode: LatencyMode = "balanced") => automaticVoice(list, "local", "vi", mode)?.voiceId;
+  expect(chosen(voices)).toBe("star");
+  expect(chosen(voices.slice(0, 4))).toBe("first");
+  expect(automaticVoice(voices, "azure", "vi", "balanced")).toBeUndefined();
+  // A voice that speaks at once is better than the first one, but not than a favourite.
+  const quick = testVoice("local", "quick", { tags: ["calm", "fast"] });
+  expect(chosen([...voices.slice(0, 4), quick])).toBe("quick");
+  expect(chosen([...voices.slice(0, 4), quick], "accuracy")).toBe("first");
+  expect(chosen([...voices, quick])).toBe("star");
 });
 
 /** A backend whose samples end when the test says so. */

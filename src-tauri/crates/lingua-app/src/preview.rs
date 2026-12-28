@@ -124,7 +124,8 @@ impl App {
         let mut voices = service.worker.voices().await?;
         voices.retain(|v| v.installed && v.speaks(language));
         let gender = speaker.map_or(Gender::Unknown, |s| s.voice_type);
-        pick_voice(&voices.iter().collect::<Vec<_>>(), gender, None, &HashMap::new())
+        let mode = settings.recognition.latency_mode;
+        pick_voice(&voices.iter().collect::<Vec<_>>(), gender, None, &HashMap::new(), mode)
             .ok_or_else(|| no_voice(&service.info.name, language))
     }
 

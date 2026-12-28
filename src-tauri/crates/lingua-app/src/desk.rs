@@ -154,8 +154,8 @@ impl Desk {
         ServiceState { service: job, ready, provider, problem, missing_models, optional_models }
     }
 
-    /// Models that tell speakers apart, or show the words and the translation of a line while it is
-    /// still being spoken.
+    /// Models that tell speakers apart, that show the words and the translation of a line while it is
+    /// still being spoken, or whose voice speaks nearly at once.
     fn optional_models(&self, settings: &Settings, job: ServiceKind, is_local: bool) -> Vec<String> {
         let shows_words = is_local && settings.recognition.live_preview;
         let ids: Vec<&str> = match job {
@@ -170,7 +170,13 @@ impl Desk {
             ServiceKind::Translation if shows_words => {
                 self.runtime.missing_quick_models(&self.translation_job(settings, None))
             }
-            ServiceKind::Translation | ServiceKind::Speech => vec![],
+            ServiceKind::Speech => {
+                let language = &settings.translation.target_language;
+                let is_automatic = is_local && !settings.dubbing.voices.contains_key(language);
+                let is_wanted = is_automatic && settings.recognition.latency_mode.prefers_fast_voices();
+                is_wanted.then(|| self.runtime.missing_fast_voice(language)).flatten().into_iter().collect()
+            }
+            ServiceKind::Translation => vec![],
         };
         ids.into_iter().map(str::to_owned).collect()
     }

@@ -123,6 +123,13 @@ pub enum LatencyMode {
     Accuracy,
 }
 
+impl LatencyMode {
+    /// Whether LINGUA takes a voice that speaks nearly at once before one with a richer sound.
+    pub fn prefers_fast_voices(self) -> bool {
+        self != Self::Accuracy
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase", default)]
 #[ts(export)]

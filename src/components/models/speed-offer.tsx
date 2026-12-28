@@ -9,21 +9,25 @@ import { decline, useDeclined } from "./declined";
 import { TotalProgress, useModelSet } from "./download-panel";
 import { cancelDownload, useLocalModels, useStartDownloads } from "./store";
 
-const FAST: readonly LocalModelKind[] = ["instant_text", "quick_translation"];
+const FAST: readonly LocalModelKind[] = ["instant_text", "quick_translation", "voice"];
 
 function describe(offered: readonly LocalModel[]): string {
-  const [writes, translates] = FAST.map((kind) => offered.some((model) => model.kind === kind));
+  const [writes, translates, speaks] = FAST.map((kind) => offered.some((model) => model.kind === kind));
+  const sentences = [];
   if (writes && translates) {
-    return "Two helpers write and translate while somebody is still speaking, so that you read along with the video.";
+    sentences.push("Two helpers write and translate while somebody is still speaking, so that you read along with the video.");
+  } else if (writes) {
+    sentences.push("Another model writes the words down while somebody is still speaking.");
+  } else if (translates) {
+    sentences.push("A small model for your languages translates the first words before a sentence has ended.");
   }
-  return writes
-    ? "Another model writes the words down while somebody is still speaking."
-    : "A small model for your languages translates the first words before a sentence has ended.";
+  if (speaks) sentences.push("A small voice speaks the translation nearly at once.");
+  return sentences.join(" ");
 }
 
 /**
- * Offers the models that work while somebody is still speaking. LINGUA runs without them, so this appears
- * only when nothing that is needed is missing.
+ * Offers the models that work while somebody is still speaking, and a voice that does not have to be waited for.
+ * LINGUA runs without them, so this appears only when nothing that is needed is missing.
  */
 export function SpeedOffer({ className }: { className?: string }) {
   const { ready, optionalModels } = useSetup();
@@ -41,7 +45,7 @@ export function SpeedOffer({ className }: { className?: string }) {
   const Icon = done ? Check : Zap;
   return (
     <section
-      aria-label="Faster subtitles"
+      aria-label="Faster translation"
       className={cn("rounded-lg border border-accent/30 bg-accent/8 px-4 py-3", className)}
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">

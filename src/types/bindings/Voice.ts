@@ -10,7 +10,7 @@ export type Voice = { connectionId: string, voiceId: string, name: string, provi
  */
 languages: Array<string>, accent: string | null, gender: Gender, age: string | null, description: string | null, 
 /**
- * Lower-case traits such as `deep`, `soft`, `narrator`, `conversational`.
+ * Lower-case traits such as `deep`, `soft`, `narrator`, `conversational`. [`Self::FAST`] is one of them.
  */
 tags: Array<string>, 
 /**

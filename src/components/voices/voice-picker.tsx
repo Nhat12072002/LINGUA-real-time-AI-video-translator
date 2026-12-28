@@ -6,7 +6,7 @@ import { controlLook } from "@/components/ui/input";
 import { cn } from "@/lib/cn";
 import { useLanguage, useProviderName } from "@/stores/hooks";
 import { useSettings } from "@/stores/settings";
-import { automaticVoice, chooseVoice, speaks, useVoice, useVoices } from "@/stores/voices";
+import { chooseVoice, speaks, useAutomaticVoice, useVoice, useVoices } from "@/stores/voices";
 import type { VoiceRef } from "@/types";
 import { useConnection, useCurrentVoice } from "./describe";
 import { ModelDownload } from "./model-download";
@@ -37,6 +37,7 @@ export function useVoiceProblem(chosen: VoiceRef | null, language: string): Voic
   const connection = useConnection(connectionId);
   const provider = useProviderName(connectionId);
   const listed = useVoice(chosen);
+  const automatic = useAutomaticVoice(service, language);
   const languageName = useLanguage(language)?.name ?? language;
   const problem = (text: string, modelId: string | null = null): VoiceProblem => ({ text, modelId });
 
@@ -44,7 +45,7 @@ export function useVoiceProblem(chosen: VoiceRef | null, language: string): Voic
   if (!connection) return problem("The provider of this voice was removed. Choose another voice.");
   if (listed && !listed.installed) return problem("This voice has to be downloaded first.", listed.modelId);
   if (listed && !speaks(listed, language)) return problem(`This voice does not speak ${languageName}.`);
-  if (listed || (!chosen && automaticVoice(voices, service, language))) return null;
+  if (listed || (!chosen && automatic)) return null;
 
   // The voices of a provider that cannot be used are not in the list.
   const isOnline = connection.kind !== "local" && connection.kind !== "windows";
