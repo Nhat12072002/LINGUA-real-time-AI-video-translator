@@ -104,6 +104,7 @@ pub enum SegmentEvent {
     Preview {
         index: u64,
         start_ms: i64,
+        speech_start_ms: i64,
         speech_end_ms: i64,
         samples: Vec<f32>,
         /// A pause has begun. If it lasts, `Finished` brings the same words.
@@ -112,6 +113,8 @@ pub enum SegmentEvent {
     Finished {
         index: u64,
         start_ms: i64,
+        /// Beginning of the first word. The line itself begins a little earlier.
+        speech_start_ms: i64,
         /// End of the last word. Equal to that of a preview with the same words.
         speech_end_ms: i64,
         end_ms: i64,
@@ -175,6 +178,11 @@ fn frame_ms(frame: u64) -> i64 {
 }
 
 impl Open {
+    /// Number of the frame with which the first word begins.
+    fn speech_start(&self) -> u64 {
+        self.first_frame + self.speech.iter().position(|speech| *speech).unwrap_or(0) as u64
+    }
+
     /// Number of the frame after the last word in the first `count` frames.
     fn speech_end(&self, count: usize) -> u64 {
         self.first_frame + self.speech[..count].iter().rposition(|speech| *speech).map_or(0, |last| last as u64 + 1)
@@ -272,7 +280,8 @@ impl Segmenter {
             self.finish(SegmentEnd::Pause, events);
         } else if open.dips(&self.config) {
             let middle = open.loudness.len() - DIP_FRAMES / 2;
-            self.split(middle, SegmentEnd::Dip, events);
+            let is_silent = open.silent_frames as usize >= DIP_FRAMES / 2;
+            self.split(middle, if is_silent { SegmentEnd::Pause } else { SegmentEnd::Dip }, events);
         } else if age >= frames(self.config.max_ms) {
             self.cut(events);
         } else if (settled || due) && open.speech_frames >= frames(self.config.min_speech_ms) {
@@ -281,6 +290,7 @@ impl Segmenter {
             events.push(SegmentEvent::Preview {
                 index: open.index,
                 start_ms: self.offset_ms + frame_ms(open.first_frame),
+                speech_start_ms: self.offset_ms + frame_ms(open.speech_start()),
                 speech_end_ms: self.offset_ms + frame_ms(open.speech_end(open.speech.len())),
                 samples: open.samples.clone(),
                 settled,
@@ -341,6 +351,7 @@ impl Segmenter {
 
     fn finish(&mut self, end: SegmentEnd, events: &mut Vec<SegmentEvent>) {
         let Some(mut open) = self.open.take() else { return };
+        let speech_start_ms = self.offset_ms + frame_ms(open.speech_start());
         let speech_end_ms = self.offset_ms + frame_ms(open.speech_end(open.speech.len()));
         // Keep a short tail. Recognisers like it, and the rest seeds the next line.
         let keep = frames(120).min(open.silent_frames);
@@ -361,6 +372,7 @@ impl Segmenter {
         events.push(SegmentEvent::Finished {
             index: open.index,
             start_ms,
+            speech_start_ms,
             speech_end_ms,
             end_ms,
             samples: open.samples,
@@ -381,9 +393,11 @@ impl Segmenter {
         self.split(at, SegmentEnd::MaxLength, events);
     }
 
-    /// Finishes the open line after `at` frames. The others, at least one, open the next line.
+    /// Finishes the open line after `at` frames. The others, at least one, open the next line. After a
+    /// pause they are silent and wait for its first word.
     fn split(&mut self, at: usize, end: SegmentEnd, events: &mut Vec<SegmentEvent>) {
         let Some(mut open) = self.open.take() else { return };
+        let speech_start_ms = self.offset_ms + frame_ms(open.speech_start());
         let speech_end_ms = self.offset_ms + frame_ms(open.speech_end(at));
         let rest_samples = open.samples.split_off(at * FRAME_LEN);
         let rest_loudness = open.loudness.split_off(at);
@@ -392,11 +406,16 @@ impl Segmenter {
         events.push(SegmentEvent::Finished {
             index: open.index,
             start_ms,
+            speech_start_ms,
             speech_end_ms,
             end_ms: start_ms + (open.samples.len() * 1000 / SPEECH_RATE as usize) as i64,
             samples: open.samples,
             end,
         });
+        if end == SegmentEnd::Pause {
+            self.pre_roll.extend(rest_samples.as_chunks::<FRAME_LEN>().0.iter().map(|frame| frame.to_vec()));
+            return;
+        }
         let count = rest_loudness.len() as u32;
         self.open = Some(Open {
             index: self.next_index,
@@ -588,10 +607,34 @@ mod tests {
     fn a_line_that_ends_at_a_dip_ends_with_the_same_word_as_its_last_preview() {
         let words: Vec<_> = voice(3_840).chain([(true, 224, 0.2), (false, 160, 0.0)]).chain(voice(1_024)).collect();
         let events = run(LatencyMode::Balanced, &words);
-        assert_eq!(finished(&events)[0].2, SegmentEnd::Dip);
+        let lines = finished(&events);
+        assert_eq!((lines[0].1, lines[0].2), (lines[1].0, SegmentEnd::Pause), "the silence is not lost");
         let ends = ends_of_speech(&events);
         let last = ends.iter().rposition(|end| end.0 == 0).unwrap();
         assert_eq!(ends[last - 1..=last], [(0, 4_064, true), (0, 4_064, true)], "{ends:?}");
+    }
+
+    #[test]
+    fn nothing_follows_a_line_of_some_age_when_the_speaker_pauses() {
+        let mut s = Segmenter::new(SegmenterConfig::for_mode(LatencyMode::Balanced));
+        let mut events = vec![];
+        let mut hear = |speech: bool, ms: u32, level: f32| {
+            (0..frames(ms)).for_each(|_| s.push(&[level; FRAME_LEN], speech, &mut events));
+            s.is_open()
+        };
+        voice(4_096).for_each(|(speech, ms, level)| assert!(hear(speech, ms, level)));
+        // Long before the pause that a young line needs.
+        assert!(!hear(false, 160, 0.0));
+        assert!(!hear(false, 640, 0.0));
+        assert!(hear(true, 640, 0.2));
+        s.flush(&mut events);
+        assert_eq!(finished(&events).len(), 2);
+        assert!(!events.iter().any(|event| matches!(event, SegmentEvent::Discarded { .. })), "{events:?}");
+        let starts_of_speech = events.iter().filter_map(|event| match event {
+            SegmentEvent::Finished { speech_start_ms, .. } => Some(*speech_start_ms),
+            _ => None,
+        });
+        assert_eq!(starts_of_speech.collect::<Vec<_>>(), [0, 4_096 + 800]);
     }
 
     #[test]

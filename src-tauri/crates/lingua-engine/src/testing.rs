@@ -97,6 +97,8 @@ impl Recorder {
 pub enum Take {
     /// Somebody speaks for so many milliseconds.
     Speech(u32),
+    /// The same, with the ups and downs of a real voice.
+    Lively(u32),
     /// A little quieter, but no gap between two words.
     Murmur(u32),
     Silence(u32),
@@ -146,6 +148,8 @@ pub struct FakeSound {
     pub silenced: Arc<AtomicUsize>,
     pub running: Arc<AtomicUsize>,
     gate: Arc<AtomicUsize>,
+    /// True while a [`Take::Gate`] is closed.
+    pub at_gate: Arc<AtomicBool>,
     live: Arc<AtomicBool>,
 }
 
@@ -186,6 +190,7 @@ impl Sound for FakeSound {
         };
         let takes = std::mem::take(&mut *lock(&self.takes));
         let (running, gate, live) = (self.running.clone(), self.gate.clone(), self.live.clone());
+        let at_gate = self.at_gate.clone();
         CaptureStream::spawn(move |mut out, control, ready| {
             ready.send(Ok(info.clone()));
             running.fetch_add(1, Ordering::Relaxed);
@@ -195,16 +200,18 @@ impl Sound for FakeSound {
             }
             for take in takes {
                 let (ms, level) = match take {
-                    Take::Speech(ms) => (ms, 0.1),
+                    Take::Speech(ms) | Take::Lively(ms) => (ms, 0.1),
                     Take::Murmur(ms) => (ms, 0.08),
                     Take::Silence(ms) => (ms, 0.0),
                     Take::Gate => {
+                        at_gate.store(true, Ordering::Relaxed);
                         let one_less = |n: usize| n.checked_sub(1);
                         while gate.try_update(Ordering::Relaxed, Ordering::Relaxed, one_less).is_err()
                             && !control.is_stopped()
                         {
                             std::thread::sleep(Duration::from_millis(1));
                         }
+                        at_gate.store(false, Ordering::Relaxed);
                         continue;
                     }
                     Take::Interrupted => {
@@ -229,10 +236,11 @@ impl Sound for FakeSound {
                         return;
                     }
                 };
-                for _ in 0..ms / 32 {
+                for i in 0..ms / 32 {
                     if control.is_stopped() {
                         break;
                     }
+                    let level = if matches!(take, Take::Lively(_)) && i % 8 == 7 { 0.02 } else { level };
                     // A square wave keeps the loudness of every frame equal.
                     let wave = (0..512).map(|i| if i / 40 % 2 == 0 { level } else { -level });
                     out.audio(wave.collect());
@@ -337,6 +345,8 @@ pub struct Script {
     /// What the recogniser says about the language of the finished lines. When it is empty, nothing.
     pub guesses: Mutex<VecDeque<LanguageGuess>>,
     pub recognised: AtomicUsize,
+    /// How often somebody has asked for a finished line, also when nobody waited for the answer.
+    pub asked: AtomicUsize,
     pub previews: AtomicUsize,
     pub hints: Mutex<Vec<RecognitionRequest>>,
     /// With this the recogniser writes along.
@@ -523,6 +533,7 @@ impl SpeechRecognizer for Worker {
             self.0.previews.fetch_add(1, Ordering::Relaxed);
             return Ok(Recognition { text: "so far".into(), ..Default::default() });
         }
+        self.0.asked.fetch_add(1, Ordering::Relaxed);
         while self.0.hold_recognition.load(Ordering::Relaxed) {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }

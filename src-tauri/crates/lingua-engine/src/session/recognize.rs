@@ -30,6 +30,8 @@ const MAX_SETTLED_PACE: f32 = 0.5;
 const HINT_CHARS: usize = 200;
 /// After a longer break the line before says little about the next one.
 const LONGEST_BREAK_MS: i64 = 1_500;
+/// After a longer silence somebody else may speak.
+const LONGEST_BREATH_MS: i64 = 190;
 /// Most sound of two lines together. The recogniser listens to both and needs time for each second.
 const LONGEST_PAIR_MS: i64 = 12_000;
 /// Numbers for the lines of one piece of audio. The words of the next piece can be visible before
@@ -100,9 +102,8 @@ struct Early {
 struct Before {
     said: Said,
     start_ms: i64,
+    speech_end_ms: i64,
     end_ms: i64,
-    /// The speaker has not stopped.
-    goes_on: bool,
 }
 
 struct Desk {
@@ -154,9 +155,10 @@ impl Desk {
     fn is_helpful(&self, before: &Before, heard: &Heard, stage: &Stage) -> bool {
         let is_fast_enough =
             self.pace < MAX_PREVIEW_PACE && self.session.settings().recognition.latency_mode != LatencyMode::LowLatency;
-        // After a pause somebody else may speak, perhaps in another language. The recogniser could not
-        // find that out with the voice of the first one in its ear.
-        let is_same_language = before.goes_on || stage.language.is_some();
+        // Somebody else may speak another language. The recogniser could not find that out with the voice
+        // of the first one in its ear.
+        let is_same_voice = heard.speech_start_ms - before.speech_end_ms < LONGEST_BREATH_MS;
+        let is_same_language = is_same_voice || stage.language.is_some();
         is_fast_enough
             && is_same_language
             && heard.start_ms - before.end_ms < LONGEST_BREAK_MS
@@ -315,7 +317,6 @@ impl Desk {
     fn finish(&mut self, index: u64) {
         self.done = index + 1;
         self.early.clear();
-        self.before = None;
         self.drop_partials(first_line(self.done));
     }
 
@@ -384,7 +385,8 @@ impl Desk {
             sequence += 1;
         }
         self.finish(heard.index);
-        self.before = Some(Before { said, start_ms: heard.start_ms, end_ms: heard.end_ms, goes_on: end.goes_on() });
+        self.before =
+            Some(Before { said, start_ms: heard.start_ms, speech_end_ms: heard.speech_end_ms, end_ms: heard.end_ms });
         if !unfinished.is_empty() {
             self.carried = Some(Carried {
                 sequence,

@@ -465,21 +465,36 @@ fn lines_before(fakes: &Fakes) -> Vec<Option<String>> {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_long_line_is_recognised_once() {
+    let (engine, fakes) = engine(&[Lively(4_096), Silence(1_600), Gate], settings(false));
+    fakes.script.hold_recognition.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    eventually("the silence after the line", || fakes.sound.at_gate.load(Ordering::Relaxed)).await;
+    fakes.script.hold_recognition.store(false, Ordering::Relaxed);
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert_eq!(fakes.script.asked.load(Ordering::Relaxed), 1, "what began with the pause was in vain");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_recogniser_hears_the_line_before_as_well() {
     // The last line comes after a long break.
     let takes = [&LINE[..], &[Speech(1_600), Silence(3_000)], &LINE].concat();
+    let long = [Lively(4_096), Silence(800), Speech(1_600), Silence(3_000), Speech(1_600), Silence(800)];
+    let answered = [Lively(4_096), Silence(320), Speech(1_600), Silence(3_000), Speech(1_600), Silence(800)];
     let first = Some("Where are you?".to_owned());
-    for (mode, language, expected) in [
-        (LatencyMode::Balanced, Some("en"), [None, first, None]),
+    for (takes, mode, language, expected) in [
+        (&takes[..], LatencyMode::Balanced, Some("en"), [None, first.clone(), None]),
+        (&long, LatencyMode::Balanced, Some("en"), [None, first, None]),
         // It takes longer.
-        (LatencyMode::LowLatency, Some("en"), [None, None, None]),
+        (&takes, LatencyMode::LowLatency, Some("en"), [None, None, None]),
         // Somebody else may answer in another language.
-        (LatencyMode::Balanced, None, [None, None, None]),
+        (&takes, LatencyMode::Balanced, None, [None, None, None]),
+        (&answered, LatencyMode::Balanced, None, [None, None, None]),
     ] {
         let mut s = settings(false);
         s.recognition.latency_mode = mode;
         s.recognition.source_language = language.map(Into::into);
-        let (engine, fakes) = engine(&takes, s);
+        let (engine, fakes) = engine(takes, s);
         fakes.say(&["Where are you?", "I missed the bus.", "Then come home by taxi."]);
         engine.start().await.unwrap();
         eventually("three translated lines", || done(&engine, 3)).await;

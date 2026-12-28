@@ -360,6 +360,7 @@ impl Lines {
             out.push(Heard {
                 index: self.index,
                 start_ms: open.start_ms,
+                speech_start_ms: open.start_ms,
                 speech_end_ms: open.speech_end_ms,
                 end_ms: open.now_ms,
                 samples: Arc::from([]),
@@ -392,6 +393,7 @@ impl Lines {
         out.push(Heard {
             index: self.index,
             start_ms: open.start_ms,
+            speech_start_ms: open.start_ms,
             speech_end_ms: end_ms,
             end_ms,
             samples: std::mem::replace(&mut open.samples, rest).into(),
@@ -464,6 +466,7 @@ mod tests {
             let heard = Heard {
                 index,
                 start_ms: 0,
+                speech_start_ms: 0,
                 speech_end_ms: end_ms,
                 end_ms,
                 samples: Arc::from([]),
