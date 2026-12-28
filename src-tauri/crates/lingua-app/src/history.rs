@@ -141,12 +141,9 @@ impl App {
         mut line: TranscriptSegment,
         edit: impl FnOnce(&mut TranscriptSegment),
     ) -> AppResult<TranscriptSegment> {
-        let spoken = line.translated_text.clone();
+        let before = line.clone();
         edit(&mut line);
-        if line.translated_text != spoken {
-            // The recording no longer says what the line says.
-            self.0.engine.recordings().forget(&line.id);
-        }
+        self.0.engine.recordings().line_changed(&before, &line);
         line.revision += 1;
         line.updated_at = unix_ms();
         self.with_store(move |store| store.save_segment(&line).map(|()| line)).await

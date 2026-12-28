@@ -7,11 +7,12 @@ use lingua_audio::dsp::{SPEECH_RATE, resample::resample, wav};
 use lingua_audio::playback::{PlayerEvent, VoiceLine};
 use lingua_audio::volume::VolumeTarget;
 use lingua_engine::ports::{OriginalSound, Sound, VoiceOutput};
-use lingua_store::{KeyStore, MemoryKeyStore};
+use lingua_store::{KeyStore, MemoryKeyStore, Store};
 use lingua_types::{
     AppEvent, AppResult, AudioLevels, CaptureInfo, CaptureSource, Connection, ConnectionInput, ConnectionStatus,
-    EngineState, ErrorCode, ExportContent, ExportFormat, ExportOptions, LOCAL_CONNECTION_ID, ProviderKind,
-    ServiceChoice, ServiceModels, SessionQuery, TranslationStatus, VoiceRef, VoiceStatus,
+    EngineState, ErrorCode, ExportContent, ExportFormat, ExportOptions, LOCAL_CONNECTION_ID, OutputFeatures,
+    PreviewState, ProviderKind, SegmentPatch, ServiceChoice, ServiceModels, Session, SessionQuery, SpeakerPatch,
+    TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceRef, VoiceStatus,
 };
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -276,6 +277,81 @@ async fn a_computer_without_models_says_what_is_missing() {
     let error = app.start_session().await.unwrap_err();
     assert_eq!(error.code, ErrorCode::ModelNotInstalled);
     assert_eq!(app.status().state, EngineState::Failed);
+    app.close().await;
+}
+
+/// Puts a translated line of an earlier session into the history.
+fn remember_a_line(computer: &Computer) {
+    let store = Store::open(&computer.folder.join("data").join("lingua.db")).unwrap().store;
+    let session = Session {
+        id: "session".into(),
+        title: "Film".into(),
+        source_language: None,
+        target_language: "vi".into(),
+        capture_label: "Film".into(),
+        features: OutputFeatures::default(),
+        recognition_name: None,
+        translation_name: None,
+        speech_name: None,
+        started_at: 1,
+        ended_at: Some(2),
+        duration_ms: 1_000,
+        segment_count: 1,
+        word_count: 4,
+    };
+    store.save_session(&session).unwrap();
+    let line = TranscriptSegment {
+        id: "line".into(),
+        session_id: "session".into(),
+        sequence: 1,
+        revision: 1,
+        start_ms: 0,
+        end_ms: 1_000,
+        original_text: "The ship is late.".into(),
+        translated_text: Some("Tàu đến muộn.".into()),
+        source_language: Some("en".into()),
+        target_language: "vi".into(),
+        speaker_id: None,
+        transcription_status: TranscriptionStatus::Final,
+        translation_status: TranslationStatus::Done,
+        voice_status: VoiceStatus::Off,
+        words: vec![],
+        error: None,
+        latency: Default::default(),
+        created_at: 1,
+        updated_at: 1,
+    };
+    store.save_segment(&line).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_line_that_is_given_to_somebody_else_is_heard_with_another_voice() {
+    let (computer, server) = (Computer::new(vec![]), a_server().await);
+    remember_a_line(&computer);
+    let app = computer.open();
+    use_server(&app, &server, true).await;
+    let play = async |times: usize| {
+        app.speak_segment("line".into(), false).await.unwrap();
+        let is_end = |e: &&AppEvent| matches!(e, AppEvent::VoicePreview { state: PreviewState::Stopped, .. });
+        eventually("the voice ends", || computer.screen.0.lock().unwrap().iter().filter(is_end).count() == times).await;
+        let requests = server.received_requests().await.unwrap();
+        let ordered = |voice: &str| {
+            let has_voice = |r: &&wiremock::Request| String::from_utf8_lossy(&r.body).contains(voice);
+            requests.iter().filter(|r| r.url.path() == "/v1/audio/speech").filter(has_voice).count()
+        };
+        (ordered("af_heart"), ordered("am_adam"))
+    };
+    assert_eq!(play(1).await, (1, 0));
+    assert_eq!(play(2).await, (1, 0), "what was heard before is played again");
+
+    let voice =
+        VoiceRef { connection_id: app.bootstrap().settings.dubbing.service.connection_id, voice_id: "am_adam".into() };
+    let speaker_id = app.add_speaker("session".into(), "Tom".into()).await.unwrap().id;
+    let patch = SpeakerPatch { voice: Some(voice), ..Default::default() };
+    app.update_speaker(speaker_id.clone(), patch).await.unwrap();
+    let patch = SegmentPatch { speaker_id: Some(speaker_id), ..Default::default() };
+    app.update_segment("line".into(), patch).await.unwrap();
+    assert_eq!(play(3).await, (1, 1));
     app.close().await;
 }
 
