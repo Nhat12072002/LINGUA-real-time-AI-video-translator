@@ -1,6 +1,7 @@
 //! Knows the connections and creates the services that the settings ask for.
 
 use crate::voices::Listed;
+use async_trait::async_trait;
 use lingua_engine::ports::{Service, Services};
 use lingua_local::runtime::{self, LocalRuntime, TranslationJob};
 use lingua_providers::network::is_loopback;
@@ -244,6 +245,7 @@ impl Desk {
     }
 }
 
+#[async_trait]
 impl Services for Desk {
     fn recognizer(&self, settings: &Settings) -> AppResult<Service<dyn SpeechRecognizer>> {
         let choice = &settings.recognition.service;
@@ -302,6 +304,11 @@ impl Services for Desk {
 
     fn speaker_identifier(&self, _: &Settings) -> Option<Arc<dyn SpeakerIdentifier>> {
         self.runtime.speaker_identifier()
+    }
+
+    /// Everything else is in memory only as long as somebody uses it.
+    async fn release(&self) {
+        self.runtime.release().await;
     }
 }
 

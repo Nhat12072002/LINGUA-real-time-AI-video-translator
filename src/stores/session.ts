@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { ipc } from "@/lib/ipc";
 import { showError } from "@/lib/notify";
-import type { EngineStatus } from "@/types";
+import type { EngineStatus, SpeakerProfile, TranscriptSegment } from "@/types";
 import { applyEvent, getBackend, isActive, patchBackend, useBackend } from "./backend";
 import { settingsSaved } from "./settings";
 
@@ -55,6 +55,16 @@ export async function stopSession(): Promise<boolean> {
   const { status } = getBackend();
   if (!isActive(status) || status.state === "stopping" || hasJustSwitched()) return false;
   return run(ipc.stopSession, { ...status, state: "stopping", detail: null });
+}
+
+/** Takes over a line that the backend has saved. When only the history still knows it, no event tells about it. */
+export const lineSaved = (segment: TranscriptSegment) =>
+  patchBackend(applyEvent(getBackend(), { type: "segment", segment }));
+
+export function speakerSaved(speaker: SpeakerProfile) {
+  const others = getBackend().speakers.filter((known) => known.id !== speaker.id);
+  const speakers = [...others, speaker].sort((a, b) => a.number - b.number);
+  patchBackend(applyEvent(getBackend(), { type: "speakers", speakers }));
 }
 
 export interface SessionControl {

@@ -36,8 +36,9 @@ Rules that hold everywhere:
 - The user can correct a line at every moment, also while a machine works on it (`session/correct.rs` says what a correction means then). No machine changes what the user has typed. A result does not count, and neither does an error, when the line has other words by now.
 - A voice line is kept in memory so that it can be played again. It is kept only when it is complete, and only as long as its line has the same translation and the same voice.
 - Long work takes a `CancellationToken`. STOP cancels everything that belongs to the session.
-- A stage that fails marks its line and reports the error. The stages before it keep working.
-- A provider that needs the user (wrong key, no credit, missing model) is not asked again for 30 seconds, so a long film does not produce hundreds of errors.
+- A stage that fails marks its line and reports the error. The stages before it keep working. The subtitles never depend on the voice, not even at the start. A voice or a translation that could not be reached is opened again every few seconds.
+- A provider that needs the user (wrong key, no credit, missing model) is not asked again for 30 seconds, so a long film does not produce hundreds of errors. This counts for each voice separately.
+- Changed settings take effect while the session runs. A new recogniser or translator is loaded beside the old one, which works until the new one is ready (`session/reconfigure.rs`). What the user forbids does not wait for that, not even during the start: `Session::apply` silences a voice that is not wanted any more, `Voice::open` gives up one that is still loading, and `Session::patiently`, through which every line goes to its service, gives up every request to an online service as soon as only this computer is allowed.
 - The text of a line that is still being spoken is only shown when recognition runs on this computer and has time to spare. A cloud service would charge for every attempt.
 - A line ends with a pause, and a pause has to last for a while before it counts. LINGUA uses that time: with local models it recognises and translates the line as soon as the pause begins, and keeps the result when nobody says another word.
 - Somebody who speaks without a pause must not keep everybody waiting. From a certain age on, a line therefore also ends where the voice dips for 160 ms, as it does between two parts of a sentence (`Segmenter`). How deep the dip has to be depends on the loudness of the line itself, because with music in the background no moment is silent. The older the line, the less is enough. Only a line without any dip is cut at its quietest moment when it reaches the longest age, perhaps inside a word. Its unfinished sentence moves to the next line then.
@@ -144,6 +145,8 @@ The quick translation (`lingua-local/src/translation/quick`) reads the files of 
 `AutomaticTranslator` chooses for every line. The quick models translate where they are good enough for the latency mode, and the large model translates the rest and every line with a term of the glossary. It is loaded in the background when such a line may come, so that nobody waits for it at the start.
 
 `LiveModel` writes the draft of a line. It is optional: `ServiceState::optional_models` names a model that would help but is not needed, and a session starts without it.
+
+`LocalRuntime` keeps the models in memory, so that the next start is quick. When the user does not want that, `Engine::free_memory` frees them as soon as nothing works with them: after a session or a voice sample, after a start that was cancelled or has failed, and when the user switches the option off. The lines of a finished session stay in the engine until another session has started, but without the services that have worked on them.
 
 While a session runs, LINGUA asks Windows for a priority above normal and for full speed (`lingua-engine/src/priority.rs`). Otherwise Windows treats a program behind a full-screen video as unimportant and slows it down.
 

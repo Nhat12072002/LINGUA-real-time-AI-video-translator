@@ -13,12 +13,12 @@ use lingua_audio::playback::{PlayerEvent, VoiceLine};
 use lingua_audio::volume::{MUTED_LEVEL, VolumeTarget};
 use lingua_providers::{SpeechRequest, SpeechSynthesizer};
 use lingua_types::{
-    AppError, AppResult, CaptureSource, ErrorCode, Gender, OriginalAudio, Settings, SpeakerProfile, VoiceRef,
-    VoiceStatus, find_language,
+    ActiveService, AppError, AppResult, CaptureSource, ErrorCode, Gender, LOCAL_CONNECTION_ID, OriginalAudio, Settings,
+    SpeakerProfile, VoiceRef, VoiceStatus, WINDOWS_CONNECTION_ID, find_language,
 };
 use std::collections::HashMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::{Semaphore, mpsc};
 use tokio_util::sync::CancellationToken;
@@ -34,11 +34,12 @@ const LONGEST_VOICE_S: usize = 60;
 
 pub(crate) struct Voice {
     pub service: Service<dyn SpeechSynthesizer>,
-    /// Voices that speak the target language.
-    voices: Vec<lingua_types::Voice>,
+    /// Everything that the service offers, also what is not installed or speaks another language.
+    voices: Mutex<Arc<[lingua_types::Voice]>>,
     language: String,
     slots: Semaphore,
-    breaker: Breaker,
+    /// One for each voice. When the provider has lost one of them, the others can still speak.
+    breakers: Mutex<HashMap<String, Arc<Breaker>>>,
     messages: mpsc::UnboundedSender<Message>,
     cancel: CancellationToken,
     /// The chosen playback device cannot be used, so the default one plays.
@@ -80,13 +81,21 @@ struct Audio {
 }
 
 impl Voice {
-    /// Loads the voice, opens the playback device and starts to wait for lines.
+    /// Loads the voice, opens the playback device and starts to wait for lines. Gives up as soon as the
+    /// user does not want to hear it any more.
     pub async fn open(session: &Arc<Session>, service: Service<dyn SpeechSynthesizer>) -> AppResult<Arc<Self>> {
+        tokio::select! {
+            biased;
+            () = unwanted(session, &service.info) => Err(AppError::cancelled()),
+            voice = Self::load(session, service.clone()) => voice,
+        }
+    }
+
+    async fn load(session: &Arc<Session>, service: Service<dyn SpeechSynthesizer>) -> AppResult<Arc<Self>> {
         let settings = session.settings();
         let language = settings.translation.target_language.clone();
-        let mut voices = service.worker.voices().await?;
-        voices.retain(|v| v.installed && v.speaks(&language));
-        if voices.is_empty() {
+        let voices = service.worker.voices().await?;
+        if !voices.iter().any(|v| v.installed && v.speaks(&language)) {
             let name = find_language(&language).map_or(language.as_str(), |l| l.name);
             let message = format!("{} has no voice for {name}.", service.info.name);
             // The languages of an online provider depend on its model.
@@ -101,9 +110,9 @@ impl Voice {
         let voice = Arc::new(Self {
             slots: Semaphore::new(if service.info.is_local { 1 } else { CLOUD_REQUESTS }),
             service,
-            voices,
+            voices: Mutex::new(voices.into()),
             language,
-            breaker: Breaker::default(),
+            breakers: Mutex::default(),
             messages: messages.clone(),
             cancel: session.cancel.child_token(),
             is_replaced: AtomicBool::new(false),
@@ -115,7 +124,7 @@ impl Voice {
             blocking(move || {
                 sound.open_voice(device, Box::new(move |event| drop(messages.send(Message::Player(event)))))
             }),
-            voice.service.worker.prepare(&first.voice_id),
+            async { if let Some(v) = first { voice.service.worker.prepare(&v.voice_id).await } else { Ok(()) } },
         )?;
         let speaker = Speaker {
             session: session.clone(),
@@ -157,6 +166,31 @@ impl Voice {
         self.send(Message::SettingsChanged);
     }
 
+    fn voices(&self) -> Arc<[lingua_types::Voice]> {
+        self.voices.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Whether the voice for the language, as the user has chosen it, is in the list of this service.
+    pub fn knows_choice(&self, settings: &Settings) -> bool {
+        let chosen = settings.dubbing.voices.get(&self.language);
+        let own = chosen.filter(|voice| voice.connection_id == self.service.info.connection_id);
+        own.is_none_or(|own| self.voices().iter().any(|voice| voice.reference() == *own))
+    }
+
+    /// More voices were installed, or the user has named one by its id. All others go on speaking.
+    pub async fn look_again(&self, session: &Session, settings: &Settings) {
+        let voices = async { session.ports.services.synthesizer(settings)?.worker.voices().await };
+        let found = tokio::select! {
+            biased;
+            () = unwanted(session, &self.service.info) => return,
+            found = voices => found,
+        };
+        match found {
+            Ok(voices) => *self.voices.lock().unwrap_or_else(|e| e.into_inner()) = voices.into(),
+            Err(error) => tracing::warn!(%error, "the new voices are not known"),
+        }
+    }
+
     /// True while the default playback device stands in for the chosen one.
     pub fn is_replaced(&self) -> bool {
         self.is_replaced.load(Ordering::Relaxed)
@@ -171,19 +205,31 @@ impl Voice {
     pub fn cast(&self, speakers: &mut SpeakerTracker, settings: &Settings) -> bool {
         let preferred = settings.dubbing.voices.get(&self.language);
         let mode = settings.recognition.latency_mode;
-        settings.dubbing.auto_assign && speakers.cast(&self.voices, &self.language, preferred, mode)
+        settings.dubbing.auto_assign && speakers.cast(&self.voices(), &self.language, preferred, mode)
     }
 
-    /// The voice of a line: that of the speaker, else the one the user prefers.
-    fn choose(&self, speaker: Option<&SpeakerProfile>, settings: &Settings) -> VoiceRef {
-        let usable = |v: &&VoiceRef| self.voices.iter().any(|known| known.reference() == **v);
+    /// The voice of a line: that of the speaker, else the one the user prefers, else any.
+    fn choose(&self, speaker: Option<&SpeakerProfile>, settings: &Settings) -> Option<VoiceRef> {
+        let all = self.voices();
+        let can_speak = |v: &lingua_types::Voice| v.installed && v.speaks(&self.language);
+        let usable = |wanted: &&VoiceRef| match all.iter().find(|v| v.reference() == **wanted) {
+            Some(voice) => can_speak(voice),
+            None => self.takes_any_id() && wanted.connection_id == self.service.info.connection_id,
+        };
         let own = speaker.filter(|s| settings.dubbing.auto_assign || s.voice_locked).and_then(|s| s.voice.as_ref());
         let preferred = settings.dubbing.voices.get(&self.language);
-        own.filter(usable).or(preferred.filter(usable)).cloned().unwrap_or_else(|| {
-            let all: Vec<_> = self.voices.iter().collect();
-            let mode = settings.recognition.latency_mode;
-            pick_voice(&all, Gender::Unknown, None, &HashMap::new(), mode).unwrap_or_else(|| self.voices[0].reference())
-        })
+        let mode = settings.recognition.latency_mode;
+        let any = || {
+            let voices: Vec<_> = all.iter().filter(|v| can_speak(v)).collect();
+            pick_voice(&voices, Gender::Unknown, None, &HashMap::new(), mode)
+        };
+        own.filter(usable).or(preferred.filter(usable)).cloned().or_else(any)
+    }
+
+    /// Whether the user can enter the id of a voice that is not in the list. A server may know more voices
+    /// than it lists. The lists of this computer are complete.
+    fn takes_any_id(&self) -> bool {
+        ![LOCAL_CONNECTION_ID, WINDOWS_CONNECTION_ID].contains(&self.service.info.connection_id.as_str())
     }
 
     /// What the line says now, and whose voice it has. `None` when there is nothing to say.
@@ -198,10 +244,15 @@ impl Voice {
             // Dots alone make no sound, and some services take money for them.
             text: line.translated_text.clone().filter(|t| t.chars().any(char::is_alphanumeric))?,
             language: self.language.clone(),
-            voice_id: self.choose(speaker, settings).voice_id,
+            voice_id: self.choose(speaker, settings)?.voice_id,
             tuning,
         };
         Some((request, line.id.clone(), line.end_ms))
+    }
+
+    fn breaker(&self, voice_id: &str) -> Arc<Breaker> {
+        let mut breakers = self.breakers.lock().unwrap_or_else(|e| e.into_inner());
+        breakers.entry(voice_id.to_owned()).or_default().clone()
     }
 
     /// Generates the voice of one line and passes the audio on as it arrives.
@@ -220,8 +271,9 @@ impl Voice {
         });
         let _busy = session.board.busy(Work::GeneratingVoice);
         let started = Instant::now();
+        let breaker = self.breaker(&request.voice_id);
         let mut stream = session
-            .patiently(&self.breaker, self.service.info.is_local, line_end_ms, || {
+            .patiently(&breaker, self.service.info.is_local, line_end_ms, || {
                 let (worker, request, cancel) = (self.service.worker.clone(), request.clone(), cancel.clone());
                 async move { worker.synthesize(&request, &cancel).await }
             })
@@ -270,6 +322,17 @@ impl Voice {
         }
         Ok(())
     }
+}
+
+/// Whether the user wants to hear this service. An online one must be silent when nothing may leave this
+/// computer.
+pub(super) fn is_wanted(service: &ActiveService, settings: &Settings) -> bool {
+    settings.features.voice && (service.is_local || !settings.privacy.local_only)
+}
+
+/// Completes when the user does not want to hear it any more.
+async fn unwanted(session: &Session, service: &ActiveService) {
+    let _ = session.settings.subscribe().wait_for(|settings| !is_wanted(service, settings)).await;
 }
 
 fn schedule_config(settings: &Settings) -> ScheduleConfig {

@@ -2,13 +2,14 @@ use crate::board::Board;
 use crate::ports::Ports;
 use crate::priority::Priority;
 use crate::recordings::Recordings;
-use crate::session::Session;
+use crate::session::{Renewal, Session};
 use lingua_types::{
     AppError, AppResult, EngineState, EngineStatus, GlossaryEntry, PreviewState, SegmentPatch, Settings, SpeakerPatch,
     SpeakerProfile, TranscriptSegment,
 };
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 /// Time to finish the text of lines that were heard before STOP.
@@ -36,10 +37,21 @@ struct State {
     session: Option<Arc<Session>>,
     /// Present while the session runs.
     running: Option<Priority>,
-    /// Gives up a start that is still loading.
-    starting: Option<CancellationToken>,
+    /// Present while a session is being opened.
+    starting: Option<Start>,
     /// The voice sample that plays beside the session.
     sample: PreviewState,
+    /// Ends the freeing of memory, when a session needs the models again.
+    freeing: CancellationToken,
+}
+
+struct Start {
+    /// Gives it up while it is still loading.
+    cancel: CancellationToken,
+    /// Those of the new session. What the user forbids holds at once.
+    settings: watch::Sender<Arc<Settings>>,
+    /// What else has changed meanwhile. The session may have looked for its services before that.
+    renewals: Vec<Renewal>,
 }
 
 impl Engine {
@@ -53,6 +65,7 @@ impl Engine {
             running: None,
             starting: None,
             sample: PreviewState::Stopped,
+            freeing: CancellationToken::new(),
         };
         Self(Arc::new(Inner {
             ports,
@@ -77,6 +90,7 @@ impl Engine {
 
     /// Loads everything and starts to listen. Does nothing when LINGUA already listens.
     pub async fn start(&self) -> AppResult<EngineStatus> {
+        std::mem::take(&mut self.state().freeing).cancel();
         let _gate = self.0.gate.lock().await;
         let cancel = CancellationToken::new();
         let (settings, glossary) = {
@@ -84,18 +98,16 @@ impl Engine {
             if state.running.is_some() {
                 return Ok(self.status());
             }
-            state.starting = Some(cancel.clone());
-            // The lines of the last session make room for the new ones.
-            state.session = None;
-            (state.settings.clone(), state.glossary.clone())
+            let settings = watch::Sender::new(Arc::new(state.settings.clone()));
+            state.starting = Some(Start { cancel: cancel.clone(), settings: settings.clone(), renewals: vec![] });
+            (settings, state.glossary.clone())
         };
-        self.0.recordings.clear();
         self.0.board.reset();
         self.0.board.update(|s| {
             *s = EngineStatus {
                 state: EngineState::Starting,
                 detail: Some("Getting everything ready".into()),
-                features: settings.features,
+                features: settings.borrow().features,
                 ..Default::default()
             }
         });
@@ -108,13 +120,16 @@ impl Engine {
             opened = Session::open(ports, board, self.0.recordings.clone(), settings, glossary) => opened,
         };
         let mut state = self.state();
-        state.starting = None;
+        let renewals = state.starting.take().map(|start| start.renewals).unwrap_or_default();
         match opened {
             Ok(session) => {
+                // The lines of the last session make room for the new ones. Until here the user still sees them.
+                self.0.recordings.clear();
                 state.session = Some(session.clone());
                 state.running = Some(priority);
                 // Changes that were made while the models loaded.
                 session.apply(state.settings.clone());
+                renewals.into_iter().for_each(|renewal| session.renew(renewal));
                 session.sample(state.sample);
                 session.book().glossary = state.glossary.clone();
                 self.supervise(session);
@@ -123,6 +138,8 @@ impl Engine {
             Err(error) => {
                 let error = (!error.is_cancelled()).then_some(error);
                 self.0.board.rest(state.settings.features, error.clone());
+                drop(state);
+                self.free_memory();
                 error.map_or_else(|| Ok(self.status()), Err)
             }
         }
@@ -137,12 +154,14 @@ impl Engine {
                 error = session.failed() => error,
             };
             engine.end(PATIENCE, Some((session, error))).await;
+            engine.free_memory();
         });
     }
 
     /// Stops listening and speaking at once. Returns when the last lines are finished.
     pub async fn stop(&self) -> EngineStatus {
         self.end(PATIENCE, None).await;
+        self.free_memory();
         self.status()
     }
 
@@ -152,8 +171,12 @@ impl Engine {
     }
 
     async fn end(&self, patience: Duration, failure: Option<(Arc<Session>, AppError)>) {
-        if let Some(starting) = &self.state().starting {
-            starting.cancel();
+        {
+            let mut state = self.state();
+            std::mem::take(&mut state.freeing).cancel();
+            if let Some(start) = &state.starting {
+                start.cancel.cancel();
+            }
         }
         // First come, first served: a start that was asked for later is not affected.
         let _gate = self.0.gate.lock().await;
@@ -168,36 +191,57 @@ impl Engine {
             s.detail = Some("Finishing the last lines".into());
         });
         session.close(patience).await;
-        let keep = self.state().settings.performance.keep_models_loaded;
-        if !keep {
-            session.release().await;
-        }
         let mut state = self.state();
         state.running = None;
         self.0.board.rest(state.settings.features, error);
     }
 
+    /// Frees the memory of the models on this computer, unless the user wants to keep them there or
+    /// something works with them. Returns at once, and nothing has to wait for it: a model that is
+    /// loading can be freed only when it is ready.
+    pub fn free_memory(&self) {
+        let (engine, needed) = (self.clone(), self.state().freeing.clone());
+        tokio::spawn(needed.run_until_cancelled_owned(async move {
+            let _gate = engine.0.gate.lock().await;
+            let can_go = {
+                let state = engine.state();
+                let is_idle = state.running.is_none() && state.sample == PreviewState::Stopped;
+                is_idle && !state.settings.performance.keep_models_loaded
+            };
+            if can_go {
+                engine.0.ports.services.release().await;
+            }
+        }));
+    }
+
     /// Changed settings take effect at once, also in a running session.
     pub fn apply(&self, settings: &Settings) {
         let mut state = self.state();
-        let old = std::mem::replace(&mut state.settings, settings.clone()).dubbing;
-        match &state.session {
-            Some(session) if state.running.is_some() => session.apply(settings.clone()),
-            _ if state.starting.is_none() => self.0.board.preset(settings.features),
-            _ => {}
+        let before = std::mem::replace(&mut state.settings, settings.clone());
+        match (&state.starting, &state.session) {
+            (Some(start), _) => drop(start.settings.send_replace(Arc::new(settings.clone()))),
+            (None, Some(session)) if state.running.is_some() => session.apply(settings.clone()),
+            (None, _) => self.0.board.preset(settings.features),
         }
-        let new = &settings.dubbing;
+        drop(state);
+        if before.performance.keep_models_loaded && !settings.performance.keep_models_loaded {
+            self.free_memory();
+        }
+        let (old, new) = (&before.dubbing, &settings.dubbing);
         if (&old.service, old.auto_assign, &old.voices) != (&new.service, new.auto_assign, &new.voices) {
             // The lines have other voices now.
             self.0.recordings.clear();
         }
     }
 
-    /// Something about a connection changed that the settings do not show: its key, its
-    /// address, or a model that was installed. The running session creates its services again.
-    pub fn renew(&self, connection_id: &str) {
-        if let Some(session) = self.session() {
-            session.renew(connection_id);
+    /// Something changed that the settings do not show. The running session creates the services again
+    /// that it concerns.
+    pub fn renew(&self, renewal: Renewal) {
+        let mut state = self.state();
+        if let Some(start) = &mut state.starting {
+            start.renewals.push(renewal);
+        } else if let Some(session) = &state.session {
+            session.renew(renewal);
         }
     }
 
@@ -234,6 +278,10 @@ impl Engine {
         state.sample = sample;
         if let Some(session) = &state.session {
             session.sample(sample);
+        }
+        drop(state);
+        if sample == PreviewState::Stopped {
+            self.free_memory();
         }
     }
 

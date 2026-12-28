@@ -39,7 +39,7 @@ pub struct LocalRuntime {
 }
 
 /// Services that already exist. The models inside may be loaded or not.
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Kept {
     threads: usize,
     recognizers: HashMap<RecognitionModel, Arc<LocalRecognizer>>,
@@ -48,6 +48,37 @@ struct Kept {
     students: Option<Arc<Students>>,
     voices: Option<Arc<LocalVoices>>,
     voice_prints: Option<Arc<VoicePrints>>,
+}
+
+impl Kept {
+    /// Frees the memory and closes the files. Waits for whoever works with a model.
+    async fn release(self) {
+        for recognizer in self.recognizers.into_values() {
+            recognizer.release().await;
+        }
+        if let Some(live) = self.live {
+            live.release().await;
+        }
+        if let Some(translator) = self.translator {
+            translator.release().await;
+        }
+        if let Some(students) = self.students {
+            students.release().await;
+        }
+        if let Some(voices) = self.voices {
+            voices.release().await;
+        }
+        if let Some(voice_prints) = self.voice_prints {
+            voice_prints.release().await;
+        }
+    }
+}
+
+/// Lets go of services. Freeing a large model takes a moment, and nobody should have to wait for that.
+fn let_go<T: Send + 'static>(services: impl IntoIterator<Item = T>) {
+    for service in services {
+        std::thread::spawn(move || drop(service));
+    }
 }
 
 /// A service together with the name of the model behind it.
@@ -101,7 +132,7 @@ impl LocalRuntime {
         let threads = threads.map_or_else(recommended_threads, usize::from).max(1);
         let mut kept = self.kept();
         if kept.threads != threads {
-            *kept = Kept { threads, ..Default::default() };
+            let_go([std::mem::replace(&mut *kept, Kept { threads, ..Default::default() })]);
         }
     }
 
@@ -122,7 +153,7 @@ impl LocalRuntime {
         let mut kept = self.kept();
         let threads = kept.threads;
         // A model that is not chosen any more must not stay in memory.
-        kept.recognizers.retain(|m, _| candidates.contains(m));
+        let_go(kept.recognizers.extract_if(|m, _| !candidates.contains(m)));
         let mut recognizers = vec![];
         for model in candidates {
             let folder = self.models.folder(model.id())?;
@@ -143,7 +174,13 @@ impl LocalRuntime {
         self.translation_obstacle(job).map_or(Ok(()), |o| Err(o.error))?;
         let chosen = chosen_translator(job.model)?;
         let students = self.students().filter(|s| chosen != Some(TRANSLATION_MODEL) && reaches(s.packs(), job));
-        let large = if chosen == Some(QUICK) { None } else { self.large_translator() };
+        let large = if chosen == Some(QUICK) {
+            // A model that is not chosen any more must not stay in memory.
+            let_go(self.kept().translator.take());
+            None
+        } else {
+            self.large_translator()
+        };
         let name = name_of(TRANSLATION_MODEL);
         let quick = |students| Arc::new(QuickTranslator::new(students, job.source, job.target));
         Ok(match (students, large) {
@@ -263,51 +300,41 @@ impl LocalRuntime {
     pub fn keep_only(&self, jobs: &[ServiceKind]) {
         let mut kept = self.kept();
         if !jobs.contains(&ServiceKind::Recognition) {
-            kept.recognizers.clear();
-            kept.live = None;
+            let_go(kept.recognizers.drain());
+            let_go(kept.live.take());
         }
         // The quick models are small, and they also help a translator that is somewhere else.
         if !jobs.contains(&ServiceKind::Translation) {
-            kept.translator = None;
+            let_go(kept.translator.take());
         }
         if !jobs.contains(&ServiceKind::Speech) {
-            kept.voices = None;
+            let_go(kept.voices.take());
         }
+    }
+
+    /// Frees the memory of every model. The services stay, and load their model again when they are used.
+    pub async fn release(&self) {
+        let kept = self.kept().clone();
+        kept.release().await;
     }
 
     /// Closes the files of a model, so that it can be deleted.
     pub async fn close(&self, model_id: &str) {
-        let (recognizer, live, translator, students, voices, prints) = {
+        let closed = {
             let mut kept = self.kept();
-            let recognizer = RecognitionModel::from_id(model_id).and_then(|m| kept.recognizers.remove(&m));
+            let recognizer = RecognitionModel::from_id(model_id).and_then(|m| kept.recognizers.remove_entry(&m));
             let is = |kind| CATALOG.iter().any(|e| e.id == model_id && e.kind == kind);
-            (
-                recognizer,
-                kept.live.take_if(|_| is(LocalModelKind::InstantText)),
-                kept.translator.take_if(|_| is(LocalModelKind::Translation)),
-                kept.students.take_if(|_| is(LocalModelKind::QuickTranslation)),
-                kept.voices.take_if(|_| is(LocalModelKind::Voice)),
-                kept.voice_prints.take_if(|_| is(LocalModelKind::SpeakerIdentification)),
-            )
+            Kept {
+                threads: kept.threads,
+                recognizers: recognizer.into_iter().collect(),
+                live: kept.live.take_if(|_| is(LocalModelKind::InstantText)),
+                translator: kept.translator.take_if(|_| is(LocalModelKind::Translation)),
+                students: kept.students.take_if(|_| is(LocalModelKind::QuickTranslation)),
+                voices: kept.voices.take_if(|_| is(LocalModelKind::Voice)),
+                voice_prints: kept.voice_prints.take_if(|_| is(LocalModelKind::SpeakerIdentification)),
+            }
         };
-        if let Some(r) = recognizer {
-            r.release().await;
-        }
-        if let Some(l) = live {
-            l.release().await;
-        }
-        if let Some(t) = translator {
-            t.release().await;
-        }
-        if let Some(s) = students {
-            s.release().await;
-        }
-        if let Some(v) = voices {
-            v.release().await;
-        }
-        if let Some(p) = prints {
-            p.release().await;
-        }
+        closed.release().await;
     }
 }
 
@@ -770,6 +797,31 @@ mod tests {
     async fn local_voices_are_listed_before_they_are_installed() {
         let voices = runtime().voices(None, "vi", LatencyMode::Balanced).worker.voices().await.unwrap();
         assert!(!voices.is_empty() && voices.iter().all(|v| !v.installed && v.model_id.is_some()));
+    }
+
+    #[tokio::test]
+    async fn a_service_outlives_its_memory() {
+        let runtime = runtime();
+        let voices = || runtime.voices(None, "vi", LatencyMode::Balanced).worker;
+        let before = voices();
+        runtime.release().await;
+        assert!(Arc::ptr_eq(&before, &voices()));
+        runtime.close("supertonic-3").await;
+        assert!(!Arc::ptr_eq(&before, &voices()));
+    }
+
+    #[test]
+    fn nothing_is_kept_for_a_job_that_is_done_elsewhere() {
+        let runtime = runtime();
+        let voices = Arc::downgrade(&runtime.voices(None, "vi", LatencyMode::Balanced).worker);
+        runtime.keep_only(&[ServiceKind::Speech]);
+        assert!(voices.upgrade().is_some());
+        runtime.keep_only(&[ServiceKind::Recognition]);
+        let started = std::time::Instant::now();
+        while voices.upgrade().is_some() {
+            assert!(started.elapsed().as_secs() < 5, "the voices are still in memory");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
     }
 
     #[test]

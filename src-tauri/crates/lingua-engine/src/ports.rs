@@ -1,6 +1,7 @@
 //! What the engine needs from the outside. The application provides the real
 //! parts, the tests provide fakes.
 
+use async_trait::async_trait;
 use lingua_audio::capture::{AudioCapture, CaptureControl, CaptureStream, WasapiCapture};
 use lingua_audio::devices;
 use lingua_audio::playback::{Player, PlayerEvent, VoiceLine};
@@ -27,6 +28,7 @@ impl<T: ?Sized> Clone for Service<T> {
 
 /// Creates the services that the settings ask for. No call may block or use the
 /// network. Loading happens later in `prepare`.
+#[async_trait]
 pub trait Services: Send + Sync {
     fn recognizer(&self, settings: &Settings) -> AppResult<Service<dyn SpeechRecognizer>>;
     fn translator(&self, settings: &Settings) -> AppResult<Service<dyn Translator>>;
@@ -38,6 +40,8 @@ pub trait Services: Send + Sync {
     fn voice_detector(&self, settings: &Settings) -> AppResult<Box<dyn VoiceDetector>>;
     /// `None` when speakers cannot be told apart, because the model is not there.
     fn speaker_identifier(&self, settings: &Settings) -> Option<Arc<dyn SpeakerIdentifier>>;
+    /// Frees the memory of all models that were loaded. A service loads its model again when it is used.
+    async fn release(&self);
 }
 
 /// Receives everything the windows should know.

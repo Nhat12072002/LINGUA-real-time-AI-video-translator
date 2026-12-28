@@ -43,6 +43,8 @@ function useJobs(): Job[] {
     if (running && engine[job.service]) {
       return { ...job, provider, tone: "success", state: provider ? `In use: ${describe(provider)}` : "In use" };
     }
+    // The session goes on without it, whatever the last check said. It is loading, or a notice has told why.
+    if (running) return { ...job, provider, tone: "neutral", state: "Not available at the moment" };
     if (!state) return { ...job, provider, tone: "neutral", state: checking ? "Checking" : "Not checked" };
     if (state.ready) return { ...job, provider, tone: "success", state: provider ? `Ready: ${describe(provider)}` : "Ready" };
     return { ...job, provider, tone: "warning", state: state.problem?.message ?? "Not ready" };

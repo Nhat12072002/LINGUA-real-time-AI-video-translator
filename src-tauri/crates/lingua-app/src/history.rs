@@ -206,12 +206,13 @@ impl App {
             context: conversation.before(line.sequence, line.start_ms, count),
             glossary,
         };
-        service.worker.prepare().await?;
-        let translation = service.worker.translate(&request, &CancellationToken::new()).await?;
-        if !settings.performance.keep_models_loaded && !self.is_running(None) {
-            service.worker.release().await;
-        }
-        Some(translation.trim().to_owned())
+        let work = async {
+            service.worker.prepare().await?;
+            service.worker.translate(&request, &CancellationToken::new()).await
+        };
+        let translation = work.await;
+        self.0.engine.free_memory();
+        Some(translation?.trim().to_owned())
             .filter(|t| !t.is_empty())
             .ok_or_else(|| AppError::new(ErrorCode::InvalidResponse, "The provider returned an empty translation."))
     }

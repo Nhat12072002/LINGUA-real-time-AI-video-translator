@@ -1,7 +1,9 @@
 //! Models on this computer: the list, downloads and deletion.
 
 use crate::{App, blocking};
+use lingua_engine::Renewal;
 use lingua_engine::ports::Events;
+use lingua_local::{catalog, speech};
 use lingua_types::{
     AppError, AppEvent, AppResult, DownloadState, EngineState, ErrorCode, LOCAL_CONNECTION_ID, LocalModel,
     LocalModelKind, ServiceKind, ServiceState, Settings, SetupStatus,
@@ -29,11 +31,11 @@ impl App {
     pub async fn download_models(&self, ids: Vec<String>) -> AppResult<()> {
         let app = self.clone();
         let progress = Arc::new(move |progress: lingua_types::DownloadProgress| {
-            let installed = progress.state == DownloadState::Installed;
+            let installed = (progress.state == DownloadState::Installed).then(|| catalog::find(&progress.model_id));
             app.0.outbox.event(AppEvent::Download { progress });
-            if installed {
+            if let Some(model) = installed.flatten() {
                 // A running session can use the new model at once.
-                app.0.engine.renew(LOCAL_CONNECTION_ID);
+                app.0.engine.renew(Renewal::Model(model.kind));
             }
         });
         self.0.desk.runtime.models().download(&ids, progress)
@@ -50,7 +52,8 @@ impl App {
         let Some(model) = models.into_iter().find(|m| m.id == id) else {
             return Err(AppError::new(ErrorCode::NotFound, "LINGUA does not know this model."));
         };
-        if self.is_in_use(&model) {
+        // What an interrupted download has left can always go.
+        if model.installed && self.is_in_use(&model) {
             return Err(AppError::new(ErrorCode::InvalidInput, format!("{} is in use.", model.name))
                 .with_hint("Stop the translation first."));
         }
@@ -60,6 +63,8 @@ impl App {
         let translated = translates(&self.settings());
         let (store, deleted) = (self.0.desk.runtime.models().clone(), id.clone());
         let left = blocking(move || store.delete(&deleted).map(|()| store.list())).await?;
+        // Not earlier, because a model whose files are in use stays.
+        self.forget_model(&id).await?;
         self.change_settings(|settings| {
             // The quick translation needs a pack for the chosen languages.
             let was_last_pack = translated && !translates(settings);
@@ -73,6 +78,29 @@ impl App {
         })
         .await?;
         Ok(left)
+    }
+
+    /// Takes the model out of the local connection, and out of the voices that were chosen for a language.
+    async fn forget_model(&self, id: &str) -> AppResult<()> {
+        let _change = self.0.changes.lock().await;
+        if let Some(mut account) = self.0.desk.account(LOCAL_CONNECTION_ID) {
+            let models = &mut account.connection.models;
+            let before = models.clone();
+            for model in [&mut models.recognition, &mut models.translation, &mut models.speech] {
+                model.take_if(|model| model == id);
+            }
+            if *models != before {
+                let connection = account.connection.clone();
+                self.with_store(move |store| store.save_connection(&connection)).await?;
+                self.0.desk.put(account);
+                self.send_connections();
+            }
+        }
+        let mut settings = self.settings();
+        let is_of_model = |voice_id: &str| speech::Model::of_voice(voice_id).is_some_and(|model| model.id == id);
+        let voices = &mut settings.dubbing.voices;
+        voices.retain(|_, voice| voice.connection_id != LOCAL_CONNECTION_ID || !is_of_model(&voice.voice_id));
+        self.adopt(settings).await.map(drop)
     }
 
     fn is_in_use(&self, model: &LocalModel) -> bool {

@@ -1,3 +1,4 @@
+use crate::network;
 use crate::ports::Events;
 use lingua_types::{
     AppError, AppEvent, EngineState, EngineStatus, ErrorCode, Notice, NoticeLevel, OutputFeatures, PipelineActivity,
@@ -47,6 +48,9 @@ impl Board {
         let mut state = self.lock();
         let before = state.status.clone();
         edit(&mut state.status);
+        // The user may have moved on to services that do not need the internet.
+        let is_needed = network::is_needed(&state.status);
+        state.status.offline &= is_needed;
         if state.status != before {
             // Sent under the lock, so that the last event always shows the last state.
             self.events.event(AppEvent::Status { status: state.status.clone() });
@@ -131,14 +135,15 @@ impl Drop for Busy {
 mod tests {
     use super::*;
     use crate::testing::Recorder;
+    use lingua_types::ActiveService;
 
     #[test]
     fn only_changes_are_sent() {
         let events = Arc::new(Recorder::default());
         let board = Arc::new(Board::new(events.clone()));
-        board.update(|s| s.offline = false);
+        board.update(|s| s.detail = None);
         assert_eq!(events.count(), 0);
-        board.update(|s| s.offline = true);
+        board.update(|s| s.detail = Some("Getting everything ready".into()));
         {
             let _one = board.busy(Work::Translating);
             let _two = board.busy(Work::Translating);
@@ -146,6 +151,21 @@ mod tests {
         }
         assert_eq!(events.activity().translating, 0);
         assert_eq!(events.count(), 5);
+    }
+
+    #[test]
+    fn only_an_online_service_can_be_offline() {
+        let board = Board::new(Arc::new(Recorder::default()));
+        let offline = |is_local| {
+            let service = ActiveService { connection_id: "a".into(), name: "A".into(), model: None, is_local };
+            board.update(|s| s.translation = Some(service));
+            board.status().offline
+        };
+        board.update(|s| s.offline = true);
+        assert!(!offline(false));
+        board.update(|s| s.offline = true);
+        assert!(offline(false));
+        assert!(!offline(true));
     }
 
     #[test]

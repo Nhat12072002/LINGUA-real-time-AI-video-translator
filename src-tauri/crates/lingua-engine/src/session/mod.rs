@@ -27,12 +27,15 @@ use crate::ports::{Ports, Service};
 use crate::queue::{Heard, HeardQueue};
 use crate::recordings::Recordings;
 use crate::speakers::SpeakerTracker;
+use async_trait::async_trait;
 use lingua_audio::capture::{CaptureControl, CaptureStream};
-use lingua_providers::{Live, SpeakerIdentifier, SpeechRecognizer};
+use lingua_providers::{Live, RecognitionRequest, SpeakerIdentifier, SpeechRecognizer};
 use lingua_types::{
-    AppError, AppEvent, AppResult, CaptureInfo, CaptureSource, EngineState, ErrorCode, GlossaryEntry, PreviewState,
-    SegmentLatency, Settings, SpeakerProfile, TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceStatus,
+    AppError, AppEvent, AppResult, Capabilities, CaptureInfo, CaptureSource, EngineState, ErrorCode, GlossaryEntry,
+    OperatingMode, PreviewState, SegmentLatency, Settings, SpeakerProfile, TranscriptSegment, TranscriptionStatus,
+    TranslationStatus, VoiceStatus,
 };
+pub use reconfigure::Renewal;
 use sketch::Sketch;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
@@ -51,6 +54,8 @@ const RETRY: Duration = Duration::from_millis(1_500);
 /// After an error that needs the user, for example a wrong key, the provider is
 /// left alone for this long.
 const PAUSE_AFTER_REFUSAL: Duration = Duration::from_secs(30);
+/// Subtitles that are about to start wait this long for an online voice.
+const VOICE_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 500 } else { 10_000 });
 /// Older lines are forgotten. They are still in the database.
 const MAX_LINES: usize = 5_000;
 /// What LINGUA plays echoes in the room for a moment.
@@ -73,8 +78,8 @@ pub(crate) struct Session {
     tasks: TaskTracker,
     record: Mutex<lingua_types::Session>,
     settings: watch::Sender<Arc<Settings>>,
-    /// Connections that changed. Their services have to be created again.
-    stale: watch::Sender<Vec<String>>,
+    /// What has changed besides the settings and has not reached the services yet.
+    renewals: watch::Sender<Vec<Renewal>>,
     book: Mutex<Book>,
     stages: RwLock<Stages>,
     /// The error that ended the session.
@@ -104,6 +109,24 @@ pub(crate) struct Recognition {
     /// The spoken language that the user has chosen for it. The settings may name another one already
     /// that this recogniser does not know.
     pub language: Option<String>,
+}
+
+/// Stands in for the recogniser when the session is over.
+struct Nobody;
+
+#[async_trait]
+impl SpeechRecognizer for Nobody {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
+    }
+
+    async fn transcribe(
+        &self,
+        _: RecognitionRequest,
+        _: &CancellationToken,
+    ) -> AppResult<lingua_providers::Recognition> {
+        Err(AppError::cancelled())
+    }
 }
 
 /// An optional stage.
@@ -230,6 +253,11 @@ async fn blocking<T: Send + 'static>(job: impl FnOnce() -> AppResult<T> + Send +
     tokio::task::spawn_blocking(job).await.unwrap_or_else(|_| Err(AppError::internal("LINGUA ran into a problem.")))
 }
 
+/// Lets go of a service. Freeing a large model takes a moment, so it does not happen on an async task.
+fn retire<T: Send + 'static>(service: T) {
+    tokio::task::spawn_blocking(move || drop(service));
+}
+
 /// The source to open. A device that also plays LINGUA's voice cannot be used, because LINGUA would
 /// translate itself. The voice goes back to its chosen device as soon as it can, so this one counts too.
 fn listening_source(settings: &Settings, own_device: Option<&String>) -> (CaptureSource, Option<String>) {
@@ -259,25 +287,29 @@ fn wants_translation(settings: &Settings) -> bool {
 }
 
 impl Session {
-    /// Loads everything, opens the devices and starts to listen.
+    /// Loads everything, opens the devices and starts to listen. The services are those of the first
+    /// settings. Changes that arrive meanwhile are carried out as soon as the session runs.
     pub async fn open(
         ports: Ports,
         board: Arc<Board>,
         recordings: Arc<Recordings>,
-        settings: Settings,
+        changes: watch::Sender<Arc<Settings>>,
         glossary: Arc<[GlossaryEntry]>,
     ) -> AppResult<Arc<Self>> {
+        let settings = changes.borrow().clone();
         let services = &ports.services;
         let recognizer = services.recognizer(&settings)?;
         let detector = services.voice_detector(&settings)?;
         let translator = wants_translation(&settings).then(|| services.translator(&settings)).transpose()?;
-        let synthesizer = settings.features.voice.then(|| services.synthesizer(&settings)).transpose()?;
+        let synthesizer = settings.features.voice.then(|| services.synthesizer(&settings));
+        let speech = synthesizer.as_ref().and_then(|s| s.as_ref().ok()).map(|s| s.info.clone());
+        let needs_voice = settings.features.mode() == OperatingMode::VoiceDubbing;
         let identifier =
             settings.recognition.identify_speakers.then(|| services.speaker_identifier(&settings)).flatten();
         board.update(|s| {
             s.recognition = Some(recognizer.info.clone());
             s.translation = translator.as_ref().map(|t| t.info.clone());
-            s.speech = synthesizer.as_ref().map(|t| t.info.clone());
+            s.speech = speech.clone();
         });
 
         let name = |info: Option<&lingua_types::ActiveService>| info.map(|i| i.name.clone());
@@ -291,7 +323,7 @@ impl Session {
             features: settings.features,
             recognition_name: name(Some(&recognizer.info)),
             translation_name: name(translator.as_ref().map(|t| &t.info)),
-            speech_name: name(synthesizer.as_ref().map(|t| &t.info)),
+            speech_name: name(speech.as_ref()),
             started_at: unix_ms(),
             ended_at: None,
             duration_ms: 0,
@@ -313,8 +345,8 @@ impl Session {
             new_words: Notify::new(),
             tasks: TaskTracker::new(),
             record: Mutex::new(record),
-            settings: watch::Sender::new(Arc::new(settings)),
-            stale: watch::Sender::default(),
+            settings: changes,
+            renewals: watch::Sender::default(),
             book: Mutex::new(book),
             stages: RwLock::new(Stages {
                 recognition: Arc::new(Recognition {
@@ -337,24 +369,51 @@ impl Session {
         // From here on, every early return has to end what was started.
         let guard = session.cancel.clone().drop_guard();
 
-        let quick = sketch::wanted(&session, &session.settings());
+        let quick = sketch::wanted(&session, &settings);
         let (stream, (), (), translation, sketch, voice) = tokio::try_join!(
             session.open_capture(),
             recognizer.worker.prepare(),
-            async { if let Some(i) = identifier { i.prepare().await } else { Ok(()) } },
+            async {
+                if let Some(identifier) = identifier
+                    && let Err(error) = identifier.prepare().await
+                {
+                    session.board.problem("Speakers cannot be told apart", &error);
+                }
+                Ok(())
+            },
             optional(translator, Translation::open),
             async { Ok(Sketch::open(quick).await) },
-            optional(synthesizer, |s| Voice::open(&session, s)),
+            async {
+                let Some(service) = synthesizer else { return Ok(None) };
+                if needs_voice {
+                    return match Voice::open(&session, service?).await {
+                        Err(error) if !error.is_cancelled() => Err(error),
+                        // Also when the user does not want this voice any more.
+                        opened => Ok(Some(opened)),
+                    };
+                }
+                // The subtitles do not depend on it.
+                let opened = async {
+                    let service = service?;
+                    let limit = if service.info.is_local { Duration::MAX } else { VOICE_LIMIT };
+                    let message = format!("{} did not answer in time.", service.info.name);
+                    let late = AppError::new(ErrorCode::Timeout, message).with_hint("LINGUA tries again by itself.");
+                    tokio::time::timeout(limit, Voice::open(&session, service)).await.unwrap_or(Err(late))
+                };
+                Ok(Some(opened.await))
+            },
         )?;
         {
             let mut stages = session.stages_mut();
             stages.translation = translation.map_or(Slot::Off, Slot::On);
             stages.sketch = sketch;
-            stages.voice = voice.map_or(Slot::Off, Slot::On);
+        }
+        if let Some(voice) = voice {
+            session.put_voice(voice);
         }
         let live = recognizer.worker.listen().await?;
         guard.disarm();
-        session.run(stream, detector, live);
+        session.run(stream, detector, live, settings);
         Ok(session)
     }
 
@@ -363,6 +422,7 @@ impl Session {
         stream: CaptureStream,
         detector: Box<dyn lingua_providers::VoiceDetector>,
         live: Option<Live>,
+        opened_with: Arc<Settings>,
     ) {
         // Sound from before the models were ready is not part of the session.
         stream.begin();
@@ -387,7 +447,7 @@ impl Session {
         self.tasks.spawn(recognize::run(self.clone()));
         self.tasks.spawn(sketch::run(self.clone()));
         self.tasks.spawn(monitor::run(self.clone()));
-        self.tasks.spawn(reconfigure::run(self.clone(), self.settings()));
+        self.tasks.spawn(reconfigure::run(self.clone(), opened_with));
     }
 
     async fn open_capture(self: &Arc<Self>) -> AppResult<CaptureStream> {
@@ -432,7 +492,8 @@ impl Session {
         self.settings.borrow().clone()
     }
 
-    /// Takes effect right away, or as soon as new services are ready.
+    /// Takes effect right away, or as soon as new services are ready. A voice that the user does not want
+    /// any more never waits for that.
     pub fn apply(&self, settings: Settings) {
         self.settings.send_if_modified(|current| {
             let changed = **current != settings;
@@ -441,10 +502,56 @@ impl Session {
             }
             changed
         });
+        let settings = self.settings();
+        self.board.update(|s| s.features = settings.features);
+        let mut stages = self.stages_mut();
+        if let Slot::On(voice) = &stages.voice
+            && !voice::is_wanted(&voice.service.info, &settings)
+        {
+            voice.silence();
+            stages.voice = Slot::Off;
+            self.board.update(|s| s.speech = None);
+        }
     }
 
-    pub fn renew(&self, connection_id: &str) {
-        self.stale.send_modify(|stale| stale.push(connection_id.to_owned()));
+    /// Lets the voice speak that was opened. When there is none, the user learns why.
+    fn put_voice(&self, opened: AppResult<Arc<Voice>>) {
+        let mut stages = self.stages_mut();
+        // Not before the lock, or a change in between would find no voice to silence.
+        let settings = self.settings();
+        match opened {
+            Ok(voice) if voice::is_wanted(&voice.service.info, &settings) => {
+                stages.voice = Slot::On(voice.clone());
+                self.board.update(|s| s.speech = Some(voice.service.info.clone()));
+                drop(stages);
+                let mut book = self.book();
+                if voice.cast(&mut book.speakers, &settings) {
+                    self.publish_speakers(&book);
+                }
+            }
+            // The user has changed their mind while it was loading.
+            Ok(voice) => {
+                voice.silence();
+                self.board.update(|s| s.speech = None);
+            }
+            Err(error) => {
+                self.board.update(|s| s.speech = None);
+                // The settings for which it was given up also say who speaks instead.
+                if settings.features.voice && !error.is_cancelled() {
+                    self.board.problem("The voice is not available", &error);
+                    stages.voice = Slot::Broken(error);
+                }
+            }
+        }
+    }
+
+    /// Completes when the user has forbidden online services.
+    async fn forbidden(&self) {
+        let _ = self.settings.subscribe().wait_for(|s| s.privacy.local_only).await;
+    }
+
+    pub fn renew(&self, renewal: Renewal) {
+        self.renewals.send_modify(|all| all.push(renewal));
     }
 
     pub fn book(&self) -> MutexGuard<'_, Book> {
@@ -635,7 +742,8 @@ impl Session {
     }
 
     /// Runs a request. While the provider cannot be reached it is repeated for as
-    /// long as the result would still be useful.
+    /// long as the result would still be useful. An online service gets nothing any more from the moment on
+    /// in which the user forbids it, and what is on its way is given up.
     async fn patiently<T, F>(
         &self,
         breaker: &Breaker,
@@ -647,26 +755,42 @@ impl Session {
         F: Future<Output = AppResult<T>>,
     {
         breaker.check()?;
-        loop {
-            match request().await {
-                Err(error) if error.code == ErrorCode::Offline && self.clock.now_ms() - line_end_ms < PATIENCE_MS => {
-                    self.board.update(|s| s.offline = true);
-                    tokio::select! {
-                        _ = self.cancel.cancelled() => return Err(AppError::cancelled()),
-                        _ = tokio::time::sleep(RETRY) => {}
+        let work = async {
+            loop {
+                match request().await {
+                    Err(error)
+                        if error.code == ErrorCode::Offline && self.clock.now_ms() - line_end_ms < PATIENCE_MS =>
+                    {
+                        // A server on this computer that does not answer says nothing about the internet.
+                        if !is_local {
+                            self.board.update(|s| s.offline = true);
+                        }
+                        tokio::select! {
+                            _ = self.cancel.cancelled() => return Err(AppError::cancelled()),
+                            _ = tokio::time::sleep(RETRY) => {}
+                        }
                     }
-                }
-                Err(error) => {
-                    breaker.observe(&error);
-                    return Err(error);
-                }
-                Ok(value) => {
-                    if !is_local {
-                        self.board.update(|s| s.offline = false);
+                    Err(error) => {
+                        breaker.observe(&error);
+                        return Err(error);
                     }
-                    return Ok(value);
+                    Ok(value) => {
+                        if !is_local {
+                            self.board.update(|s| s.offline = false);
+                        }
+                        return Ok(value);
+                    }
                 }
             }
+        };
+        tokio::select! {
+            biased;
+            // This must not end the session like a wrong key does. A service on this computer may be loading.
+            () = self.forbidden(), if !is_local => {
+                Err(AppError::new(ErrorCode::ProviderFailed, "Online services are switched off.")
+                    .with_hint("Choose a service on this computer, or allow online services in Settings, under Privacy."))
+            }
+            result = work => result,
         }
     }
 
@@ -720,6 +844,7 @@ impl Session {
         }
         self.cancel.cancel();
         self.settle();
+        self.let_go();
         let record = {
             let book = self.book();
             let spoken = |l: &&TranscriptSegment| !l.original_text.is_empty();
@@ -756,17 +881,17 @@ impl Session {
         }
     }
 
-    /// Frees the memory of local models.
-    pub async fn release(&self) {
-        self.recognition().service.worker.release().await;
-        if let Some(identifier) = self.identifier() {
-            identifier.release().await;
-        }
-        if let Slot::On(translation) = self.translation() {
-            translation.service.worker.release().await;
-        }
-        if let Slot::On(voice) = self.voice() {
-            voice.service.worker.release().await;
-        }
+    /// The lines stay after the end, but the services that have worked on them must not stay in memory for that.
+    fn let_go(&self) {
+        let mut stages = self.stages_mut();
+        let service = Service { worker: Arc::new(Nobody) as _, info: stages.recognition.service.info.clone() };
+        let nobody = Stages {
+            recognition: Arc::new(Recognition { service, breaker: Breaker::default(), language: None }),
+            identifier: None,
+            translation: Slot::Off,
+            sketch: None,
+            voice: Slot::Off,
+        };
+        retire(std::mem::replace(&mut *stages, nobody));
     }
 }

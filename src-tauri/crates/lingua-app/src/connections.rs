@@ -3,6 +3,7 @@
 use crate::App;
 use crate::desk::{Account, descriptor, permit, provider};
 use crate::journal::unix_ms;
+use lingua_engine::Renewal;
 use lingua_engine::ports::Events;
 use lingua_local::runtime;
 use lingua_providers::ConnectionConfig;
@@ -104,7 +105,7 @@ impl App {
         .await?;
         self.0.desk.put(account.clone());
         self.send_connections();
-        self.0.engine.renew(&account.connection.id);
+        self.0.engine.renew(Renewal::Connection(account.connection.id.clone()));
         if account.connection.status == ConnectionStatus::Unknown {
             self.check_in_background(account.clone());
         }
@@ -118,6 +119,13 @@ impl App {
         if account.connection.builtin {
             let message = format!("{} belongs to LINGUA and cannot be deleted.", account.connection.name);
             return Err(AppError::new(ErrorCode::InvalidInput, message));
+        }
+        // Where nothing on this computer can take over, the session would go on with the deleted key.
+        let status = self.0.engine.status();
+        let in_use = [status.recognition, status.translation, status.speech];
+        if in_use.into_iter().flatten().any(|service| service.connection_id == id) {
+            let message = format!("{} is in use.", account.connection.name);
+            return Err(AppError::new(ErrorCode::InvalidInput, message).with_hint("Stop the translation first."));
         }
         let mut settings = self.settings();
         release(&mut settings, &id);

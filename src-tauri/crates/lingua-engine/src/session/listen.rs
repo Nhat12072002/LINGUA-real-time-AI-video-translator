@@ -89,10 +89,7 @@ fn run(session: &Arc<Session>, mut stream: CaptureStream, commands: &Receiver<Co
                     (ears.detector, ears.mode) = (detector, mode);
                     ears.configure();
                 }
-                Command::Write(live) => {
-                    ears.interrupt(session);
-                    ears.write_with(session, live);
-                }
+                Command::Write(live) => ears.write_with(session, live),
             }
         }
         match stream.events.recv_timeout(Duration::from_millis(50)) {
@@ -228,12 +225,18 @@ impl Ears {
         self.segmenter.skip_to(session.clock.now_ms());
     }
 
-    /// Lets another recogniser write along. The one before finishes its lines first.
+    /// Lets another recogniser write along. The one before finishes its lines first. A draft can begin
+    /// in the middle of a line, but a line has only one author.
     fn write_with(&mut self, session: &Arc<Session>, live: Option<Live>) {
+        let drafts = [self.writer.as_ref().map(|w| w.is_draft), live.as_ref().map(|l| l.is_draft)];
+        if drafts.contains(&Some(false)) {
+            self.interrupt(session);
+        }
         if let Some(writer) = self.writer.take() {
             // It may have found more lines than the ears.
             self.segmenter.count_from(writer.finish());
         }
+        self.segmenter.repeat();
         let first = self.segmenter.next_index();
         match live.map(|live| Writer::spawn(session, live, first)).transpose() {
             Ok(writer) => self.writer = writer,

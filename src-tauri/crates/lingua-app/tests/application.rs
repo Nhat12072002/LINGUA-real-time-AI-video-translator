@@ -14,6 +14,8 @@ use lingua_types::{
     OutputFeatures, PreviewState, ProviderKind, SegmentPatch, ServiceChoice, ServiceModels, Session, SessionQuery,
     SpeakerPatch, TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceRef, VoiceStatus,
 };
+use std::fs::File;
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -482,6 +484,81 @@ async fn a_sample_only_complains_about_the_device_when_it_was_cut_off() {
         });
         assert_eq!(complaint, expected);
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_provider_cannot_be_deleted_while_a_session_works_with_it() {
+    let (computer, server) = (Computer::new(vec![]), a_server().await);
+    let app = computer.open();
+    use_server(&app, &server, false).await;
+    let before = app.settings();
+    let id = before.recognition.service.connection_id.clone();
+    app.start_session().await.unwrap();
+    assert_eq!(app.delete_connection(id.clone()).await.unwrap_err().message, "My server is in use.");
+    assert_eq!(app.settings(), before);
+
+    app.stop_session().await;
+    app.delete_connection(id).await.unwrap();
+    assert_eq!(app.settings().recognition.service.connection_id, LOCAL_CONNECTION_ID);
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deleted_model_is_chosen_nowhere() {
+    let computer = Computer::new(vec![]);
+    let app = computer.open();
+    let local = |app: &App| app.bootstrap().connections.into_iter().find(|c| c.id == LOCAL_CONNECTION_ID).unwrap();
+    let before = local(&app);
+    let (whisper, hunyuan) = (Some("whisper-small".to_owned()), Some("hy-mt3-1.8b".to_owned()));
+    app.save_connection(ConnectionInput {
+        id: Some(before.id),
+        kind: before.kind,
+        name: before.name,
+        endpoint: None,
+        region: None,
+        timeout_ms: before.timeout_ms,
+        max_retries: before.max_retries,
+        models: ServiceModels { recognition: whisper.clone(), translation: hunyuan.clone(), speech: None },
+        api_key: None,
+    })
+    .await
+    .unwrap();
+    app.change_settings(|s| {
+        for (language, voice_id) in [("vi", "piper-vi-vais1000/vais1000"), ("en", "supertonic-3/F1")] {
+            let voice = VoiceRef { connection_id: LOCAL_CONNECTION_ID.into(), voice_id: voice_id.into() };
+            s.dubbing.voices.insert(language.into(), voice);
+        }
+    })
+    .await
+    .unwrap();
+
+    // It stays the choice as long as its files are in use.
+    let folder = app.paths().models().join("whisper-small.partial");
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = File::options().create_new(true).write(true).share_mode(1).open(folder.join("model")).unwrap();
+    assert!(app.delete_model("whisper-small".into()).await.unwrap_err().message.contains("in use"));
+    assert_eq!(local(&app).models.recognition, whisper);
+    drop(file);
+
+    app.delete_model("whisper-small".into()).await.unwrap();
+    app.delete_model("piper-vi-vais1000".into()).await.unwrap();
+    let models = local(&app).models;
+    assert_eq!((models.recognition, models.translation), (None, hunyuan));
+    assert_eq!(app.settings().dubbing.voices.into_keys().collect::<Vec<_>>(), ["en"]);
+    app.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_rest_of_a_download_can_be_removed_during_a_session() {
+    let (computer, server) = (Computer::new(vec![]), a_server().await);
+    let app = computer.open();
+    use_server(&app, &server, false).await;
+    let rest = app.paths().models().join("campplus.partial");
+    std::fs::create_dir_all(&rest).unwrap();
+    app.start_session().await.unwrap();
+    app.delete_model("campplus".into()).await.unwrap();
+    assert!(!rest.exists());
+    app.close().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
