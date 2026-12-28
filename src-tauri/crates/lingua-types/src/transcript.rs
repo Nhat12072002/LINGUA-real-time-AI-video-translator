@@ -112,6 +112,21 @@ pub struct TranscriptSegment {
     pub updated_at: i64,
 }
 
+impl TranscriptSegment {
+    /// Takes the translation of a line that looked like `asked` when the translator got it. When the
+    /// user has written something since then, his words stay and the answer is false. Counting the
+    /// revision is up to the caller.
+    pub fn accept_translation(&mut self, asked: &Self, translation: &str) -> bool {
+        if self.original_text != asked.original_text || self.translated_text != asked.translated_text {
+            return false;
+        }
+        self.translated_text = Some(translation.to_owned());
+        self.translation_status = TranslationStatus::Done;
+        self.error = None;
+        true
+    }
+}
+
 /// User correction of a stored line. `None` leaves a field alone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS, Default)]
 #[serde(rename_all = "camelCase", default)]

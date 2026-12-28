@@ -371,66 +371,9 @@ pub(crate) fn from_memory(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::NoWindows;
+    use crate::testing::{NoWindows, line, session, speaker};
     use lingua_engine::ports::Journal as _;
-    use lingua_types::{Gender, OutputFeatures, TranscriptionStatus, TranslationStatus, VoiceStatus};
     use std::cell::RefCell;
-
-    fn session(id: &str) -> Session {
-        Session {
-            id: id.into(),
-            title: "All applications".into(),
-            source_language: None,
-            target_language: "vi".into(),
-            capture_label: "All applications".into(),
-            features: OutputFeatures::default(),
-            recognition_name: None,
-            translation_name: None,
-            speech_name: None,
-            started_at: unix_ms(),
-            ended_at: None,
-            duration_ms: 0,
-            segment_count: 0,
-            word_count: 0,
-        }
-    }
-
-    fn line(session_id: &str, revision: u32, text: &str) -> TranscriptSegment {
-        TranscriptSegment {
-            id: format!("{session_id}/line"),
-            session_id: session_id.into(),
-            sequence: 1,
-            revision,
-            start_ms: 0,
-            end_ms: 1_000,
-            original_text: text.into(),
-            translated_text: None,
-            source_language: None,
-            target_language: "vi".into(),
-            speaker_id: None,
-            transcription_status: TranscriptionStatus::Final,
-            translation_status: TranslationStatus::Skipped,
-            voice_status: VoiceStatus::Off,
-            words: vec![],
-            error: None,
-            latency: Default::default(),
-            created_at: 1,
-            updated_at: 1,
-        }
-    }
-
-    fn speaker(session_id: &str, name: &str) -> SpeakerProfile {
-        SpeakerProfile {
-            id: format!("{session_id}/speaker"),
-            session_id: session_id.into(),
-            number: 1,
-            name: Some(name.into()),
-            voice_type: Gender::Unknown,
-            voice: None,
-            voice_locked: false,
-            speech_ms: 1_000,
-        }
-    }
 
     fn privacy(save_history: bool) -> PrivacySettings {
         PrivacySettings { save_history, ..Default::default() }

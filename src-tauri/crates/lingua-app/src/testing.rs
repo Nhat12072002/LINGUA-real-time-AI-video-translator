@@ -1,9 +1,13 @@
 //! Helpers for the tests of this crate.
 
+use crate::journal::unix_ms;
 use crate::{App, Paths, Surroundings, Windows};
 use lingua_engine::ports::WindowsSound;
 use lingua_store::MemoryKeyStore;
-use lingua_types::{AppEvent, AudioLevels};
+use lingua_types::{
+    AppEvent, AudioLevels, Gender, OutputFeatures, Session, SpeakerProfile, TranscriptSegment, TranscriptionStatus,
+    TranslationStatus, VoiceStatus,
+};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -37,5 +41,61 @@ impl TestApp {
 impl Drop for TestApp {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+pub fn session(id: &str) -> Session {
+    Session {
+        id: id.into(),
+        title: "All applications".into(),
+        source_language: None,
+        target_language: "vi".into(),
+        capture_label: "All applications".into(),
+        features: OutputFeatures::default(),
+        recognition_name: None,
+        translation_name: None,
+        speech_name: None,
+        started_at: unix_ms(),
+        ended_at: None,
+        duration_ms: 0,
+        segment_count: 0,
+        word_count: 0,
+    }
+}
+
+pub fn line(session_id: &str, revision: u32, text: &str) -> TranscriptSegment {
+    TranscriptSegment {
+        id: format!("{session_id}/line"),
+        session_id: session_id.into(),
+        sequence: 1,
+        revision,
+        start_ms: 0,
+        end_ms: 1_000,
+        original_text: text.into(),
+        translated_text: None,
+        source_language: None,
+        target_language: "vi".into(),
+        speaker_id: None,
+        transcription_status: TranscriptionStatus::Final,
+        translation_status: TranslationStatus::Skipped,
+        voice_status: VoiceStatus::Off,
+        words: vec![],
+        error: None,
+        latency: Default::default(),
+        created_at: 1,
+        updated_at: 1,
+    }
+}
+
+pub fn speaker(session_id: &str, name: &str) -> SpeakerProfile {
+    SpeakerProfile {
+        id: format!("{session_id}/speaker"),
+        session_id: session_id.into(),
+        number: 1,
+        name: Some(name.into()),
+        voice_type: Gender::Unknown,
+        voice: None,
+        voice_locked: false,
+        speech_ms: 1_000,
     }
 }

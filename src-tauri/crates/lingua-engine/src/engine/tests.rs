@@ -1019,7 +1019,12 @@ async fn a_line_of_the_last_session_takes_a_later_translation() {
     engine.stop().await;
     let line = engine.segments()[0].clone();
     assert!(engine.retranslate(&line.id).is_none());
-    let changed = engine.set_translation(&line.id, "Better").unwrap();
+    let changed = engine.set_translation(&line, "Better").unwrap();
     assert_eq!(changed.translated_text.as_deref(), Some("Better"));
     assert_eq!((changed.translation_status, changed.revision), (TranslationStatus::Done, line.revision + 1));
+
+    // The user was faster than the translator.
+    let by_hand = SegmentPatch { translated_text: Some("Mine".into()), ..Default::default() };
+    let mine = engine.edit(&line.id, &by_hand).unwrap();
+    assert_eq!(engine.set_translation(&changed, "Too late").unwrap(), mine);
 }

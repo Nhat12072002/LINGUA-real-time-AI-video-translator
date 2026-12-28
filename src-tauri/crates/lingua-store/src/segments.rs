@@ -60,6 +60,71 @@ pub(crate) fn speakers_of_session(db: &Connection, session_id: &str) -> DbResult
     Ok(statement.query_map([session_id], speaker)?.collect::<Result<_, _>>()?)
 }
 
+fn load(db: &Connection, id: &str) -> DbResult<TranscriptSegment> {
+    db.prepare_cached("SELECT * FROM segments WHERE id = ?1")?
+        .query_row([id], segment)
+        .map_err(|e| Failure::from(e).or_not_found("line"))
+}
+
+fn save(db: &Connection, segment: &TranscriptSegment) -> DbResult<()> {
+    // The line break keeps a search from matching across the two texts.
+    let search_text = format!(
+        "{}\n{}",
+        text::fold(&segment.original_text),
+        text::fold(segment.translated_text.as_deref().unwrap_or_default())
+    );
+    db.prepare_cached(
+        "INSERT INTO segments (id, session_id, sequence, revision, start_ms, end_ms, original_text,
+            translated_text, source_language, target_language, speaker_id, transcription_status,
+            translation_status, voice_status, words, error, recognition_ms, translation_ms, voice_ms,
+            subtitle_delay_ms, voice_delay_ms, created_at, updated_at, word_count, search_text)
+         VALUES (:id, :session_id, :sequence, :revision, :start_ms, :end_ms, :original_text,
+            :translated_text, :source_language, :target_language, :speaker_id, :transcription_status,
+            :translation_status, :voice_status, :words, :error, :recognition_ms, :translation_ms, :voice_ms,
+            :subtitle_delay_ms, :voice_delay_ms, :created_at, :updated_at, :word_count, :search_text)
+         ON CONFLICT (id) DO UPDATE SET session_id = excluded.session_id, sequence = excluded.sequence,
+            revision = excluded.revision, start_ms = excluded.start_ms, end_ms = excluded.end_ms,
+            original_text = excluded.original_text, translated_text = excluded.translated_text,
+            source_language = excluded.source_language, target_language = excluded.target_language,
+            speaker_id = excluded.speaker_id, transcription_status = excluded.transcription_status,
+            translation_status = excluded.translation_status, voice_status = excluded.voice_status,
+            words = excluded.words, error = excluded.error, recognition_ms = excluded.recognition_ms,
+            translation_ms = excluded.translation_ms, voice_ms = excluded.voice_ms,
+            subtitle_delay_ms = excluded.subtitle_delay_ms, voice_delay_ms = excluded.voice_delay_ms,
+            created_at = excluded.created_at, updated_at = excluded.updated_at,
+            word_count = excluded.word_count, search_text = excluded.search_text
+         WHERE excluded.revision >= segments.revision",
+    )?
+    .execute(named_params! {
+        ":id": segment.id,
+        ":session_id": segment.session_id,
+        ":sequence": segment.sequence,
+        ":revision": segment.revision,
+        ":start_ms": segment.start_ms,
+        ":end_ms": segment.end_ms,
+        ":original_text": segment.original_text,
+        ":translated_text": segment.translated_text,
+        ":source_language": segment.source_language,
+        ":target_language": segment.target_language,
+        ":speaker_id": segment.speaker_id,
+        ":transcription_status": Name(segment.transcription_status),
+        ":translation_status": Name(segment.translation_status),
+        ":voice_status": Name(segment.voice_status),
+        ":words": Json(&segment.words),
+        ":error": segment.error,
+        ":recognition_ms": segment.latency.recognition_ms,
+        ":translation_ms": segment.latency.translation_ms,
+        ":voice_ms": segment.latency.voice_ms,
+        ":subtitle_delay_ms": segment.latency.subtitle_delay_ms,
+        ":voice_delay_ms": segment.latency.voice_delay_ms,
+        ":created_at": segment.created_at,
+        ":updated_at": segment.updated_at,
+        ":word_count": text::count_words(&segment.original_text),
+        ":search_text": search_text,
+    })?;
+    Ok(())
+}
+
 fn load_speaker(db: &Connection, id: &str) -> DbResult<SpeakerProfile> {
     db.prepare_cached("SELECT * FROM speakers WHERE id = ?1")?
         .query_row([id], speaker)
@@ -73,71 +138,25 @@ impl Store {
         if segment.transcription_status == TranscriptionStatus::Partial {
             return Ok(());
         }
-        // The line break keeps a search from matching across the two texts.
-        let search_text = format!(
-            "{}\n{}",
-            text::fold(&segment.original_text),
-            text::fold(segment.translated_text.as_deref().unwrap_or_default())
-        );
-        self.write(|tx| {
-            tx.prepare_cached(
-                "INSERT INTO segments (id, session_id, sequence, revision, start_ms, end_ms, original_text,
-                    translated_text, source_language, target_language, speaker_id, transcription_status,
-                    translation_status, voice_status, words, error, recognition_ms, translation_ms, voice_ms,
-                    subtitle_delay_ms, voice_delay_ms, created_at, updated_at, word_count, search_text)
-                 VALUES (:id, :session_id, :sequence, :revision, :start_ms, :end_ms, :original_text,
-                    :translated_text, :source_language, :target_language, :speaker_id, :transcription_status,
-                    :translation_status, :voice_status, :words, :error, :recognition_ms, :translation_ms, :voice_ms,
-                    :subtitle_delay_ms, :voice_delay_ms, :created_at, :updated_at, :word_count, :search_text)
-                 ON CONFLICT (id) DO UPDATE SET session_id = excluded.session_id, sequence = excluded.sequence,
-                    revision = excluded.revision, start_ms = excluded.start_ms, end_ms = excluded.end_ms,
-                    original_text = excluded.original_text, translated_text = excluded.translated_text,
-                    source_language = excluded.source_language, target_language = excluded.target_language,
-                    speaker_id = excluded.speaker_id, transcription_status = excluded.transcription_status,
-                    translation_status = excluded.translation_status, voice_status = excluded.voice_status,
-                    words = excluded.words, error = excluded.error, recognition_ms = excluded.recognition_ms,
-                    translation_ms = excluded.translation_ms, voice_ms = excluded.voice_ms,
-                    subtitle_delay_ms = excluded.subtitle_delay_ms, voice_delay_ms = excluded.voice_delay_ms,
-                    created_at = excluded.created_at, updated_at = excluded.updated_at,
-                    word_count = excluded.word_count, search_text = excluded.search_text
-                 WHERE excluded.revision >= segments.revision",
-            )?
-            .execute(named_params! {
-                ":id": segment.id,
-                ":session_id": segment.session_id,
-                ":sequence": segment.sequence,
-                ":revision": segment.revision,
-                ":start_ms": segment.start_ms,
-                ":end_ms": segment.end_ms,
-                ":original_text": segment.original_text,
-                ":translated_text": segment.translated_text,
-                ":source_language": segment.source_language,
-                ":target_language": segment.target_language,
-                ":speaker_id": segment.speaker_id,
-                ":transcription_status": Name(segment.transcription_status),
-                ":translation_status": Name(segment.translation_status),
-                ":voice_status": Name(segment.voice_status),
-                ":words": Json(&segment.words),
-                ":error": segment.error,
-                ":recognition_ms": segment.latency.recognition_ms,
-                ":translation_ms": segment.latency.translation_ms,
-                ":voice_ms": segment.latency.voice_ms,
-                ":subtitle_delay_ms": segment.latency.subtitle_delay_ms,
-                ":voice_delay_ms": segment.latency.voice_delay_ms,
-                ":created_at": segment.created_at,
-                ":updated_at": segment.updated_at,
-                ":word_count": text::count_words(&segment.original_text),
-                ":search_text": search_text,
-            })?;
-            Ok(())
-        })
+        self.write(|tx| save(tx, segment))
     }
 
     pub fn segment(&self, id: &str) -> AppResult<TranscriptSegment> {
-        self.read(|db| {
-            db.prepare_cached("SELECT * FROM segments WHERE id = ?1")?
-                .query_row([id], segment)
-                .map_err(|e| Failure::from(e).or_not_found("line"))
+        self.read(|db| load(db, id))
+    }
+
+    /// Changes the line as it is now, so that two changes at the same time do not undo each other.
+    pub fn change_segment(&self, id: &str, edit: impl FnOnce(&mut TranscriptSegment)) -> AppResult<TranscriptSegment> {
+        self.write(|tx| {
+            let before = load(tx, id)?;
+            let mut line = before.clone();
+            edit(&mut line);
+            if line != before {
+                line.revision += 1;
+                line.updated_at = now_ms();
+                save(tx, &line)?;
+            }
+            Ok(line)
         })
     }
 
@@ -261,6 +280,20 @@ mod tests {
             store.save_segment(&version(revision, text)).unwrap();
             assert_eq!(store.segment(&line("s", 1).id).unwrap().translated_text.as_deref(), Some(want));
         }
+    }
+
+    #[test]
+    fn a_change_starts_from_the_line_as_it_is_now() {
+        let store = store_with(&["s"]);
+        store.save_segment(&line("s", 1)).unwrap();
+        let id = line("s", 1).id;
+        store.change_segment(&id, |line| line.original_text = "Goodbye".into()).unwrap();
+        let changed = store.change_segment(&id, |line| line.speaker_id = Some("Lan".into())).unwrap();
+        assert_eq!((changed.original_text.as_str(), changed.speaker_id.as_deref()), ("Goodbye", Some("Lan")));
+        assert_eq!((changed.revision, changed.updated_at > line("s", 1).updated_at), (3, true));
+        assert_eq!(store.segment(&id).unwrap(), changed);
+        assert_eq!(store.change_segment(&id, |_| {}).unwrap(), changed, "nothing has changed");
+        assert_eq!(store.change_segment("x", |_| {}).unwrap_err().code, ErrorCode::NotFound);
     }
 
     #[test]
