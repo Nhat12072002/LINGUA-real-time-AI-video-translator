@@ -1,12 +1,13 @@
 //! Helpers for the tests of this crate.
 
+use crate::desk::Account;
 use crate::journal::unix_ms;
 use crate::{App, Paths, Surroundings, Windows};
 use lingua_engine::ports::WindowsSound;
 use lingua_store::{MemoryKeyStore, Store};
 use lingua_types::{
-    AppEvent, AudioLevels, Gender, OutputFeatures, Session, SpeakerProfile, TranscriptSegment, TranscriptionStatus,
-    TranslationStatus, VoiceStatus,
+    AppEvent, AudioLevels, Connection, ConnectionStatus, Gender, OutputFeatures, ProviderKind, Secret, ServiceModels,
+    Session, SpeakerProfile, TranscriptSegment, TranscriptionStatus, TranslationStatus, VoiceStatus,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -48,6 +49,28 @@ impl TestApp {
 impl Drop for TestApp {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.folder);
+    }
+}
+
+/// A connection to a provider on the internet.
+pub(crate) fn account(id: &str, kind: ProviderKind) -> Account {
+    Account {
+        connection: Connection {
+            id: id.into(),
+            kind,
+            name: "Online".into(),
+            endpoint: None,
+            region: Some("westeurope".into()),
+            timeout_ms: 5_000,
+            max_retries: 0,
+            models: ServiceModels::default(),
+            has_key: true,
+            builtin: false,
+            status: ConnectionStatus::Ready,
+            status_message: None,
+            checked_at: None,
+        },
+        key: Some(Secret::new("sk-mine")),
     }
 }
 

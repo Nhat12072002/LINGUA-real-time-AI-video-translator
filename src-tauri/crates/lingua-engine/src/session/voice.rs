@@ -240,7 +240,9 @@ impl Voice {
         if all.is_empty() {
             return Err(AppError::new(ErrorCode::InvalidResponse, "The provider returned no audio."));
         }
-        session.recordings.put(&segment_id, Recording { samples: all.into(), rate: stream.rate });
+        let voice = VoiceRef { connection_id: self.service.info.connection_id.clone(), voice_id: request.voice_id };
+        let has_speed = self.service.worker.capabilities().speed;
+        session.recordings.put(&segment_id, Recording { samples: all.into(), rate: stream.rate, voice, has_speed });
         Ok(())
     }
 }

@@ -391,30 +391,17 @@ fn name_of(job: ServiceKind) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::TestApp;
-    use lingua_types::{ConnectionStatus, ServiceChoice, ServiceModels};
+    use crate::testing::{TestApp, account};
+    use lingua_types::ServiceChoice;
 
     #[tokio::test]
     async fn the_remembered_voices_are_those_of_the_chosen_model() {
         let test = TestApp::open();
         let desk = &test.app.0.desk;
-        let account = |speech: Option<&str>| Account {
-            connection: Connection {
-                id: "mine".into(),
-                kind: ProviderKind::OpenAi,
-                name: "OpenAI".into(),
-                endpoint: None,
-                region: None,
-                timeout_ms: 5_000,
-                max_retries: 0,
-                models: ServiceModels { speech: speech.map(Into::into), ..Default::default() },
-                has_key: true,
-                builtin: false,
-                status: ConnectionStatus::Ready,
-                status_message: None,
-                checked_at: None,
-            },
-            key: Some(Secret::new("sk-mine")),
+        let with_model = |speech: Option<&str>| {
+            let mut account = account("mine", ProviderKind::OpenAi);
+            account.connection.models.speech = speech.map(Into::into);
+            account
         };
         let settings = |model: Option<&str>| {
             let mut settings = Settings::default();
@@ -425,7 +412,7 @@ mod tests {
         for (model, of_connection, has_marin) in
             [(None, None, true), (Some("tts-1"), None, false), (None, None, true), (None, Some("tts-1"), false)]
         {
-            let (listed, _) = desk.voices(&settings(model), &account(of_connection)).unwrap();
+            let (listed, _) = desk.voices(&settings(model), &with_model(of_connection)).unwrap();
             assert!(listed.known().await.unwrap().is_none(), "nothing is known about the voices of another model");
             let voices = listed.list(false).await.unwrap().voices;
             assert_eq!(voices.iter().any(|v| v.voice_id == "marin"), has_marin, "{model:?} {of_connection:?}");

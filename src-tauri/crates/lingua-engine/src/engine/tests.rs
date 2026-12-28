@@ -870,7 +870,8 @@ async fn every_speaker_gets_a_voice_and_the_user_can_change_it() {
     let voice = lingua_types::VoiceRef { connection_id: "local".into(), voice_id: "cleo".into() };
     let patch = SpeakerPatch { name: Some(" Anna ".into()), voice: Some(voice.clone()), automatic_voice: None };
     let spoken = engine.segments().into_iter().find(|l| l.speaker_id.as_ref() == Some(&speakers[0].id)).unwrap();
-    let recording = crate::Recording { samples: vec![0.0; 10].into(), rate: 24_000 };
+    let recording =
+        crate::Recording { samples: vec![0.0; 10].into(), rate: 24_000, voice: voice.clone(), has_speed: true };
     engine.recordings().put(&spoken.id, recording);
     let changed = engine.edit_speaker(&speakers[0].id, &patch).unwrap();
     assert_eq!((changed.name.as_deref(), changed.voice, changed.voice_locked), (Some("Anna"), Some(voice), true));
