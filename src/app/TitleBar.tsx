@@ -1,3 +1,4 @@
+import { useStrayPress } from "@/lib/click";
 import { appStore } from "@/stores/backend";
 import { CaptureIndicator } from "./CaptureIndicator";
 import { Logo } from "./Logo";
@@ -10,10 +11,13 @@ import { WindowControls } from "./WindowControls";
  */
 export function TitleBar() {
   const ready = appStore((state) => state.phase === "ready");
+  // The button that stops a session goes away with it. The press would maximise the window.
+  const onMouseDown = useStrayPress((event) => event.stopPropagation());
   return (
     <header
       data-tauri-drag-region="deep"
       data-stays-usable
+      onMouseDown={onMouseDown}
       className="pointer-events-auto relative z-50 grid h-10 shrink-0 grid-cols-[1fr_minmax(0,auto)_1fr] items-center gap-4"
     >
       <div className="flex items-center gap-2.5 pl-4.5">

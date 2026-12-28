@@ -16,6 +16,7 @@ import {
 } from "react";
 import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
+import { useStrayPress } from "@/lib/click";
 import { formatNumber } from "@/lib/format";
 import type { SpeakerProfile, TranscriptSegment } from "@/types";
 import { ControlsContext, type Density, type ListControls } from "./controls";
@@ -53,9 +54,11 @@ export interface TranscriptListProps {
 export function TranscriptList(props: TranscriptListProps) {
   const { controls, ids, empty, speakers } = props;
   const focusLine = useRef<(id: string) => void>(() => {});
+  // Behind a button like "Jump to latest" is text. The press would mark a word, and marked text stops the list.
+  const onMouseDown = useStrayPress((event) => event.preventDefault());
   return (
     <ControlsContext value={controls}>
-      <div className="@container relative h-full min-h-0">
+      <div className="@container relative h-full min-h-0" onMouseDown={onMouseDown}>
         {ids.length === 0 ? (
           <div className="flex h-full items-center justify-center overflow-y-auto">{empty}</div>
         ) : (

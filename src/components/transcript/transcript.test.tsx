@@ -413,6 +413,20 @@ it.each([
   expect(feed.scrollTop).toBe(end());
 });
 
+it("marks no word when the button of a double click is gone by the second press", async () => {
+  await openLive([translated()]);
+  const feed = screen.getByRole("feed");
+  Object.defineProperty(feed, "scrollHeight", { value: 2000 });
+  act(() => feed.dispatchEvent(new Event("scroll")));
+  const words = screen.getByText("What are you doing here?");
+  // The browser marks a word unless the press is cancelled. Marked text would keep the list from following.
+  fireEvent.mouseDown(screen.getByRole("button", { name: /^Jump to latest/ }), { detail: 1 });
+  expect(fireEvent.mouseDown(words, { detail: 2 })).toBe(false);
+  // Everywhere else a double click marks a word as usual.
+  expect(fireEvent.mouseDown(words, { detail: 1 })).toBe(true);
+  expect(fireEvent.mouseDown(words, { detail: 2 })).toBe(true);
+});
+
 it("goes to a line that another part of the page names, and stays there while the dialogue goes on", async () => {
   const lines = Array.from({ length: 40 }, (_, index) => translated({ id: `${index + 1}`, sequence: index + 1 }));
   const { transcript, feed, settle, next, end } = await openShortList(lines);
