@@ -4,6 +4,7 @@ import type { TranslationStyle } from "./TranslationStyle";
 
 export type TranslationSettings = { service: ServiceChoice, targetLanguage: string, style: TranslationStyle, 
 /**
- * Number of previous lines sent along as context.
+ * Number of previous lines sent along as context in the balanced mode. Low latency sends half as many,
+ * accuracy twice as many.
  */
 contextLines: number, useGlossary: boolean, };

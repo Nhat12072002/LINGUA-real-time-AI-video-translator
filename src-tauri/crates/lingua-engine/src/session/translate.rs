@@ -265,7 +265,7 @@ pub(super) fn request(book: &Book, line: &TranscriptSegment, settings: &Settings
     } else {
         vec![]
     };
-    let count = settings.translation.context_lines as usize;
+    let count = settings.recognition.latency_mode.context_lines(settings.translation.context_lines);
     TranslationRequest {
         text: line.original_text.clone(),
         source_language: line.source_language.clone(),

@@ -194,13 +194,14 @@ impl App {
         } else {
             vec![]
         };
+        let count = settings.recognition.latency_mode.context_lines(settings.translation.context_lines);
         let request = TranslationRequest {
             text: line.original_text.clone(),
             source_language: line.source_language.clone(),
             target_language: line.target_language.clone(),
             style: settings.translation.style,
             speaker: name(line.speaker_id.as_ref()),
-            context: conversation.before(line.sequence, line.start_ms, settings.translation.context_lines as usize),
+            context: conversation.before(line.sequence, line.start_ms, count),
             glossary,
         };
         service.worker.prepare().await?;

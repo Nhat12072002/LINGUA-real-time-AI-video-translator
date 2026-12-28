@@ -3,8 +3,8 @@
 use super::*;
 use crate::testing::{Dialogue, Fakes, Take, Take::*, eventually, problem};
 use lingua_types::{
-    CaptureSource, ErrorCode, LanguageGuess, OriginalAudio, OutputFeatures, TranscriptionStatus, TranslationStatus,
-    VoiceStatus,
+    CaptureSource, ErrorCode, LanguageGuess, LatencyMode, OriginalAudio, OutputFeatures, TranscriptionStatus,
+    TranslationStatus, VoiceStatus,
 };
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -74,6 +74,19 @@ async fn a_dialogue_becomes_translated_lines() {
     assert_eq!(fakes.sound.running.load(Ordering::Relaxed), 0, "the device was not released");
     assert_eq!(fakes.recorder.activity(), Default::default());
     assert!(fakes.recorder.levels.load(Ordering::Relaxed) > 20);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_mode_decides_how_many_lines_a_translator_reads_along() {
+    for (mode, count) in [(LatencyMode::LowLatency, 1), (LatencyMode::Balanced, 2), (LatencyMode::Accuracy, 4)] {
+        let mut s = settings(false);
+        s.recognition.latency_mode = mode;
+        s.translation.context_lines = 2;
+        let (engine, fakes) = engine(&[LINE; 5].concat(), s);
+        engine.start().await.unwrap();
+        eventually("five lines", || done(&engine, 5)).await;
+        assert_eq!(fakes.script.translated.lock().unwrap()[4].context.len(), count, "{mode:?}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

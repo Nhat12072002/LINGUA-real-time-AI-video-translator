@@ -6,9 +6,11 @@ use std::collections::BTreeMap;
 
 /// Lines older than this belong to another scene.
 const MAX_AGE_MS: i64 = 180_000;
-const MAX_LINES: usize = 40;
-/// Keeps requests to small local models short.
+/// More than a translator ever gets, because the newest lines still wait for their translation.
+const MAX_LINES: usize = 50;
+/// Keeps requests to small local models short. Whoever wants many lines gets room for them.
 const MAX_CHARS: usize = 1_200;
+const CHARS_PER_LINE: usize = 200;
 
 #[derive(Debug, Clone)]
 struct Line {
@@ -55,6 +57,7 @@ impl Conversation {
 
     /// Up to `count` lines before `sequence`, oldest first.
     pub fn before(&self, sequence: i64, start_ms: i64, count: usize) -> Vec<ContextLine> {
+        let max_chars = MAX_CHARS.max(count * CHARS_PER_LINE);
         let mut chars = 0;
         let mut lines: Vec<_> = self
             .lines
@@ -64,7 +67,7 @@ impl Conversation {
             .take_while(|(_, l)| start_ms - l.end_ms <= MAX_AGE_MS)
             .take_while(|(_, l)| {
                 chars += l.line.original.chars().count() + l.line.translation.as_ref().map_or(0, |t| t.chars().count());
-                chars <= MAX_CHARS
+                chars <= max_chars
             })
             .map(|(_, l)| l.line.clone())
             .collect();
@@ -148,7 +151,8 @@ mod tests {
         let mut c = Conversation::default();
         (0..500).for_each(|i| c.add(i, i, None, &"word ".repeat(50)));
         assert_eq!(c.lines.len(), MAX_LINES);
-        assert!(c.before(499, 499, 40).len() <= MAX_CHARS / 250);
+        assert_eq!(c.before(499, 499, 6).len(), MAX_CHARS / 250);
+        assert_eq!(c.before(499, 499, 40).len(), 40 * CHARS_PER_LINE / 250);
         assert!(c.recent_text(200).is_none_or(|t| t.chars().count() <= 200));
     }
 

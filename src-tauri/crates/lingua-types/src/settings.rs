@@ -128,6 +128,16 @@ impl LatencyMode {
     pub fn prefers_fast_voices(self) -> bool {
         self != Self::Accuracy
     }
+
+    /// Number of earlier lines for the translator, when the user wants so many of them in the balanced mode.
+    pub fn context_lines(self, balanced: u32) -> usize {
+        let count = match self {
+            Self::LowLatency => balanced.div_ceil(2),
+            Self::Balanced => balanced,
+            Self::Accuracy => balanced * 2,
+        };
+        count as usize
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -178,7 +188,8 @@ pub struct TranslationSettings {
     pub service: ServiceChoice,
     pub target_language: String,
     pub style: TranslationStyle,
-    /// Number of previous lines sent along as context.
+    /// Number of previous lines sent along as context in the balanced mode. Low latency sends half as many,
+    /// accuracy twice as many.
     pub context_lines: u32,
     pub use_glossary: bool,
 }
@@ -466,6 +477,15 @@ mod tests {
         for mode in [OperatingMode::LiveSubtitles, OperatingMode::VoiceDubbing, OperatingMode::SubtitlesAndVoice] {
             assert_eq!(OutputFeatures::preset(mode).mode(), mode);
         }
+    }
+
+    #[test]
+    fn the_mode_changes_the_context_but_never_adds_one() {
+        let count = |balanced| {
+            let modes = [LatencyMode::LowLatency, LatencyMode::Balanced, LatencyMode::Accuracy];
+            modes.map(|mode| mode.context_lines(balanced))
+        };
+        assert_eq!([count(0), count(1), count(6)], [[0, 0, 0], [1, 1, 2], [3, 6, 12]]);
     }
 
     #[test]
