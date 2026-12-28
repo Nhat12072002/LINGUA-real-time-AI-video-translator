@@ -159,7 +159,12 @@ impl Translator for QuickTranslator {
         // fraction of a second when a line needs it.
         let source = self.source.as_deref().unwrap_or(ENGLISH);
         for model in self.students.route(Some(source), &self.target).unwrap_or_default() {
-            model.run(|student| Ok(student.translate("Hello."))).await?;
+            model
+                .prepare(|student| {
+                    student.translate("Hello.");
+                    Ok(())
+                })
+                .await?;
         }
         Ok(())
     }
