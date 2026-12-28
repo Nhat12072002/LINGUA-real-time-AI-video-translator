@@ -1345,6 +1345,26 @@ async fn every_speaker_gets_a_voice_and_the_user_can_change_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_voice_that_the_user_chooses_speaks_at_once() {
+    let mut s = settings(true);
+    let (engine, fakes) = engine(&LINE, s.clone());
+    engine.start().await.unwrap();
+    eventually("a spoken line", || fakes.sound.played.lock().unwrap().len() == 1).await;
+    let mut choose = |id: &str, threads| {
+        let voice = lingua_types::VoiceRef { connection_id: "local".into(), voice_id: id.into() };
+        s.dubbing.voices.insert("vi".into(), voice.clone());
+        s.performance.threads = threads;
+        engine.apply(&s);
+        let engine = engine.clone();
+        eventually("the speaker has this voice", move || engine.speakers()[0].voice.as_ref() == Some(&voice))
+    };
+    choose("cleo", None).await;
+    assert_eq!(fakes.sound.silenced.load(Ordering::Relaxed), 0, "the voice did not finish its line");
+    // Something else changes too, and the voices have to be loaded again.
+    choose("anna", Some(2)).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn corrections_win_over_late_results() {
     let (engine, fakes) = engine(&LINE, settings(false));
     fakes.script.translation_ms.store(300, Ordering::Relaxed);

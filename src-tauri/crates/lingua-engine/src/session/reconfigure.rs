@@ -110,12 +110,13 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, stale: &[
     }
     let speech = |s: &Settings| {
         let language = &s.translation.target_language;
-        let chosen = s.dubbing.voices.get(language).map(|v| v.connection_id.clone());
-        (s.features.voice, s.dubbing.service.clone(), chosen, language.clone())
+        // A chosen voice decides which service speaks.
+        let speaker = s.dubbing.voices.get(language).map_or(&s.dubbing.service.connection_id, |v| &v.connection_id);
+        (s.features.voice, s.dubbing.service.clone(), speaker.clone(), language.clone())
     };
     let renewed = match session.voice() {
         Slot::On(stage) => is_stale(&stage.service.info),
-        Slot::Broken(_) => !stale.is_empty(),
+        Slot::Broken(_) => !stale.is_empty() || old.dubbing != new.dubbing,
         Slot::Off => new.features.voice,
     };
     if general || renewed || speech(old) != speech(new) {
@@ -124,6 +125,9 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, stale: &[
         if (&old.dubbing, &old.audio) != (&new.dubbing, &new.audio) {
             voice.settings_changed();
         }
+    }
+    // Speakers keep their voices when their service is opened again.
+    if let Slot::On(voice) = session.voice() {
         recast(session, &voice, old, new);
     }
     if old.audio.source != new.audio.source
