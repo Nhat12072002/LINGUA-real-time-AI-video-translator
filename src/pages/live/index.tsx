@@ -1,6 +1,8 @@
 import { PanelRight, Play, Square } from "lucide-react";
+import { useRef } from "react";
 import { SpeedOffer } from "@/components/models/speed-offer";
 import { Page } from "@/components/page";
+import type { TranscriptHandle } from "@/components/transcript/transcript-list";
 import { Button, IconButton, onFirstClick } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { AiVoiceNote } from "@/components/voices/ai-voice-note";
@@ -17,6 +19,7 @@ import { Sidebar } from "./sidebar";
 import { useSidebar } from "./sidebar-state";
 import { useSound } from "./sound";
 import { Stage, useStartKeys } from "./stage";
+import { Timeline } from "./timeline";
 import { Toolbar } from "./toolbar";
 
 export default function LivePage() {
@@ -26,6 +29,7 @@ export default function LivePage() {
   const { isOpen, toggle } = useSidebar();
   const isEmpty = useBackend((backend) => backend.lineIds.length === 0);
   const hasVoice = useSettings((settings) => settings.features.voice);
+  const transcript = useRef<TranscriptHandle>(null);
   // A dialogue that is already there is worth more room than the way to the next one.
   const showsNeeds = !active && isEmpty && missing.length > 0;
   return (
@@ -53,7 +57,8 @@ export default function LivePage() {
           <Stage sound={sound} />
           <Problems sound={sound} showNeeds={!showsNeeds} />
           {!active && <SpeedOffer className="shrink-0" />}
-          {showsNeeds ? <Needs /> : <Dialogue sound={sound} />}
+          {showsNeeds ? <Needs /> : <Dialogue sound={sound} transcript={transcript} />}
+          <Timeline onGoTo={(id) => transcript.current?.goTo(id)} />
           <Performance />
           {hasVoice && !isOpen && <AiVoiceNote className="shrink-0" />}
         </Page>

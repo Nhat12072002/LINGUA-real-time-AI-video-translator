@@ -8,7 +8,16 @@ import type { SpeakerProfile, TranscriptSegment } from "@/types";
 import { type Density, useControls, useListState } from "./controls";
 import { copyText } from "./copy";
 import { Highlight } from "./highlight";
-import { canRetranslate, canSpeak, goesOn, isBeingTranslated, isBeingWritten, isSpeaking, isTargetLanguage } from "./line";
+import {
+  canRetranslate,
+  canSpeak,
+  goesOn,
+  isBeingTranslated,
+  isBeingWritten,
+  isOriginalOnly,
+  isSpeaking,
+  isTargetLanguage,
+} from "./line";
 import { LineActions } from "./line-actions";
 import { LineEditor } from "./line-editor";
 import { LineMarks, TranslationState, usePreview } from "./line-state";
@@ -206,8 +215,7 @@ function Texts({ line, busy, comfortable, onRetry }: TextsProps) {
   const original = <Highlight text={line.originalText} lineId={line.id} />;
   const speaking = isSpeaking(line);
 
-  // Spoken in the target language, or the translation is off: the original is all there is.
-  if (line.translationStatus === "skipped" && !line.translatedText && line.transcriptionStatus !== "failed" && !busy) {
+  if (isOriginalOnly(line) && !busy) {
     return (
       <>
         {isTargetLanguage(line) && <AlreadyTranslated code={line.targetLanguage} className={second} />}

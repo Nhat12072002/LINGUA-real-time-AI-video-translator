@@ -18,6 +18,14 @@ export const isBeingTranslated = (line: TranscriptSegment) =>
 export const isBeingWritten = (line: TranscriptSegment) =>
   isBeingTranslated(line) && line.translationStatus !== "pending" && Boolean(line.translatedText?.trim());
 
+/** Spoken in the target language, or the translation is off: the original is all there is. */
+export const isOriginalOnly = (line: TranscriptSegment) =>
+  line.translationStatus === "skipped" && !line.translatedText && line.transcriptionStatus !== "failed";
+
+/** Nothing could be made of the sound, or there is no translation. */
+export const hasFailed = (line: TranscriptSegment) =>
+  line.transcriptionStatus === "failed" || line.translationStatus === "failed";
+
 /** Shows that more words will come. A complete sentence needs no such sign. */
 export const goesOn = (text: string) => !/[.!?…。！？｡।؟۔]["'”’»)\]」』]*\s*$/u.test(text);
 

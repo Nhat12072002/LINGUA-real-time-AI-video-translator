@@ -49,7 +49,7 @@ export interface TranslationStateProps {
   line: TranscriptSegment;
   /** A new translation was asked for. */
   busy: boolean;
-  onRetry: () => void;
+  onRetry?: () => void;
 }
 
 /** Stands where the translation will be, and says why there is none. */

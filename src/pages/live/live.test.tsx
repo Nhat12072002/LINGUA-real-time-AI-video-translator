@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -175,6 +175,18 @@ it("offers search and export only when there is a dialogue", async () => {
   await act(() => backend.emit({ type: "segment", segment: exampleLine() }));
   expect(screen.getByRole("search")).toBeVisible();
   expect(button("Export")).toBeEnabled();
+});
+
+it("goes from the timeline to a line of the transcript", async () => {
+  const segments = [1, 2, 3].map((sequence) =>
+    exampleLine({ id: `${sequence}`, sequence, startMs: sequence * 20_000, endMs: sequence * 20_000 + 2000 }),
+  );
+  await openPage({ state: { status: exampleStatus("idle"), segments } });
+  const timeline = screen.getByRole("img", { name: "Timeline from 0:00 to 3:00, 3 lines" });
+  // One pixel for each second.
+  timeline.getBoundingClientRect = () => new DOMRect(0, 0, 180, 28);
+  fireEvent.click(timeline, { clientX: 41 });
+  expect(document.activeElement).toHaveAttribute("data-line", "2");
 });
 
 it("shows a dash until something is measured, and marks lines that were given up", async () => {
