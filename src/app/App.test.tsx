@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { showNotice } from "@/lib/notify";
 import { navigate } from "@/stores/router";
 import { disconnect, start } from "@/stores/start";
 import { exampleStatus, startApp } from "@/test/app";
@@ -74,6 +75,18 @@ it("shows only the setup until it is done", async () => {
   await heading("Welcome to LINGUA");
   expect(screen.queryByRole("navigation")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Close" })).toBeInTheDocument();
+});
+
+it("keeps the buttons of the setup free of notes", async () => {
+  await startApp({ state: { settings: emptyBootstrap().settings } });
+  render(<App />);
+  await heading("Welcome to LINGUA");
+  act(() => void showNotice({ level: "warning", title: "Ctrl+Shift+K does not work", message: null, code: null }));
+  await screen.findByText("Ctrl+Shift+K does not work");
+  const distance = () => document.querySelector<HTMLElement>("[data-sonner-toaster]")?.style.getPropertyValue("--offset-bottom");
+  expect(distance()).toBe("84px");
+  act(() => navigate({ page: "dashboard" }));
+  expect(distance()).toBe("16px");
 });
 
 it("offers another try when the start fails", async () => {
