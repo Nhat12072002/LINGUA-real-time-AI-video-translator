@@ -984,7 +984,8 @@ mod tests {
             connections: 3,
             block: BLOCK,
             blocks_per_request: 2,
-            stall: Duration::from_millis(150),
+            // On a busy computer even an answer from this computer takes a while.
+            stall: Duration::from_secs(30),
             stall_bytes: 10,
             first_pause: Duration::from_millis(5),
             report_every: Duration::from_millis(20),
@@ -1237,10 +1238,11 @@ mod tests {
         let server =
             faulty_server(body.clone(), |number, _| if number == 1 { Fault::HangAfter(700) } else { Fault::None })
                 .await;
-        let store = folder.store(&[entry("a", "1", vec![file(&server, "m", &body)])], rules());
+        let stall = Duration::from_millis(150);
+        let store = folder.store(&[entry("a", "1", vec![file(&server, "m", &body)])], Rules { stall, ..rules() });
         let started = Instant::now();
         assert_eq!(download(&store, "a").await.state, DownloadState::Installed);
-        assert!(started.elapsed() >= rules().stall);
+        assert!(started.elapsed() >= stall);
         assert_eq!(installed_bytes(&store, "a", "m"), body);
     }
 
@@ -1340,8 +1342,7 @@ mod tests {
         let (folder, body) = (TempFolder::new(), content(20_000));
         let server = faulty_server(body.clone(), |_, _| Fault::HangAfter(1_500)).await;
         let one = |id| entry(id, "1", vec![file(&server, "m", &body)]);
-        let slow = Rules { stall: Duration::from_secs(30), ..rules() };
-        let store = folder.store(&[one("a"), one("b")], slow);
+        let store = folder.store(&[one("a"), one("b")], rules());
         let events = start(&store, &["a", "b"]);
         until("data arrives", || store.active()[0].downloaded_bytes > 0).await;
         assert!(folder.0.join("a.partial").exists());
