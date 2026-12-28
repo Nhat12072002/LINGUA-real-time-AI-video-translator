@@ -27,6 +27,6 @@ stability: number,
  */
 similarity: number, 
 /**
- * One of [`Voice::styles`], or free text for providers that accept instructions.
+ * One of [`Voice::styles`]. It has no effect on a voice that does not list it.
  */
 style: string | null, };

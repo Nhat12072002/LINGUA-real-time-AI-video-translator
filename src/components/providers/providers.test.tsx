@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -339,6 +339,26 @@ it("tests a saved provider with its stored key and shows the reason of a failure
   expect(backend.argsOf("test_connection")).toEqual([
     { input: expect.objectContaining({ id: "openai", apiKey: null }) },
   ]);
+});
+
+it("says why the models of an account cannot be loaded, and what helps", async () => {
+  const world: World = {
+    settings: (settings) => {
+      settings.translation.service = { connectionId: "openai", model: null };
+    },
+    commands: {
+      list_service_models: () => {
+        throw appError("invalid_api_key", "OpenAI refused access.", "Country not supported. Check the key.");
+      },
+    },
+  };
+  const said = /could not be loaded\. OpenAI refused access\. Country not supported\. Check the key\./;
+  await open(<ServiceChoice service="translation" />, world);
+  expect(await screen.findByText(said)).toBeInTheDocument();
+  cleanup();
+  await open(<ConnectionList />, world);
+  await click("Edit OpenAI");
+  expect(await screen.findAllByText(said)).toHaveLength(3);
 });
 
 it("saves who does a job at once, with the default model and with a typed one", async () => {

@@ -255,6 +255,26 @@ async fn a_key_reaches_the_key_store_and_nothing_else() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_reason_of_a_refusal_is_there_again_after_a_restart() {
+    let (computer, server) = (Computer::new(vec![]), MockServer::start().await);
+    // Some providers repeat the key.
+    let abroad = format!(r#"{{"error":{{"message":"Country not supported. Your key: {KEY}"}}}}"#);
+    answer(&server, "GET", "/v1/models", ResponseTemplate::new(403).set_body_string(abroad)).await;
+    let app = computer.open();
+    let id = app.save_connection(server_at(&server.uri(), Some(KEY))).await.unwrap().id;
+    let state = |app: &App| app.bootstrap().connections.into_iter().find(|c| c.id == id).unwrap();
+    eventually("the connection is tested", || state(&app).status == ConnectionStatus::Failed).await;
+    app.close().await;
+    drop(app);
+
+    let app = computer.open();
+    let said = state(&app).status_message.unwrap();
+    assert!(said.starts_with("My server refused access. Country not supported."), "{said}");
+    app.close().await;
+    assert!(!computer.stores(KEY));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_test_says_what_is_wrong_with_a_connection() {
     let (computer, server) = (Computer::new(vec![]), MockServer::start().await);
     let app = computer.open();

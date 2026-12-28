@@ -1,6 +1,7 @@
 //! Azure Speech: the neural voices of Microsoft.
 
-use crate::cloud_voice::{is_speakable, key_header, safe_endpoint, stream_pcm};
+use crate::accents::accent;
+use crate::cloud_voice::{is_speakable, safe_endpoint, stream_pcm};
 use crate::contract::{ConnectionConfig, Provider, SpeechRequest, SpeechStream, SpeechSynthesizer};
 use crate::http::Http;
 use async_trait::async_trait;
@@ -144,19 +145,14 @@ impl ListedVoice {
         }
     }
 
-    /// The region of the locale, when Azure has the language for several regions.
+    /// The accent or else the region, when Azure has the language for several regions.
     /// Vietnamese has one locale, and Microsoft says nothing about its accent.
     fn accent(&self, locales: &HashMap<&str, usize>) -> Option<String> {
         if locales.get(language_part(&self.locale)).is_none_or(|n| *n < 2) {
             return None;
         }
-        let known = match self.locale.as_str() {
-            "en-US" => "American",
-            "en-GB" => "British",
-            "en-AU" => "Australian",
-            _ => self.locale_name.as_deref()?.split_once('(')?.1.trim_end().trim_end_matches(')'),
-        };
-        Some(known.to_owned())
+        let region = || Some(self.locale_name.as_deref()?.split_once('(')?.1.trim_end().trim_end_matches(')'));
+        accent(&self.locale).or_else(region).map(str::to_owned)
     }
 }
 
@@ -249,10 +245,11 @@ struct Speaker {
 
 impl Speaker {
     fn new(config: &ConnectionConfig) -> AppResult<Self> {
+        let advice = "Check the key and the region. A key works only in the region of its Speech resource.";
         Ok(Self {
-            http: config.http(),
+            http: config.http().with_key_advice(advice),
             base: base_address(config)?,
-            key: key_header(config)?,
+            key: config.key_header("")?,
             connection_id: config.connection.id.clone(),
             list: Mutex::new(None),
         })
@@ -270,9 +267,6 @@ impl Speaker {
             .send(method, &url, cancel, |r| build(r.header("Ocp-Apim-Subscription-Key", self.key.clone())))
             .await
             .map_err(|e| match e.code {
-                ErrorCode::InvalidApiKey => {
-                    e.with_hint("Check the key and the region. A key works only in the region of its Speech resource.")
-                }
                 // A region that does not exist looks like a missing connection.
                 ErrorCode::Offline => e.with_hint(
                     "Check the internet connection and the region of the Speech resource, for example westeurope.",
@@ -621,7 +615,7 @@ mod tests {
                 ("Hoài My", None),
                 ("Jenny", Some("American")),
                 ("Ava Multilingual", Some("American")),
-                ("Emily", Some("Ireland")),
+                ("Emily", Some("Irish")),
                 ("Yunxi (云希)", Some("Mandarin, Simplified")),
                 ("HiuMaan (曉曼)", Some("Cantonese, Traditional")),
                 ("Ava Dragon HD Latest", Some("American")),
@@ -698,10 +692,14 @@ mod tests {
         let message = AzureSpeech.test(&resource(&server), &CancellationToken::new()).await.unwrap();
         assert_eq!(message, "Connected. 7 voices available.");
 
-        let strict = MockServer::start().await;
-        Mock::given(method("GET")).respond_with(ResponseTemplate::new(401)).mount(&strict).await;
-        let error = AzureSpeech.test(&resource(&strict), &CancellationToken::new()).await.unwrap_err();
-        assert_eq!(error.code, ErrorCode::InvalidApiKey);
-        assert!(error.hint.unwrap().contains("region"));
+        for (body, reason) in [("", "Check the key"), (r#"{"message":"The resource is suspended."}"#, "The resource")] {
+            let strict = MockServer::start().await;
+            let refusal = ResponseTemplate::new(401).set_body_string(body);
+            Mock::given(method("GET")).respond_with(refusal).mount(&strict).await;
+            let error = AzureSpeech.test(&resource(&strict), &CancellationToken::new()).await.unwrap_err();
+            assert_eq!(error.code, ErrorCode::InvalidApiKey);
+            let hint = error.hint.unwrap();
+            assert!(hint.starts_with(reason) && hint.contains("the region of its Speech resource"), "{hint}");
+        }
     }
 }

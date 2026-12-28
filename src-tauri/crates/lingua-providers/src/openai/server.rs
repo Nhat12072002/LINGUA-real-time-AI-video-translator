@@ -3,7 +3,9 @@
 
 use crate::contract::ConnectionConfig;
 use crate::http::Http;
-use lingua_types::{AppError, AppResult, ErrorCode, Secret};
+use crate::network::is_loopback;
+use lingua_types::{AppError, AppResult, ErrorCode};
+use reqwest::header::{AUTHORIZATION, HeaderValue};
 use reqwest::{Method, RequestBuilder, Response, Url};
 use serde::Deserialize;
 use serde_json::Value;
@@ -20,23 +22,25 @@ pub struct Server {
     pub connection_id: String,
     pub name: String,
     base: String,
-    key: Option<Secret>,
+    /// `None` for a server that needs no key.
+    authorization: Option<HeaderValue>,
 }
 
 impl Server {
     pub fn new(config: &ConnectionConfig, compatible: bool) -> AppResult<Self> {
         let base = base_address(config, compatible)?;
-        let key = match compatible {
-            true => config.key.clone().filter(|k| !k.is_empty()),
-            false => Some(config.require_key()?.clone()),
+        let is_open = compatible && config.key.as_ref().is_none_or(|k| k.is_empty());
+        let (http, authorization) = match is_open {
+            true => (config.http().without_key(), None),
+            false => (config.http(), Some(config.key_header("Bearer ")?)),
         };
         Ok(Self {
-            http: config.http(),
+            http,
             compatible,
             connection_id: config.connection.id.clone(),
             name: config.connection.name.clone(),
             base,
-            key,
+            authorization,
         })
     }
 
@@ -56,8 +60,8 @@ impl Server {
     }
 
     pub fn authorize(&self, request: RequestBuilder) -> RequestBuilder {
-        match &self.key {
-            Some(key) => request.bearer_auth(key.expose()),
+        match &self.authorization {
+            Some(value) => request.header(AUTHORIZATION, value),
             None => request,
         }
     }
@@ -94,8 +98,7 @@ fn base_address(config: &ConnectionConfig, compatible: bool) -> AppResult<String
         return Err(AppError::new(ErrorCode::InvalidInput, format!("The address of {name} is not valid."))
             .with_hint("It must start with http:// or https://, for example http://localhost:11434/v1."));
     };
-    let this_computer = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
-    if !compatible && url.scheme() == "http" && !this_computer {
+    if !compatible && url.scheme() == "http" && !is_loopback(&url) {
         return Err(AppError::new(ErrorCode::InvalidInput, format!("The address of {name} is not secure."))
             .with_hint("Use an address that starts with https://, so that nobody can read the API key."));
     }
@@ -206,6 +209,16 @@ mod tests {
         let keyless = config(Some("http://localhost:1/v1"), None);
         assert!(Server::new(&keyless, true).is_ok());
         assert_eq!(Server::new(&keyless, false).err().unwrap().code, ErrorCode::MissingApiKey);
+        assert!(Server::new(&config(Some("http://localhost:1/v1"), Some("")), true).is_ok());
+    }
+
+    #[test]
+    fn a_key_with_an_invisible_character_is_named_before_any_request() {
+        let pasted = config(Some("http://localhost:1/v1"), Some("sk-abc\u{200b}def"));
+        for compatible in [true, false] {
+            let error = Server::new(&pasted, compatible).err().unwrap();
+            assert_eq!(error.code, ErrorCode::InvalidApiKey);
+        }
     }
 
     #[tokio::test]

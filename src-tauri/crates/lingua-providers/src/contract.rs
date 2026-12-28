@@ -1,12 +1,13 @@
 //! What the engine expects from a provider. Everything behind these traits can
 //! be exchanged without touching the engine or the interface.
 
-use crate::http::Http;
+use crate::http::{Http, missing_key};
 use async_trait::async_trait;
 use lingua_types::{
     AppError, AppResult, Capabilities, Connection, ErrorCode, GlossaryEntry, LanguageGuess, ModelOption,
     ProviderDescriptor, Secret, ServiceKind, TranslationStyle, Voice, VoiceTuning, Word,
 };
+use reqwest::header::HeaderValue;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -264,10 +265,19 @@ impl ConnectionConfig {
 
     /// The key, or the error that asks the user for one.
     pub fn require_key(&self) -> AppResult<&Secret> {
-        self.key.as_ref().filter(|k| !k.is_empty()).ok_or_else(|| {
-            AppError::new(ErrorCode::MissingApiKey, format!("{} needs an API key.", self.connection.name))
-                .with_hint("Enter the key in Settings, under the provider.")
-        })
+        self.key.as_ref().filter(|k| !k.is_empty()).ok_or_else(|| missing_key(&self.connection.name))
+    }
+
+    /// The key as a header value that debug output never shows. `scheme` stands before
+    /// the key, for example "Bearer ".
+    pub fn key_header(&self, scheme: &str) -> AppResult<HeaderValue> {
+        let text = format!("{scheme}{}", self.require_key()?.expose());
+        let mut value = HeaderValue::try_from(text).map_err(|_| {
+            let message = format!("The API key of {} contains characters that no key has.", self.connection.name);
+            AppError::new(ErrorCode::InvalidApiKey, message).with_hint("Copy the key again and paste only the key.")
+        })?;
+        value.set_sensitive(true);
+        Ok(value)
     }
 
     /// Address of the server without a slash at the end.
@@ -363,5 +373,19 @@ mod tests {
         assert_eq!(custom.model(ServiceKind::Speech, Some("other"), "standard"), "other");
         assert_eq!(custom.model(ServiceKind::Translation, None, "standard"), "standard");
         assert_eq!(custom.require_key().unwrap().expose(), "k");
+    }
+
+    #[test]
+    fn a_damaged_key_is_reported_without_showing_it() {
+        let header = |key| config(None, Some(key), None).key_header("Bearer ");
+        let good = header("test-key").unwrap();
+        assert_eq!(good, "Bearer test-key");
+        assert!(!format!("{good:?}").contains("test-key"));
+        for damaged in ["first\nsecond", "first\u{200b}second", "first…"] {
+            let error = header(damaged).unwrap_err();
+            assert_eq!(error.code, ErrorCode::InvalidApiKey);
+            assert!(!format!("{error:?}").contains("first"));
+        }
+        assert_eq!(header("").unwrap_err().code, ErrorCode::MissingApiKey);
     }
 }

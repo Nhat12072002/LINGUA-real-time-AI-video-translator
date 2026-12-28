@@ -5,6 +5,7 @@
 //! that a restarted program can check what it finds and ask only for the rest.
 
 use crate::catalog::{CATALOG, CatalogEntry, ModelFile};
+use lingua_providers::network::{system_proxy, tls_error};
 use lingua_types::{AppError, AppResult, DownloadProgress, DownloadState, ErrorCode, LocalModel};
 use reqwest::{Response, StatusCode, header};
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,7 @@ pub type ProgressFn = Arc<dyn Fn(DownloadProgress) + Send + Sync>;
 /// never be used with a key.
 pub fn download_client() -> AppResult<reqwest::Client> {
     reqwest::Client::builder()
+        .proxy(system_proxy())
         .connect_timeout(Duration::from_secs(15))
         .user_agent(concat!("LINGUA/", env!("CARGO_PKG_VERSION")))
         .redirect(reqwest::redirect::Policy::limited(5))
@@ -900,8 +902,13 @@ fn retry_after(response: &Response) -> Option<Duration> {
 }
 
 /// The cause stays out of the text, because it can contain the signed address of a mirror.
+/// Only what Windows says about an encrypted connection has no address in it.
 fn transport_error(error: &reqwest::Error) -> AppError {
-    if error.is_timeout() {
+    if let Some(reason) = tls_error(error) {
+        AppError::new(ErrorCode::DownloadFailed, "The secure connection to the download server failed.").with_hint(
+            format!("Check the date of this computer. A virus scanner can also be the cause. Windows says: {reason}"),
+        )
+    } else if error.is_timeout() {
         interrupted(ErrorCode::Timeout, "The download server did not answer in time.")
     } else if error.is_connect() || error.is_request() {
         interrupted(ErrorCode::Offline, "The download server cannot be reached.")
@@ -1230,6 +1237,15 @@ mod tests {
         assert_eq!(download(&store, "a").await.state, DownloadState::Installed);
         assert_eq!(installed_bytes(&store, "a", "m"), body);
         assert!(starts.lock().unwrap().contains(&1_300), "{starts:?}");
+    }
+
+    #[tokio::test]
+    async fn a_refused_encryption_is_not_a_missing_connection() {
+        let server = MockServer::start().await;
+        let request = download_client().unwrap().get(server.uri().replace("http:", "https:"));
+        let error = transport_error(&request.send().await.unwrap_err());
+        assert_eq!(error.message, "The secure connection to the download server failed.");
+        assert!(error.retryable && error.hint.unwrap().contains("Windows says: "));
     }
 
     #[tokio::test]

@@ -114,7 +114,7 @@ function ModelRow({ form, provider, descriptor }: PartProps & { descriptor: Serv
       help={
         error ? (
           <span className="flex flex-wrap items-center gap-x-2">
-            The list of the account could not be loaded. {error.message}
+            The list of the account could not be loaded. {error.message} {error.hint}
             <Button variant="ghost" size="sm" icon={RotateCw} busy={loading} onClick={reload}>
               Try again
             </Button>

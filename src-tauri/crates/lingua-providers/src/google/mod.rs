@@ -87,11 +87,11 @@ impl Provider for GoogleCloud {
                 "Connected for speech only, with {} voices. To translate, enable the Cloud Translation API for this key.",
                 voices.len()
             )),
-            (Err(a), Err(b)) if is_refusal(&a) && is_refusal(&b) => Err(AppError::new(
-                a.code,
-                format!("{} refused the key for translation and for speech.", config.connection.name),
-            )
-            .with_hint("Check the key. Its project needs the Cloud Translation API or the Cloud Text-to-Speech API.")),
+            (Err(a), Err(b)) if is_refusal(&a) && is_refusal(&b) => {
+                let message = format!("{} refused the key for translation and for speech.", config.connection.name);
+                let hint = a.hint.unwrap_or_default() + " For voices it needs the Cloud Text-to-Speech API.";
+                Err(AppError::new(a.code, message).with_hint(hint))
+            }
             (Err(e), _) | (_, Err(e)) => Err(e),
         }
     }
@@ -105,19 +105,18 @@ fn is_refusal(error: &AppError) -> bool {
 struct Api {
     http: Http,
     endpoint: String,
-    /// Product name, as it stands in the Google Cloud console.
-    name: &'static str,
     key: HeaderValue,
 }
 
 impl Api {
-    fn new(config: &ConnectionConfig, endpoint: &str, name: &'static str) -> AppResult<Self> {
-        let mut key = HeaderValue::from_str(config.require_key()?.expose()).map_err(|_| {
-            AppError::new(ErrorCode::InvalidApiKey, "The Google Cloud key contains characters that no key has.")
-                .with_hint("Copy the key again from the Google Cloud console.")
-        })?;
-        key.set_sensitive(true);
-        Ok(Self { http: config.http(), endpoint: config.endpoint(endpoint), name, key })
+    /// `product` is the name of the service in the Google Cloud console.
+    fn new(config: &ConnectionConfig, endpoint: &str, product: &str) -> AppResult<Self> {
+        let key = config.key_header("")?;
+        // Google refuses a wrong key, a switched off service and a used up daily quota in the same way.
+        let advice = format!(
+            "Check the key, and that its project has the {product}, billing and quota left in the Google Cloud console."
+        );
+        Ok(Self { http: config.http().with_key_advice(advice), endpoint: config.endpoint(endpoint), key })
     }
 
     async fn get<T: DeserializeOwned>(&self, path: &str, cancel: &CancellationToken) -> AppResult<T> {
@@ -148,20 +147,8 @@ impl Api {
                 None => request,
             }
         };
-        let response = self.http.send(method, &url, cancel, build).await.map_err(|e| self.explain(e))?;
+        let response = self.http.send(method, &url, cancel, build).await?;
         self.http.json(response, cancel).await
-    }
-
-    /// Google refuses a wrong key, a switched off service and a used up daily quota in the same way.
-    fn explain(&self, error: AppError) -> AppError {
-        if !is_refusal(&error) {
-            return error;
-        }
-        AppError::new(error.code, format!("{} refused the request for the {}.", self.http.provider(), self.name))
-            .with_hint(format!(
-                "Check the key, and that its project has the {}, billing and quota left in the Google Cloud console.",
-                self.name
-            ))
     }
 }
 
@@ -248,7 +235,9 @@ mod tests {
             || ResponseTemplate::new(400).set_body_json(error(400, "API key not valid. Please pass a valid API key."));
         let refused = tested(invalid(), invalid()).await.unwrap_err();
         assert_eq!(refused.code, ErrorCode::InvalidApiKey);
-        assert!(refused.hint.unwrap().contains("Cloud Text-to-Speech API"));
+        let hint = refused.hint.unwrap();
+        assert!(hint.starts_with("API key not valid."), "{hint}");
+        assert!(hint.contains("Cloud Translation API") && hint.contains("Cloud Text-to-Speech API"), "{hint}");
         let broken = tested(languages(), ResponseTemplate::new(503)).await.unwrap_err();
         assert_eq!(broken.code, ErrorCode::ProviderFailed);
     }

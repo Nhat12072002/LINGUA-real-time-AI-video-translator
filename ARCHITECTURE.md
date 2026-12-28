@@ -252,6 +252,7 @@ src/
 | Models run in the LINGUA process | No helper programs to install, start, secure or clean up. |
 | Voice prints decide who speaks, for every recogniser | Speaker labels of cloud services start again with every request. |
 | One HTTP client for all providers | Timeouts, retries, cancellation and error texts behave the same everywhere. |
+| The proxy is looked up for every new connection, and never used for this computer | A proxy that is switched on or off counts at once, and what belongs to this computer does not leave it. |
 | Settings are JSON per section | A new field needs no migration, and an old file still loads. |
 | Speed, pitch and volume are LINGUA's own | They work with every voice, and catching up needs them anyway. |
 | The engine knows only traits | It is tested without a sound card, a network or a model. |

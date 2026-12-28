@@ -16,6 +16,7 @@ import { useSetup } from "@/stores/setup";
 import type { Connection, LocalModel, ProviderDescriptor, ServiceDescriptor, ServiceKind } from "@/types";
 import { capabilitiesFor } from "./capabilities";
 import { ConnectionDialog } from "./connection-dialog";
+import { errorText } from "./connection-form";
 import { describeState } from "./connection-state";
 import { modelsFor, useLanguageWarnings } from "./language-support";
 import { ModelInput } from "./model-field";
@@ -87,7 +88,7 @@ function CloudModelField({ service, connection, descriptor, model }: PartProps &
       label="Model"
       help={
         error
-          ? `The list of the account could not be loaded. ${error.message}`
+          ? `The list of the account could not be loaded. ${errorText(error)}`
           : loading
             ? "Loading the models of the account"
             : undefined

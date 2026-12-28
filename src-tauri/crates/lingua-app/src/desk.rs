@@ -3,6 +3,7 @@
 use crate::voices::Listed;
 use lingua_engine::ports::{Service, Services};
 use lingua_local::runtime::{self, LocalRuntime, TranslationJob};
+use lingua_providers::network::is_loopback;
 use lingua_providers::windows_voices::WindowsVoices;
 use lingua_providers::{
     ConnectionConfig, Provider, SpeakerIdentifier, SpeechRecognizer, SpeechSynthesizer, Translator, VoiceDetector,
@@ -14,7 +15,6 @@ use lingua_types::{
     ProviderKind, Secret, ServiceKind, ServiceState, Settings, find_language, same_language,
 };
 use reqwest::Url;
-use std::net::IpAddr;
 use std::sync::{Arc, RwLock};
 
 /// A connection together with its key.
@@ -326,17 +326,6 @@ pub(crate) fn on_this_computer(connection: &Connection) -> bool {
         ProviderKind::Local | ProviderKind::Windows => true,
         _ => connection.endpoint.as_deref().and_then(|e| Url::parse(e).ok()).is_some_and(|url| is_loopback(&url)),
     }
-}
-
-pub(crate) fn is_loopback(url: &Url) -> bool {
-    match host_ip(url) {
-        Some(ip) => ip.is_loopback(),
-        None => url.host_str().is_some_and(|h| h == "localhost" || h.ends_with(".localhost")),
-    }
-}
-
-pub(crate) fn host_ip(url: &Url) -> Option<IpAddr> {
-    url.host_str()?.trim_matches(['[', ']']).parse().ok()
 }
 
 pub(crate) fn no_voice(provider: &str, language: &str) -> AppError {

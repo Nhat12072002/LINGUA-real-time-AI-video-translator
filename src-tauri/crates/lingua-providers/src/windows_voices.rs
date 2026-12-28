@@ -1,5 +1,6 @@
 //! The voices that come with Windows, through `Windows.Media.SpeechSynthesis`.
 
+use crate::accents::accent;
 use crate::contract::{ConnectionConfig, Provider, SpeechRequest, SpeechStream, SpeechSynthesizer};
 use async_trait::async_trait;
 use lingua_audio::dsp::wav;
@@ -175,7 +176,7 @@ fn describe(voice: &VoiceInformation, connection_id: &str) -> windows::core::Res
         name: voice.DisplayName()?.to_string(),
         provider_name: NAME.into(),
         languages: vec![language.into()],
-        accent: accent_of(&locale).map(Into::into),
+        accent: accent(&locale).map(Into::into),
         gender: match voice.Gender()? {
             VoiceGender::Male => Gender::Male,
             VoiceGender::Female => Gender::Female,
@@ -195,31 +196,6 @@ fn describe(voice: &VoiceInformation, connection_id: &str) -> windows::core::Res
 fn language_of(locale: &str) -> Option<&'static str> {
     // The Hong Kong voices of Windows speak Cantonese, not Mandarin.
     if locale.eq_ignore_ascii_case("zh-HK") { Some("yue") } else { normalize_language(locale) }
-}
-
-/// The country, for languages that Windows offers with more than one accent.
-fn accent_of(locale: &str) -> Option<&'static str> {
-    Some(match locale.to_ascii_lowercase().as_str() {
-        "en-us" => "US",
-        "en-gb" => "UK",
-        "en-au" => "Australia",
-        "en-ca" | "fr-ca" => "Canada",
-        "en-in" => "India",
-        "en-ie" => "Ireland",
-        "fr-fr" => "France",
-        "fr-ch" | "de-ch" => "Switzerland",
-        "de-de" => "Germany",
-        "de-at" => "Austria",
-        "es-es" => "Spain",
-        "es-mx" => "Mexico",
-        "pt-br" => "Brazil",
-        "pt-pt" => "Portugal",
-        "nl-nl" => "Netherlands",
-        "nl-be" => "Belgium",
-        "ar-eg" => "Egypt",
-        "ar-sa" => "Saudi Arabia",
-        _ => return None,
-    })
 }
 
 fn find_voice(voice_id: &str) -> AppResult<VoiceInformation> {
@@ -361,18 +337,17 @@ mod tests {
     }
 
     #[test]
-    fn locales_become_languages_and_accents() {
-        for (locale, language, accent) in [
-            ("en-GB", Some("en"), Some("UK")),
-            ("es-MX", Some("es"), Some("Mexico")),
-            ("vi-VN", Some("vi"), None),
-            ("zh-CN", Some("zh-Hans"), None),
-            ("zh-TW", Some("zh-Hant"), None),
-            ("zh-HK", Some("yue"), None),
-            ("nb-NO", Some("no"), None),
-            ("ca-ES", None, None),
+    fn locales_become_languages() {
+        for (locale, language) in [
+            ("en-GB", Some("en")),
+            ("vi-VN", Some("vi")),
+            ("zh-CN", Some("zh-Hans")),
+            ("zh-TW", Some("zh-Hant")),
+            ("zh-HK", Some("yue")),
+            ("nb-NO", Some("no")),
+            ("ca-ES", None),
         ] {
-            assert_eq!((language_of(locale), accent_of(locale)), (language, accent), "{locale}");
+            assert_eq!(language_of(locale), language, "{locale}");
         }
     }
 
