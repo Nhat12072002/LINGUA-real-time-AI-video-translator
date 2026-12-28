@@ -1701,17 +1701,65 @@ async fn measurements_arrive_every_second() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn models_are_released_when_the_user_wants_the_memory_back() {
+async fn the_memory_is_free_when_nobody_needs_the_models() {
     let mut s = settings(false);
     let (engine, fakes) = engine(&[], s.clone());
+    let released = || fakes.script.released.swap(0, Ordering::Relaxed) > 0;
     engine.start().await.unwrap();
     engine.stop().await;
-    assert_eq!(fakes.script.released.load(Ordering::Relaxed), 0);
+    engine.sample(PreviewState::Stopped);
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!released(), "the user wants to keep the models");
+
+    engine.start().await.unwrap();
     s.performance.keep_models_loaded = false;
     engine.apply(&s);
-    engine.start().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!released(), "the session needs the models");
     engine.stop().await;
-    assert_eq!(fakes.script.released.load(Ordering::Relaxed), 1);
+    eventually("free memory after a session", released).await;
+
+    engine.sample(PreviewState::Playing);
+    engine.sample(PreviewState::Stopped);
+    eventually("free memory after a voice sample", released).await;
+
+    *fakes.script.refuse_recognizer.lock().unwrap() = Some(problem(ErrorCode::ModelLoadFailed));
+    engine.start().await.unwrap_err();
+    eventually("free memory after a failed start", released).await;
+
+    s.performance.keep_models_loaded = true;
+    engine.apply(&s);
+    s.performance.keep_models_loaded = false;
+    engine.apply(&s);
+    eventually("free memory when the user wants it back", released).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_waits_until_the_memory_is_free() {
+    let mut s = settings(false);
+    s.performance.keep_models_loaded = false;
+    let (engine, fakes) = engine(&[], s);
+    // A start was cancelled, and one of its models is still loading.
+    fakes.script.hold_release.store(true, Ordering::Relaxed);
+    engine.free_memory();
+    let released = |count: usize| fakes.script.released.load(Ordering::Relaxed) == count;
+    eventually("the first attempt", || released(1)).await;
+    let limit = Duration::from_secs(20);
+    tokio::time::timeout(limit, engine.start()).await.unwrap().unwrap();
+    engine.stop().await;
+    eventually("the second attempt", || released(2)).await;
+    tokio::time::timeout(limit, engine.shut_down()).await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_session_keeps_its_lines_but_no_model() {
+    let (engine, fakes) = engine(&LINE, settings(true));
+    engine.start().await.unwrap();
+    eventually("a spoken line", || !fakes.sound.played.lock().unwrap().is_empty()).await;
+    engine.stop().await;
+    // Only the test and the port that creates the services are left.
+    eventually("no service", || Arc::strong_count(&fakes.script) == 2).await;
+    assert_eq!(engine.segments().len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]

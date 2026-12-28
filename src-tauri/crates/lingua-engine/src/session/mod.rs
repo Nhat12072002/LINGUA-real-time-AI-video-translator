@@ -27,12 +27,13 @@ use crate::ports::{Ports, Service};
 use crate::queue::{Heard, HeardQueue};
 use crate::recordings::Recordings;
 use crate::speakers::SpeakerTracker;
+use async_trait::async_trait;
 use lingua_audio::capture::{CaptureControl, CaptureStream};
-use lingua_providers::{Live, SpeakerIdentifier, SpeechRecognizer};
+use lingua_providers::{Live, RecognitionRequest, SpeakerIdentifier, SpeechRecognizer};
 use lingua_types::{
-    AppError, AppEvent, AppResult, CaptureInfo, CaptureSource, EngineState, ErrorCode, GlossaryEntry, OperatingMode,
-    PreviewState, SegmentLatency, Settings, SpeakerProfile, TranscriptSegment, TranscriptionStatus, TranslationStatus,
-    VoiceStatus,
+    AppError, AppEvent, AppResult, Capabilities, CaptureInfo, CaptureSource, EngineState, ErrorCode, GlossaryEntry,
+    OperatingMode, PreviewState, SegmentLatency, Settings, SpeakerProfile, TranscriptSegment, TranscriptionStatus,
+    TranslationStatus, VoiceStatus,
 };
 pub use reconfigure::Renewal;
 use sketch::Sketch;
@@ -108,6 +109,24 @@ pub(crate) struct Recognition {
     /// The spoken language that the user has chosen for it. The settings may name another one already
     /// that this recogniser does not know.
     pub language: Option<String>,
+}
+
+/// Stands in for the recogniser when the session is over.
+struct Nobody;
+
+#[async_trait]
+impl SpeechRecognizer for Nobody {
+    fn capabilities(&self) -> Capabilities {
+        Capabilities::default()
+    }
+
+    async fn transcribe(
+        &self,
+        _: RecognitionRequest,
+        _: &CancellationToken,
+    ) -> AppResult<lingua_providers::Recognition> {
+        Err(AppError::cancelled())
+    }
 }
 
 /// An optional stage.
@@ -232,6 +251,11 @@ pub(crate) fn new_id() -> String {
 /// Opening a device blocks, so it happens away from the async threads.
 async fn blocking<T: Send + 'static>(job: impl FnOnce() -> AppResult<T> + Send + 'static) -> AppResult<T> {
     tokio::task::spawn_blocking(job).await.unwrap_or_else(|_| Err(AppError::internal("LINGUA ran into a problem.")))
+}
+
+/// Lets go of a service. Freeing a large model takes a moment, so it does not happen on an async task.
+fn retire<T: Send + 'static>(service: T) {
+    tokio::task::spawn_blocking(move || drop(service));
 }
 
 /// The source to open. A device that also plays LINGUA's voice cannot be used, because LINGUA would
@@ -807,6 +831,7 @@ impl Session {
         }
         self.cancel.cancel();
         self.settle();
+        self.let_go();
         let record = {
             let book = self.book();
             let spoken = |l: &&TranscriptSegment| !l.original_text.is_empty();
@@ -843,17 +868,17 @@ impl Session {
         }
     }
 
-    /// Frees the memory of local models.
-    pub async fn release(&self) {
-        self.recognition().service.worker.release().await;
-        if let Some(identifier) = self.identifier() {
-            identifier.release().await;
-        }
-        if let Slot::On(translation) = self.translation() {
-            translation.service.worker.release().await;
-        }
-        if let Slot::On(voice) = self.voice() {
-            voice.service.worker.release().await;
-        }
+    /// The lines stay after the end, but the services that have worked on them must not stay in memory for that.
+    fn let_go(&self) {
+        let mut stages = self.stages_mut();
+        let service = Service { worker: Arc::new(Nobody) as _, info: stages.recognition.service.info.clone() };
+        let nobody = Stages {
+            recognition: Arc::new(Recognition { service, breaker: Breaker::default(), language: None }),
+            identifier: None,
+            translation: Slot::Off,
+            sketch: None,
+            voice: Slot::Off,
+        };
+        retire(std::mem::replace(&mut *stages, nobody));
     }
 }

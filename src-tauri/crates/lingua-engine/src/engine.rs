@@ -40,6 +40,8 @@ struct State {
     starting: Option<Start>,
     /// The voice sample that plays beside the session.
     sample: PreviewState,
+    /// Ends the freeing of memory, when a session needs the models again.
+    freeing: CancellationToken,
 }
 
 struct Start {
@@ -60,6 +62,7 @@ impl Engine {
             running: None,
             starting: None,
             sample: PreviewState::Stopped,
+            freeing: CancellationToken::new(),
         };
         Self(Arc::new(Inner {
             ports,
@@ -84,6 +87,7 @@ impl Engine {
 
     /// Loads everything and starts to listen. Does nothing when LINGUA already listens.
     pub async fn start(&self) -> AppResult<EngineStatus> {
+        std::mem::take(&mut self.state().freeing).cancel();
         let _gate = self.0.gate.lock().await;
         let cancel = CancellationToken::new();
         let (settings, glossary) = {
@@ -130,6 +134,8 @@ impl Engine {
             Err(error) => {
                 let error = (!error.is_cancelled()).then_some(error);
                 self.0.board.rest(state.settings.features, error.clone());
+                drop(state);
+                self.free_memory();
                 error.map_or_else(|| Ok(self.status()), Err)
             }
         }
@@ -144,12 +150,14 @@ impl Engine {
                 error = session.failed() => error,
             };
             engine.end(PATIENCE, Some((session, error))).await;
+            engine.free_memory();
         });
     }
 
     /// Stops listening and speaking at once. Returns when the last lines are finished.
     pub async fn stop(&self) -> EngineStatus {
         self.end(PATIENCE, None).await;
+        self.free_memory();
         self.status()
     }
 
@@ -159,8 +167,12 @@ impl Engine {
     }
 
     async fn end(&self, patience: Duration, failure: Option<(Arc<Session>, AppError)>) {
-        if let Some(start) = &self.state().starting {
-            start.cancel.cancel();
+        {
+            let mut state = self.state();
+            std::mem::take(&mut state.freeing).cancel();
+            if let Some(start) = &state.starting {
+                start.cancel.cancel();
+            }
         }
         // First come, first served: a start that was asked for later is not affected.
         let _gate = self.0.gate.lock().await;
@@ -175,25 +187,43 @@ impl Engine {
             s.detail = Some("Finishing the last lines".into());
         });
         session.close(patience).await;
-        let keep = self.state().settings.performance.keep_models_loaded;
-        if !keep {
-            session.release().await;
-        }
         let mut state = self.state();
         state.running = None;
         self.0.board.rest(state.settings.features, error);
     }
 
+    /// Frees the memory of the models on this computer, unless the user wants to keep them there or
+    /// something works with them. Returns at once, and nothing has to wait for it: a model that is
+    /// loading can be freed only when it is ready.
+    pub fn free_memory(&self) {
+        let (engine, needed) = (self.clone(), self.state().freeing.clone());
+        tokio::spawn(needed.run_until_cancelled_owned(async move {
+            let _gate = engine.0.gate.lock().await;
+            let can_go = {
+                let state = engine.state();
+                let is_idle = state.running.is_none() && state.sample == PreviewState::Stopped;
+                is_idle && !state.settings.performance.keep_models_loaded
+            };
+            if can_go {
+                engine.0.ports.services.release().await;
+            }
+        }));
+    }
+
     /// Changed settings take effect at once, also in a running session.
     pub fn apply(&self, settings: &Settings) {
         let mut state = self.state();
-        let old = std::mem::replace(&mut state.settings, settings.clone()).dubbing;
+        let before = std::mem::replace(&mut state.settings, settings.clone());
         match &state.session {
             Some(session) if state.running.is_some() => session.apply(settings.clone()),
             _ if state.starting.is_none() => self.0.board.preset(settings.features),
             _ => {}
         }
-        let new = &settings.dubbing;
+        drop(state);
+        if before.performance.keep_models_loaded && !settings.performance.keep_models_loaded {
+            self.free_memory();
+        }
+        let (old, new) = (&before.dubbing, &settings.dubbing);
         if (&old.service, old.auto_assign, &old.voices) != (&new.service, new.auto_assign, &new.voices) {
             // The lines have other voices now.
             self.0.recordings.clear();
@@ -244,6 +274,10 @@ impl Engine {
         state.sample = sample;
         if let Some(session) = &state.session {
             session.sample(sample);
+        }
+        drop(state);
+        if sample == PreviewState::Stopped {
+            self.free_memory();
         }
     }
 

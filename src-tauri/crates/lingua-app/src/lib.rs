@@ -228,6 +228,8 @@ impl App {
         for service in quick.into_iter().chain(translator) {
             let _ = service.worker.prepare().await;
         }
+        // The user may not want to keep them any more.
+        self.0.engine.free_memory();
     }
 
     pub async fn stop_session(&self) -> EngineStatus {

@@ -396,7 +396,10 @@ pub struct Script {
     pub refuse_recognizer: Mutex<Option<AppError>>,
     pub refuse_translator: Mutex<Option<AppError>>,
     pub refuse_identifier: Mutex<Option<AppError>>,
+    /// How often the memory was to be freed.
     pub released: AtomicUsize,
+    /// It takes as long as this is set, because a model is still loading.
+    pub hold_release: AtomicBool,
 }
 
 /// Words with the moment they are said, one list for the time between two pauses.
@@ -498,6 +501,7 @@ impl FakeServices {
     }
 }
 
+#[async_trait]
 impl Services for FakeServices {
     fn recognizer(&self, settings: &Settings) -> AppResult<Service<dyn SpeechRecognizer>> {
         if let Some(error) = lock(&self.0.refuse_recognizer).take() {
@@ -530,6 +534,12 @@ impl Services for FakeServices {
     }
     fn speaker_identifier(&self, _: &Settings) -> Option<Arc<dyn SpeakerIdentifier>> {
         Some(Arc::new(Worker(self.0.clone(), "Memory".into())))
+    }
+    async fn release(&self) {
+        self.0.released.fetch_add(1, Ordering::Relaxed);
+        while self.0.hold_release.load(Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
     }
 }
 
@@ -565,9 +575,6 @@ impl SpeechRecognizer for Worker {
         let is_draft = self.0.is_draft.load(Ordering::Relaxed);
         let dialogue = lock(&self.0.dialogue).take();
         Ok(dialogue.map(|d| Live { writer: Box::new(FakeWriter::new(d)), is_draft }))
-    }
-    async fn release(&self) {
-        self.0.released.fetch_add(1, Ordering::Relaxed);
     }
 }
 

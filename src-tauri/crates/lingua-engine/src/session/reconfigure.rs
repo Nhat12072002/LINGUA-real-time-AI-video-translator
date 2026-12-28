@@ -1,8 +1,8 @@
 //! Carries changed settings into the running session, and follows devices that come and go.
 
 use super::{
-    Breaker, Recognition, Session, Sketch, Slot, Translation, Voice, blocking, listen, listening_source, sketch,
-    wants_translation,
+    Breaker, Recognition, Session, Sketch, Slot, Translation, Voice, blocking, listen, listening_source, retire,
+    sketch, wants_translation,
 };
 use lingua_types::{
     ActiveService, AppResult, CaptureSource, LOCAL_CONNECTION_ID, LocalModelKind, NoticeLevel, Settings,
@@ -200,7 +200,8 @@ async fn change_recognition(session: &Session, settings: &Settings) {
         Ok((service, live)) => {
             session.board.update(|s| s.recognition = Some(service.info.clone()));
             let language = settings.recognition.source_language.clone();
-            session.stages_mut().recognition = Arc::new(Recognition { service, breaker: Breaker::default(), language });
+            let recognition = Arc::new(Recognition { service, breaker: Breaker::default(), language });
+            retire(std::mem::replace(&mut session.stages_mut().recognition, recognition));
             session.tell_ears(listen::Command::Write(live));
         }
         // The old provider may go on in the old language, unless the user has just forbidden it.
@@ -236,7 +237,7 @@ async fn change_translation(session: &Session, settings: &Settings) {
         }
     };
     session.board.update(|s| s.translation = slot.on().map(|t| t.service.info.clone()));
-    session.stages_mut().translation = slot;
+    retire(std::mem::replace(&mut session.stages_mut().translation, slot));
 }
 
 async fn change_voice(session: &Arc<Session>, settings: &Settings) {
