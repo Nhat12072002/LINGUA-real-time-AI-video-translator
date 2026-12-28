@@ -515,6 +515,7 @@ impl Session {
         let before = line.clone();
         edit(line);
         if *line != before {
+            self.recordings.line_changed(&before, line);
             line.revision += 1;
             line.updated_at = unix_ms();
             self.publish(line);

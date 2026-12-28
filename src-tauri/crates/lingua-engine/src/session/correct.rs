@@ -28,9 +28,6 @@ impl Session {
             if l.original_text != before.original_text && l.translation_status == TranslationStatus::Translating {
                 l.translation_status = recognize::waiting(l);
             }
-            if l.translated_text != before.translated_text {
-                self.recordings.forget(id);
-            }
         })?;
         // Later lines should be translated with the corrected words.
         let speaker = book.speaker_name(line.speaker_id.as_deref());
@@ -49,7 +46,6 @@ impl Session {
     pub fn set_translation(&self, id: &str, translation: &str) -> Option<TranscriptSegment> {
         let mut book = self.book();
         let sequence = book.find(id)?.sequence;
-        self.recordings.forget(id);
         self.change_in(&mut book, sequence, |l| {
             l.translated_text = Some(translation.to_owned());
             l.translation_status = TranslationStatus::Done;
@@ -69,7 +65,6 @@ impl Session {
             l.translation_status = TranslationStatus::Pending;
             l.error = None;
         });
-        self.recordings.forget(id);
         translate::spawn(self, sequence, false);
         line
     }

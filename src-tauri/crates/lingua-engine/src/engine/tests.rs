@@ -624,6 +624,62 @@ async fn a_voice_that_fails_does_not_stop_the_others() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn half_a_voice_is_spoken_but_not_kept() {
+    let (engine, fakes) = engine(&LINE, settings(true));
+    *fakes.script.broken_voice.lock().unwrap() = Some(problem(ErrorCode::Offline));
+    engine.start().await.unwrap();
+    eventually("half the line is spoken", || fakes.sound.played.lock().unwrap().len() == 1).await;
+    assert_eq!(fakes.sound.played.lock().unwrap()[0].samples, 4_800);
+    let line = engine.segments().remove(0);
+    assert!(engine.recordings().get(&line.id).is_none(), "nobody would ever hear the rest of it");
+}
+
+/// Gives the first line to a new speaker, who has a voice of their own.
+fn give_away(engine: &Engine) {
+    let speaker = engine.add_speaker(&engine.status().session_id.unwrap(), "Tom".into()).unwrap();
+    assert_ne!(speaker.voice, engine.speakers()[0].voice);
+    let patch = SegmentPatch { speaker_id: Some(speaker.id), ..Default::default() };
+    engine.edit(&engine.segments()[0].id, &patch).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recording_has_the_words_and_the_voice_of_its_line() {
+    let corrections: [(fn(&Engine), bool); 3] = [
+        (|engine| drop(correct(engine, 0, Some("Corrected."), None)), true),
+        (|engine| drop(correct(engine, 0, None, Some("Bằng tay"))), false),
+        (give_away, false),
+    ];
+    for (correct_it, is_kept) in corrections {
+        // The user is faster than the voice, or the line was spoken before.
+        for status in [VoiceStatus::Playing, VoiceStatus::Played] {
+            let (engine, fakes) = engine(&LINE, settings(true));
+            fakes.script.hold_voice.store(status == VoiceStatus::Playing, Ordering::Relaxed);
+            engine.start().await.unwrap();
+            eventually("the line is spoken", || engine.segments().iter().any(|l| l.voice_status == status)).await;
+            correct_it(&engine);
+            fakes.script.hold_voice.store(false, Ordering::Relaxed);
+            eventually("the voice has ended", || fakes.sound.played.lock().unwrap().len() == 1).await;
+            let line = engine.segments().remove(0);
+            assert_eq!(engine.recordings().get(&line.id).is_some(), is_kept, "{status:?}: {line:?}");
+        }
+    }
+}
+
+#[test]
+fn recordings_go_when_the_user_chooses_another_voice() {
+    let (engine, _) = engine(&[], settings(true));
+    engine.recordings().put("line", crate::Recording { samples: vec![0.0; 10].into(), rate: 24_000 });
+    let mut s = settings(true);
+    s.dubbing.tuning.volume = 0.5;
+    engine.apply(&s);
+    assert!(engine.recordings().get("line").is_some());
+    let voice = lingua_types::VoiceRef { connection_id: "local".into(), voice_id: "cleo".into() };
+    s.dubbing.voices.insert("vi".into(), voice);
+    engine.apply(&s);
+    assert!(engine.recordings().get("line").is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_original_can_be_muted_or_left_alone() {
     for (choice, wanted) in [(OriginalAudio::Mute, Some(0.002)), (OriginalAudio::Keep, None)] {
         let mut s = settings(true);

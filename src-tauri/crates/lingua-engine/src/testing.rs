@@ -297,6 +297,10 @@ pub struct Script {
     pub translations: Mutex<VecDeque<AppError>>,
     pub translated: Mutex<Vec<TranslationRequest>>,
     pub voices: Mutex<VecDeque<AppError>>,
+    /// The next voice breaks off in the middle.
+    pub broken_voice: Mutex<Option<AppError>>,
+    /// Voices wait in the middle as long as this is set.
+    pub hold_voice: AtomicBool,
     pub spoken: Mutex<Vec<SpeechRequest>>,
     pub recognition_ms: AtomicU32,
     pub translation_ms: AtomicU32,
@@ -572,8 +576,16 @@ impl SpeechSynthesizer for Worker {
         }
         lock(&self.0.spoken).push(request.clone());
         let (sender, chunks) = tokio::sync::mpsc::channel(SpeechStream::CAPACITY);
+        let (script, mut error) = (self.0.clone(), lock(&self.0.broken_voice).take());
         tokio::spawn(async move {
-            for _ in 0..5 {
+            for chunk in 0..5 {
+                while chunk == 2 && script.hold_voice.load(Ordering::Relaxed) {
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                if let Some(error) = error.take_if(|_| chunk == 2) {
+                    let _ = sender.send(Err(error)).await;
+                    return;
+                }
                 let _ = sender.send(Ok(vec![0.1; 2_400])).await;
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }

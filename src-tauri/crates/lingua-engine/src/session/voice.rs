@@ -3,7 +3,7 @@
 //! One task owns the player, the schedule and the volume of the original sound.
 //! Voices are generated beside it and handed over while they are still arriving.
 
-use super::{Breaker, Session, blocking};
+use super::{Book, Breaker, Session, blocking};
 use crate::board::Work;
 use crate::ports::{OriginalSound, Service, VoiceOutput};
 use crate::recordings::Recording;
@@ -180,9 +180,8 @@ impl Voice {
         })
     }
 
-    fn request(&self, session: &Session, sequence: i64) -> Option<(SpeechRequest, String, i64)> {
-        let settings = session.settings();
-        let book = session.book();
+    /// What the line says now, and whose voice it has.
+    fn request(&self, book: &Book, sequence: i64, settings: &Settings) -> Option<(SpeechRequest, String, i64)> {
         let line = book.line(sequence).filter(|l| l.target_language == self.language)?;
         let speaker = line.speaker_id.as_deref().and_then(|id| book.speakers.get(id));
         let mut tuning = settings.dubbing.tuning.clone();
@@ -192,7 +191,7 @@ impl Voice {
         let request = SpeechRequest {
             text: line.translated_text.clone()?,
             language: self.language.clone(),
-            voice_id: self.choose(speaker, &settings).voice_id,
+            voice_id: self.choose(speaker, settings).voice_id,
             tuning,
         };
         Some((request, line.id.clone(), line.end_ms))
@@ -201,7 +200,8 @@ impl Voice {
     /// Generates the voice of one line and passes the audio on as it arrives.
     async fn generate(&self, session: &Session, sequence: i64, cancel: &CancellationToken) -> AppResult<()> {
         let _permit = self.slots.acquire().await.map_err(|_| AppError::cancelled())?;
-        let Some((request, segment_id, line_end_ms)) = self.request(session, sequence) else {
+        let ordered = self.request(&session.book(), sequence, &session.settings());
+        let Some((request, segment_id, line_end_ms)) = ordered else {
             self.forget(sequence);
             return Ok(());
         };
@@ -222,7 +222,8 @@ impl Voice {
         let (sender, chunks) = std::sync::mpsc::channel();
         let mut chunks = Some(chunks);
         let mut all: Vec<f32> = vec![];
-        while let Some(chunk) = stream.chunks.recv().await {
+        let is_whole = loop {
+            let Some(chunk) = stream.chunks.recv().await else { break true };
             match chunk {
                 Ok(chunk) if chunk.is_empty() => continue,
                 Ok(chunk) => {
@@ -233,7 +234,7 @@ impl Voice {
                 // Half a line is better than none.
                 Err(error) => {
                     session.board.problem("A voice line is incomplete", &error);
-                    break;
+                    break false;
                 }
             }
             if let Some(chunks) = chunks.take() {
@@ -244,13 +245,20 @@ impl Voice {
                 self.send(Message::Ready { sequence, audio, cancel: cancel.clone() });
             }
             if all.len() > LONGEST_VOICE_S * stream.rate as usize {
-                break;
+                break false;
             }
-        }
+        };
         if all.is_empty() {
             return Err(AppError::new(ErrorCode::InvalidResponse, "The provider returned no audio."));
         }
-        session.recordings.put(&segment_id, Recording { samples: all.into(), rate: stream.rate });
+        // The user may have corrected the line meanwhile, and cannot do it now while the book is locked.
+        let book = session.book();
+        let is_current = self
+            .request(&book, sequence, &session.settings())
+            .is_some_and(|(now, ..)| now.text == request.text && now.voice_id == request.voice_id);
+        if is_whole && is_current {
+            session.recordings.put(&segment_id, Recording { samples: all.into(), rate: stream.rate });
+        }
         Ok(())
     }
 }

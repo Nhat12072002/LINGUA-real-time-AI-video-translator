@@ -1,3 +1,4 @@
+use lingua_types::TranscriptSegment;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
@@ -31,7 +32,14 @@ impl Recordings {
         }
     }
 
-    /// The text changed, so the voice no longer says what the line says.
+    /// A recording says the translation of its line, in the voice of the speaker. It is of no use any more
+    /// when one of them has changed.
+    pub fn line_changed(&self, before: &TranscriptSegment, now: &TranscriptSegment) {
+        if (&before.translated_text, &before.speaker_id) != (&now.translated_text, &now.speaker_id) {
+            self.forget(&now.id);
+        }
+    }
+
     pub fn forget(&self, segment_id: &str) {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).retain(|(id, _)| id != segment_id);
     }
