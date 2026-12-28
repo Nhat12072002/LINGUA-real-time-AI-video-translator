@@ -1,10 +1,11 @@
-//! The way to a server: which addresses belong to this computer, and which
-//! connections go through a proxy.
+//! The way to a server: which addresses belong to this computer, which
+//! connections go through a proxy, and why Windows refuses an encrypted one.
 
 use base64::Engine;
 use base64::prelude::BASE64_STANDARD;
 use hyper_util::client::proxy::matcher::{Intercept, Matcher};
 use reqwest::{Proxy, Url};
+use std::error::Error;
 use std::net::IpAddr;
 
 /// True for an address of this computer. What is sent there does not leave it.
@@ -55,6 +56,11 @@ fn address(scheme: &str, proxy: &Intercept) -> Option<Url> {
         url.set_password(Some(&password.replace('%', "%25"))).ok()?;
     }
     Some(url)
+}
+
+/// Why Windows refused the encrypted connection, for example a certificate that it does not trust.
+pub fn tls_error(error: &reqwest::Error) -> Option<&native_tls::Error> {
+    std::iter::successors(error.source(), |&e| e.source()).find_map(|e| e.downcast_ref())
 }
 
 #[cfg(test)]

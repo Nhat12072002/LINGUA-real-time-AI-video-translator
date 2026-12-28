@@ -1,12 +1,11 @@
 //! One HTTP path for all cloud providers: timeouts, retries, cancellation and
 //! errors a user can act on.
 
-use crate::network::system_proxy;
+use crate::network::{system_proxy, tls_error};
 use lingua_types::{AppError, AppResult, ErrorCode};
 use reqwest::header::LOCATION;
 use reqwest::{Method, RequestBuilder, Response, StatusCode};
 use serde_json::Value;
-use std::error::Error as _;
 use std::time::Duration;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -278,11 +277,6 @@ impl Http {
 pub(crate) fn missing_key(provider: &str) -> AppError {
     AppError::new(ErrorCode::MissingApiKey, format!("{provider} needs an API key."))
         .with_hint("Enter the key in Settings, under the provider.")
-}
-
-/// Why Windows refused the encrypted connection, for example a certificate that it does not trust.
-fn tls_error(error: &reqwest::Error) -> Option<&native_tls::Error> {
-    std::iter::successors(error.source(), |&e| e.source()).find_map(|e| e.downcast_ref())
 }
 
 fn retry_after(response: &Response) -> Option<Duration> {
