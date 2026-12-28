@@ -1,6 +1,7 @@
 //! The window of the application, and how LINGUA ends.
 
 use crate::overlay::Overlay;
+use crate::recovery::{self, Damage};
 use crate::tray::{self, Tray};
 use crate::{native, shortcuts};
 use lingua_app::App;
@@ -9,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::window::Color;
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 pub const MAIN: &str = "main";
 
@@ -41,7 +42,7 @@ fn is_own_page(url: &Url) -> bool {
     host == "tauri.localhost" || (cfg!(debug_assertions) && host == "localhost")
 }
 
-pub fn open(handle: &AppHandle) -> tauri::Result<()> {
+pub fn open(handle: &AppHandle) -> tauri::Result<WebviewWindow> {
     let theme = handle.state::<App>().settings().general.theme;
     // The same colours as in `src/styles/tokens.css`. They are visible until the page has drawn itself.
     let background = if theme == Theme::Light { Color(247, 248, 251, 255) } else { Color(11, 13, 18, 255) };
@@ -61,19 +62,58 @@ pub fn open(handle: &AppHandle) -> tauri::Result<()> {
             }
         })
         .build()?;
+    let (app, native) = (handle.clone(), native::Handle::from(window.hwnd()?));
+    handle.run_on_main_thread(move || {
+        native::on_new_taskbar_button(native, move || {
+            let app = app.clone();
+            // Not at once, because the window is still busy with the message of Windows.
+            tauri::async_runtime::spawn(async move { tray::mark_taskbar_button(&app) });
+        });
+    })?;
     let app = handle.clone();
-    native::on_new_taskbar_button(window.hwnd()?.into(), move || {
+    recovery::watch(&window, move |damage| {
         let app = app.clone();
-        // Not at once, because the window is still busy with the message of Windows.
-        tauri::async_runtime::spawn(async move { tray::mark_taskbar_button(&app) });
-    });
+        tauri::async_runtime::spawn_blocking(move || repair(&app, damage));
+    })?;
+    let app = handle.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(PATIENCE).await;
         if !WAS_SHOWN.load(Ordering::Relaxed) {
             tracing::warn!("the page of the main window did not load in time");
-            show(window.app_handle());
+            show(&app);
         }
     });
+    Ok(window)
+}
+
+fn repair(handle: &AppHandle, damage: Damage) {
+    let Some(window) = handle.get_webview_window(MAIN).filter(|_| !is_quitting()) else { return };
+    // The lost page may have been recording a shortcut.
+    shortcuts::pause(handle, false);
+    let repaired = match damage {
+        Damage::Page => window.reload(),
+        Damage::Window => replace(&window),
+        // The session goes on, and the user can still end LINGUA in the notification area.
+        Damage::Lasting => Ok(()),
+    };
+    if let Err(error) = repaired {
+        tracing::error!(%error, "the main window could not be repaired, so LINGUA starts again");
+        WANTED_AGAIN.store(true, Ordering::Relaxed);
+        quit(handle);
+    }
+}
+
+/// The new window is visible and in front when the old one was.
+fn replace(old: &WebviewWindow) -> tauri::Result<()> {
+    let (was_visible, was_in_front) = (old.is_visible()?, native::foreground().is_own());
+    recovery::remove(old)?;
+    let new = open(old.app_handle())?;
+    if was_visible {
+        new.show()?;
+    }
+    if was_in_front {
+        new.set_focus()?;
+    }
     Ok(())
 }
 

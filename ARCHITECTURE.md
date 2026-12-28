@@ -155,6 +155,8 @@ Audio is never written to disk.
 
 There are two windows. `main` is the application. `overlay` shows the subtitles: transparent, always on top, without a taskbar entry, and it never takes the keyboard focus. Position and size are remembered. While the overlay is locked it can let the mouse through to the video.
 
+The pages run in processes of the web view. When one of them crashes, the shell loads the page again or puts a new window in the place of the old one, and a running session goes on meanwhile. When this happens again within ten seconds, a repair would only make the window flicker. The main window then stays as it is. The subtitle window is taken away, because an error page must not cover the video, and is tried again when the state of the session changes or the next one starts.
+
 Each window gets a capability file that lists the commands it may call. The content security policy allows only the bundled files.
 
 ### Events

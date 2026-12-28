@@ -6,6 +6,7 @@
 
 use crate::main_window::{self, MAIN};
 use crate::native::{self, Handle, Rect};
+use crate::recovery::{self, Damage};
 use lingua_app::App;
 use lingua_types::{AppEvent, EngineState, OutputFeatures, OverlaySettings, Settings};
 use serde::Deserialize;
@@ -50,6 +51,7 @@ enum Message {
     MouseArea(Option<MouseArea>),
     /// The user has moved or resized the window, or Windows has.
     Moved,
+    Broken(Damage),
     BringBack,
     Toggle,
     Dismiss,
@@ -174,6 +176,11 @@ impl Plan {
 
     fn toggle(&mut self, now: Instant) {
         if self.shown { self.dismiss() } else { self.arrange(now) }
+    }
+
+    /// The window does not work. The next news about a session tries it again, and not the next moment.
+    fn give_up(&mut self) {
+        self.reason = None;
     }
 
     /// The window was moved. A locked one is only moved by Windows, and that does not count.
@@ -317,10 +324,25 @@ impl Keeper {
             Message::Status(state) => self.plan.follow(state, now),
             Message::MouseArea(area) => self.area = area,
             Message::Moved => self.plan.note_move(now),
+            Message::Broken(damage) => self.replace(damage),
             Message::BringBack => self.plan.bring_back(now),
             Message::Toggle => self.plan.toggle(now),
             Message::Dismiss => self.plan.dismiss(),
             Message::Quit => {}
+        }
+    }
+
+    /// Takes a broken window away, so that no error page covers the film. A new one comes when it is needed,
+    /// and that may be at once.
+    fn replace(&mut self, damage: Damage) {
+        let Some(window) = self.handle.get_webview_window(LABEL) else { return };
+        // The new page tells where it needs the mouse.
+        (self.window, self.area, self.plan.shown) = (None, None, false);
+        if damage == Damage::Lasting {
+            self.plan.give_up();
+        }
+        if let Err(error) = recovery::remove(&window) {
+            tracing::error!(%error, "the broken subtitle window could not be removed");
         }
     }
 
@@ -358,8 +380,7 @@ impl Keeper {
                 Ok(window) => *self.window.insert(window),
                 Err(error) => {
                     tracing::error!(%error, "the subtitle window could not be created");
-                    // Without this the next moment would try it again, and the one after that as well.
-                    self.plan.wanted.overlay.visible = false;
+                    self.plan.give_up();
                     return;
                 }
             },
@@ -395,6 +416,8 @@ impl Keeper {
             .min_inner_size(SMALLEST.0, SMALLEST.1)
             .visible(false)
             .build()?;
+        let handle = self.handle.clone();
+        recovery::watch(&window, move |damage| handle.state::<Overlay>().send(Message::Broken(damage)))?;
         Ok(window.hwnd()?.into())
     }
 
@@ -578,6 +601,19 @@ mod tests {
         plan.toggle(now);
         assert_eq!(plan.next_step(now), Some(Step::Hide));
         assert!(plan.wanted.overlay.visible);
+    }
+
+    #[test]
+    fn a_window_that_does_not_work_is_tried_again_in_the_next_session() {
+        let now = Instant::now();
+        let mut plan = plan(Some(Reason::Session));
+        assert_eq!(plan.next_step(now), Some(Step::Show));
+        plan.give_up();
+        assert_eq!(plan.next_step(now), None);
+        plan.follow(EngineState::Idle, now);
+        assert_eq!(plan.next_step(now), None);
+        plan.follow(EngineState::Starting, now);
+        assert_eq!(plan.next_step(now), Some(Step::Show));
     }
 
     #[test]

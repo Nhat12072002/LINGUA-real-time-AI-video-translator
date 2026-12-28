@@ -6,6 +6,7 @@ mod explorer;
 mod main_window;
 mod native;
 mod overlay;
+mod recovery;
 mod shortcuts;
 mod tray;
 
@@ -94,10 +95,8 @@ pub fn run() {
         .build(tauri::generate_context!());
     match application {
         Ok(application) => application.run(|handle, event| match event {
-            RunEvent::ExitRequested { code: None, api, .. } => {
-                api.prevent_exit();
-                main_window::quit(handle);
-            }
+            // There is no window for a moment while a broken one is replaced. LINGUA ends only through `quit`.
+            RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
             RunEvent::Exit => {
                 main_window::finish_now(handle);
                 tracing::info!("LINGUA ends");
