@@ -5,7 +5,7 @@ use super::cohere::Cohere;
 use super::words::words;
 use crate::onnx::{Graph, Result, failed};
 use lingua_audio::dsp::SPEECH_RATE;
-use lingua_providers::Recognition;
+use lingua_providers::{Recognition, Said};
 use lingua_types::{AppError, AppResult, ErrorCode, LANGUAGES, Language, LanguageGuess, normalize_language};
 use sherpa_onnx::{OfflineRecognizer, OfflineRecognizerConfig};
 use std::path::Path;
@@ -14,14 +14,15 @@ use tokio_util::sync::CancellationToken;
 /// A loaded model.
 pub trait Engine: Send {
     /// Transcribes one piece of at most [`super::split::MAX_PIECE`] samples. The model knows
-    /// `language`. `draft` are words that somebody else has written for the sound; a model that cannot
-    /// check them ignores them. `stop` ends the work early if the model can do that; the result is
-    /// worthless then.
+    /// `language`. `draft` are words that somebody else has written for the sound, and `before` is the
+    /// line that it goes on from; a model that cannot use them ignores them. `stop` ends the work early
+    /// if the model can do that; the result is worthless then.
     fn transcribe(
         &mut self,
         samples: &[f32],
         language: Option<&'static Language>,
         draft: Option<&str>,
+        before: Option<&Said>,
         stop: &CancellationToken,
     ) -> Result<Recognition>;
 }
@@ -72,10 +73,11 @@ impl Engine for Cohere {
         samples: &[f32],
         language: Option<&'static Language>,
         draft: Option<&str>,
+        before: Option<&Said>,
         stop: &CancellationToken,
     ) -> Result<Recognition> {
         let name = language.and_then(|l| RecognitionModel::Cohere.own_name(l));
-        Cohere::transcribe(self, samples, name, draft, stop)
+        Cohere::transcribe(self, samples, name, draft, before, stop)
     }
 }
 
@@ -126,6 +128,7 @@ impl Engine for Sherpa {
         samples: &[f32],
         language: Option<&'static Language>,
         _draft: Option<&str>,
+        _before: Option<&Said>,
         _stop: &CancellationToken,
     ) -> Result<Recognition> {
         let seconds = samples.len() as f32 / SPEECH_RATE as f32;

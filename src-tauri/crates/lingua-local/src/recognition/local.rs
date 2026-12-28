@@ -96,7 +96,7 @@ impl SpeechRecognizer for LocalRecognizer {
                 // The first run is slow because memory is reserved. The sound is a faint hum, because
                 // digital silence ends before it reaches the model.
                 let hum: Vec<f32> = (0..SPEECH_RATE).map(|i| (i as f32 * 0.08).sin() * 0.001).collect();
-                engine.transcribe(&hum, None, None, &CancellationToken::new()).map_err(|e| broken(model, e))?;
+                engine.transcribe(&hum, None, None, None, &CancellationToken::new()).map_err(|e| broken(model, e))?;
                 *slot = Some(engine);
             }
             Ok(())
@@ -181,13 +181,15 @@ fn recognize(
     if samples.len() < MIN_SAMPLES || peak(samples) < MIN_PEAK {
         return Ok(whole);
     }
+    let mut before = request.before.as_ref();
     for piece in pieces(samples, MAX_PIECE) {
         if stop.is_cancelled() {
             break;
         }
         // A piece that tells its language decides for the rest, so that one line is not written in two.
         let known = whole.language.as_ref().and_then(|guess| find_language(&guess.code));
-        let part = engine.transcribe(&samples[piece.clone()], known, request.draft.as_deref(), stop)?;
+        let draft = request.draft.as_deref();
+        let part = engine.transcribe(&samples[piece.clone()], known, draft, before.take(), stop)?;
         append(&mut whole.text, &part.text);
         whole.language = whole.language.filter(LanguageGuess::is_certain).or(part.language);
         if request.words {
@@ -205,6 +207,7 @@ fn recognize(
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
+    use lingua_providers::Said;
     use lingua_types::Word;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;
@@ -225,10 +228,13 @@ pub(super) mod tests {
             samples: &[f32],
             language: Option<&'static Language>,
             _: Option<&str>,
+            before: Option<&Said>,
             _stop: &CancellationToken,
         ) -> onnx::Result<Recognition> {
             let code = language.map_or("auto", |l| l.code);
-            self.log.lock().unwrap().push(format!("{} {code} {}", self.name, samples.len() / SPEECH_RATE as usize));
+            let before = before.map_or(String::new(), |said| format!(" after {}", said.text));
+            let seconds = samples.len() / SPEECH_RATE as usize;
+            self.log.lock().unwrap().push(format!("{} {code} {seconds}{before}", self.name));
             Ok(Recognition {
                 text: format!(" {code}. "),
                 language: language.is_none().then(|| LanguageGuess { code: "ja".into(), confidence: Some(0.9) }),
@@ -250,6 +256,7 @@ pub(super) mod tests {
             _: &[f32],
             _: Option<&'static Language>,
             _: Option<&str>,
+            _: Option<&Said>,
             stop: &CancellationToken,
         ) -> onnx::Result<Recognition> {
             self.started.send(()).unwrap();
@@ -279,6 +286,7 @@ pub(super) mod tests {
             words: true,
             preview: false,
             draft: None,
+            before: None,
         }
     }
 
@@ -424,6 +432,13 @@ pub(super) mod tests {
         assert!((10_100..=20_100).contains(&line.words[1].start_ms), "{:?}", line.words);
         assert_eq!(line.words[1].end_ms - line.words[1].start_ms, 100);
         assert_eq!(log.lock().unwrap().len(), 2);
+
+        // Only the first piece goes on from the line before.
+        log.lock().unwrap().clear();
+        long.before = Some(Said { samples: vec![0.1; 16_000].into(), text: "Hello".into() });
+        recognizer.transcribe(long.clone(), &CancellationToken::new()).await.unwrap();
+        let pieces: Vec<_> = log.lock().unwrap().iter().map(|piece| piece.ends_with(" after Hello")).collect();
+        assert_eq!(pieces, [true, false]);
 
         long.words = false;
         assert!(recognizer.transcribe(long, &CancellationToken::new()).await.unwrap().words.is_empty());
