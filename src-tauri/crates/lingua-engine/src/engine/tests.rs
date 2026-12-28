@@ -680,6 +680,19 @@ fn recordings_go_when_the_user_chooses_another_voice() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_translation_without_words_is_not_spoken() {
+    let (engine, fakes) = engine(&[LINE, LINE].concat(), settings(true));
+    fakes.script.answers.lock().unwrap().push_back("...".into());
+    engine.start().await.unwrap();
+    let is_spoken = |l: &TranscriptSegment| l.voice_status == VoiceStatus::Played;
+    eventually("the second line is spoken", || engine.segments().get(1).is_some_and(is_spoken)).await;
+    let first = engine.segments().remove(0);
+    assert_eq!((first.translated_text.as_deref(), first.voice_status), (Some("..."), VoiceStatus::Skipped));
+    assert_eq!((first.error, fakes.recorder.notices().len()), (None, 0), "nothing is wrong");
+    assert_eq!(fakes.script.spoken.lock().unwrap().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_original_can_be_muted_or_left_alone() {
     for (choice, wanted) in [(OriginalAudio::Mute, Some(0.002)), (OriginalAudio::Keep, None)] {
         let mut s = settings(true);

@@ -293,8 +293,10 @@ pub struct Script {
     pub is_draft: AtomicBool,
     /// Lines wait to be recognised as long as this is set.
     pub hold_recognition: AtomicBool,
-    /// Answers for translations. When it is empty, translation works.
+    /// Errors for translations. When it is empty, translation works.
     pub translations: Mutex<VecDeque<AppError>>,
+    /// Answers for translations. When it is empty, the original is repeated.
+    pub answers: Mutex<VecDeque<String>>,
     pub translated: Mutex<Vec<TranslationRequest>>,
     pub voices: Mutex<VecDeque<AppError>>,
     /// The next voice breaks off in the middle.
@@ -506,7 +508,9 @@ impl Translator for Worker {
         tokio::time::sleep(Duration::from_millis(self.0.first_translation_ms.swap(0, Ordering::Relaxed) as u64)).await;
         match lock(&self.0.translations).pop_front() {
             Some(error) => Err(error),
-            None => Ok(format!("{}:{}: {}", self.1, request.target_language, request.text)),
+            None => Ok(lock(&self.0.answers)
+                .pop_front()
+                .unwrap_or_else(|| format!("{}:{}: {}", self.1, request.target_language, request.text))),
         }
     }
     /// When the quick translator has the same name, it is the same one.

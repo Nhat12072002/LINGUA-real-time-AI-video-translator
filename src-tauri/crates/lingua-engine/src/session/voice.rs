@@ -180,7 +180,7 @@ impl Voice {
         })
     }
 
-    /// What the line says now, and whose voice it has.
+    /// What the line says now, and whose voice it has. `None` when there is nothing to say.
     fn request(&self, book: &Book, sequence: i64, settings: &Settings) -> Option<(SpeechRequest, String, i64)> {
         let line = book.line(sequence).filter(|l| l.target_language == self.language)?;
         let speaker = line.speaker_id.as_deref().and_then(|id| book.speakers.get(id));
@@ -189,7 +189,8 @@ impl Voice {
             tuning.speed = 1.0; // the player changes the speed instead
         }
         let request = SpeechRequest {
-            text: line.translated_text.clone()?,
+            // Dots alone make no sound, and some services take money for them.
+            text: line.translated_text.clone().filter(|t| t.chars().any(char::is_alphanumeric))?,
             language: self.language.clone(),
             voice_id: self.choose(speaker, settings).voice_id,
             tuning,
