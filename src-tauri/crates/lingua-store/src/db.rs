@@ -205,10 +205,12 @@ impl From<Failure> for AppError {
         let new = |message| AppError::new(ErrorCode::Database, message);
         match error.sqlite_error_code() {
             Some(SqliteCode::DiskFull) => new("The disk is full, so LINGUA could not save its data.")
-                .with_hint("Free some space on the drive and try again."),
+                .with_hint("Free some space on the drive and try again.")
+                .retryable(true),
             Some(SqliteCode::ReadOnly | SqliteCode::CannotOpen | SqliteCode::PermissionDenied) => {
                 new("LINGUA cannot write to its data folder.")
                     .with_hint("Check that the folder is not read-only and that you may change files in it.")
+                    .retryable(true)
             }
             Some(SqliteCode::DatabaseBusy | SqliteCode::DatabaseLocked) => {
                 new("Another program is using the LINGUA database.")
@@ -379,6 +381,7 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.code, ErrorCode::Database);
         assert_eq!(error.message, "The disk is full, so LINGUA could not save its data.");
+        assert!(error.retryable, "the user can free some space");
     }
 
     #[test]

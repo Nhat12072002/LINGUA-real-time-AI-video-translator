@@ -39,26 +39,21 @@ impl App {
     }
 
     pub async fn delete_session(&self, id: String) -> AppResult<()> {
-        self.0.journal.flush().await;
         if self.is_running(Some(&id)) {
             return Err(still_running());
         }
-        let gone = id.clone();
-        self.with_store(move |store| store.delete_session(&gone)).await?;
+        self.0.journal.forget(Some(&id)).await;
         self.0.engine.forget(Some(&id));
-        self.0.journal.forget(Some(&id));
-        Ok(())
+        self.with_store(move |store| store.delete_session(&id)).await
     }
 
     pub async fn delete_all_sessions(&self) -> AppResult<()> {
-        self.0.journal.flush().await;
         if self.is_running(None) {
             return Err(still_running());
         }
-        self.with_store(|store| store.delete_all_sessions()).await?;
+        self.0.journal.forget(None).await;
         self.0.engine.forget(None);
-        self.0.journal.forget(None);
-        Ok(())
+        self.with_store(|store| store.delete_all_sessions()).await
     }
 
     fn is_running(&self, id: Option<&str>) -> bool {
