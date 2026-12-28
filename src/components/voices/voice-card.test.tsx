@@ -6,10 +6,10 @@ import { getBackend } from "@/stores/backend";
 import { settingsSaved } from "@/stores/settings";
 import { disconnect } from "@/stores/start";
 import { startApp } from "@/test/app";
-import { allLanguages, appError } from "@/test/backend";
+import { allLanguages, appError, defaultSettings } from "@/test/backend";
 import type { DownloadProgress, PreviewState, Voice, VoiceRef } from "@/types";
 import { SAMPLE_SENTENCES } from "./samples";
-import { giveElementsASize, testConnection, testModel, testVoice } from "./testVoice";
+import { giveElementsASize, testConnection, testModel, testProvider, testVoice } from "./testVoice";
 import { VoiceLibrary } from "./voice-library";
 
 beforeAll(giveElementsASize);
@@ -17,14 +17,19 @@ afterEach(disconnect);
 
 const VOICES = [
   testVoice("local", "Calm", { languages: ["vi", "en"] }),
-  testVoice("cloud", "Linh", { languages: ["vi"], description: "Warm" }),
+  testVoice("cloud", "Linh", { languages: ["vi"], description: "Warm", gender: "female", age: "young", accent: "Northern" }),
   testVoice("cloud", "Zoe", { languages: ["en"] }),
   testVoice("local", "Piper", { languages: ["vi"], installed: false, modelId: "piper" }),
 ];
 
-async function open(commands: NonNullable<Parameters<typeof startApp>[0]>["commands"] = {}) {
+type Options = NonNullable<Parameters<typeof startApp>[0]>;
+
+async function open(commands: Options["commands"] = {}, state: Options["state"] = {}) {
   const backend = await startApp({
-    state: { connections: [testConnection("local", "local"), testConnection("cloud", "eleven_labs")] },
+    state: {
+      connections: [testConnection("local", "local"), testConnection("cloud", "eleven_labs", { name: "My account" })],
+      ...state,
+    },
     commands: {
       list_voices: () => VOICES,
       list_local_models: () => [testModel("piper", { name: "Piper" })],
@@ -124,6 +129,27 @@ it("compares voices with one sentence and keeps the winner", async () => {
   expect(getBackend().settings.dubbing.voices["vi"]?.voiceId).toBe("Linh");
 });
 
+it("finds voices by the provider that their cards name", async () => {
+  await open();
+  await screen.findByRole("article", { name: "Calm" });
+  await userEvent.type(screen.getByRole("searchbox", { name: "Search voices" }), "my account");
+  expect(cards()).toEqual(["Linh"]);
+});
+
+it.each([
+  ["Voice", "Female"],
+  ["Age", "Young"],
+  ["Accent", "Northern"],
+])("filters by %s also when %s is the only one that occurs", async (fact, only) => {
+  await open();
+  await screen.findByRole("article", { name: "Calm" });
+  await userEvent.click(screen.getByRole("button", { name: "Filters" }));
+  await userEvent.click(screen.getByRole("combobox", { name: fact }));
+  await userEvent.click(await screen.findByRole("option", { name: only }));
+  await userEvent.keyboard("{Escape}");
+  expect(cards()).toEqual(["Linh"]);
+});
+
 it("finds a way out when no voice fits", async () => {
   await open();
   await screen.findByRole("article", { name: "Calm" });
@@ -131,6 +157,18 @@ it("finds a way out when no voice fits", async () => {
   expect(screen.queryByRole("article")).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
   expect(cards()).toHaveLength(3);
+});
+
+it.each([
+  ["local", "Another provider may have one."],
+  ["cloud", "Another model for the voice or another provider may have one."],
+])("says what may help when no voice speaks the language and %s speaks", async (connectionId, advice) => {
+  const settings = defaultSettings();
+  settings.translation.targetLanguage = "th";
+  settings.dubbing.service.connectionId = connectionId;
+  await open({}, { settings, providers: [testProvider("eleven_labs", {}, ["flash", "v4"])] });
+  expect(await screen.findByText("No voice speaks Thai")).toBeInTheDocument();
+  expect(screen.getByText(advice)).toBeInTheDocument();
 });
 
 it("has a sentence for each of the 17 core languages", () => {

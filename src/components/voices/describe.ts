@@ -3,7 +3,7 @@ import { useMemo } from "react";
 import { useBackend } from "@/stores/backend";
 import { useSettings } from "@/stores/settings";
 import { useAutomaticVoice, useVoice } from "@/stores/voices";
-import type { Capabilities, Connection, Gender, Voice, VoiceRef } from "@/types";
+import type { Connection, Gender, ServiceDescriptor, Voice, VoiceRef } from "@/types";
 
 const GENDERS: Record<Gender, string | null> = { female: "Female", male: "Male", neutral: "Neutral", unknown: null };
 const AGES: Record<string, string> = { young: "Young", "middle-aged": "Middle-aged", old: "Older" };
@@ -34,13 +34,16 @@ export function useLanguageNames({ languages }: Pick<Voice, "languages">, first:
 export const useConnection = (id: string | undefined): Connection | undefined =>
   useBackend((backend) => backend.connections.find((connection) => connection.id === id));
 
-/** What a connection can do with a voice. `undefined` when it cannot speak at all. */
-export const useSpeechCapabilities = (connectionId: string): Capabilities | undefined =>
+/** What a connection offers for the voice. `undefined` when it cannot speak at all. */
+export const useSpeechService = (connectionId: string): ServiceDescriptor | undefined =>
   useBackend(({ connections, providers }) => {
     const kind = connections.find((connection) => connection.id === connectionId)?.kind;
     const provider = providers.find((descriptor) => descriptor.kind === kind);
-    return provider?.services.find(({ service }) => service === "speech")?.capabilities;
+    return provider?.services.find(({ service }) => service === "speech");
   });
+
+/** Whether the user can choose a model for the voice. The voices then speak the languages of that model. */
+export const useHasSpeechModels = (connectionId: string) => (useSpeechService(connectionId)?.models ?? []).length > 0;
 
 export interface CurrentVoice {
   /** The choice of the user for this language. `null` means that LINGUA chooses. */

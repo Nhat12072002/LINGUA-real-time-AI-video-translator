@@ -83,6 +83,7 @@ export function VoiceFilters({ voices, value, onChange, className }: VoiceFilter
         }
       >
         <div className="flex flex-col gap-4">
+          {/* Every voice has a provider, but not every one states its gender, age or accent: there one value already leaves voices out. */}
           {choices.connectionIds.length > 1 && (
             <Row label="Provider">
               <Select
@@ -98,7 +99,7 @@ export function VoiceFilters({ voices, value, onChange, className }: VoiceFilter
               />
             </Row>
           )}
-          {choices.genders.length > 1 && (
+          {choices.genders.length > 0 && (
             <Row label="Voice">
               <Select
                 label="Voice"
@@ -111,7 +112,7 @@ export function VoiceFilters({ voices, value, onChange, className }: VoiceFilter
               />
             </Row>
           )}
-          {choices.ages.length > 1 && (
+          {choices.ages.length > 0 && (
             <Row label="Age">
               <Select
                 label="Age"
@@ -121,7 +122,7 @@ export function VoiceFilters({ voices, value, onChange, className }: VoiceFilter
               />
             </Row>
           )}
-          {choices.accents.length > 1 && (
+          {choices.accents.length > 0 && (
             <Row label="Accent">
               <Select
                 label="Accent"

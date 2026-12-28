@@ -8,7 +8,7 @@ import { useLanguage, useProviderName } from "@/stores/hooks";
 import { useSettings } from "@/stores/settings";
 import { chooseVoice, speaks, useAutomaticVoice, useVoice, useVoices } from "@/stores/voices";
 import type { VoiceRef } from "@/types";
-import { useConnection, useCurrentVoice } from "./describe";
+import { useConnection, useCurrentVoice, useHasSpeechModels } from "./describe";
 import { ModelDownload } from "./model-download";
 import { VoicePreviewButton } from "./preview-button";
 import { VoiceList, type VoiceListProps } from "./voice-list";
@@ -36,6 +36,7 @@ export function useVoiceProblem(chosen: VoiceRef | null, language: string): Voic
   const connectionId = chosen?.connectionId ?? service;
   const connection = useConnection(connectionId);
   const provider = useProviderName(connectionId);
+  const hasModels = useHasSpeechModels(connectionId);
   const listed = useVoice(chosen);
   const automatic = useAutomaticVoice(service, language);
   const languageName = useLanguage(language)?.name ?? language;
@@ -44,7 +45,9 @@ export function useVoiceProblem(chosen: VoiceRef | null, language: string): Voic
   if (voices === null) return null;
   if (!connection) return problem("The provider of this voice was removed. Choose another voice.");
   if (listed && !listed.installed) return problem("This voice has to be downloaded first.", listed.modelId);
-  if (listed && !speaks(listed, language)) return problem(`This voice does not speak ${languageName}.`);
+  if (listed && !speaks(listed, language)) {
+    return problem(`This voice does not speak ${languageName}${hasModels ? " with the chosen model" : ""}.`);
+  }
   if (listed || (!chosen && automatic)) return null;
 
   // The voices of a provider that cannot be used are not in the list.
@@ -58,7 +61,8 @@ export function useVoiceProblem(chosen: VoiceRef | null, language: string): Voic
   if (chosen) return problem(`${provider} does not offer this voice any more.`);
   const missing = voices.find((voice) => voice.connectionId === service && !voice.installed && speaks(voice, language));
   if (missing) return problem(`A voice for ${languageName} has to be downloaded first.`, missing.modelId);
-  return problem(`${provider} has no voice for ${languageName}. Choose a voice of another provider.`);
+  const ways = hasModels ? "another model for the voice, another provider" : "another provider for the voice";
+  return problem(`${provider} has no voice for ${languageName}. Choose ${ways}, or another language.`);
 }
 
 /** Chooses a voice for one language. The list opens next to the control, also in a narrow sidebar or a dialog. */

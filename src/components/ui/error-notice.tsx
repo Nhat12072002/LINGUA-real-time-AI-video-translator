@@ -1,4 +1,5 @@
 import { CircleAlert, RotateCw } from "lucide-react";
+import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { type NoticeAction, solutionFor } from "@/lib/notify";
 import type { AppError } from "@/types";
@@ -15,7 +16,10 @@ export interface ErrorNoticeProps {
   className?: string;
 }
 
-/** An error in the place where it matters. For an error without a place use `showError`. */
+/**
+ * An error in the place where it matters. For an error without a place use `showError`.
+ * When it goes, the next notice may move under the mouse, so a double click counts as one click.
+ */
 export function ErrorNotice({
   error,
   onRetry,
@@ -39,12 +43,12 @@ export function ErrorNotice({
         {(onRetry || action) && (
           <div className="mt-3 flex flex-wrap gap-2">
             {onRetry && (
-              <Button size="sm" icon={RotateCw} onClick={onRetry}>
+              <Button size="sm" icon={RotateCw} onClick={onFirstClick(onRetry)}>
                 Try again
               </Button>
             )}
             {action && (
-              <Button size="sm" onClick={action.onClick}>
+              <Button size="sm" onClick={onFirstClick(action.onClick)}>
                 {action.label}
               </Button>
             )}

@@ -3,8 +3,9 @@ import { useEffect, useState } from "react";
 import { create } from "zustand";
 import { ipc, toAppError } from "@/lib/ipc";
 import { showError } from "@/lib/notify";
-import { appStore, useBackend } from "@/stores/backend";
+import { appStore, forgetDownload, useBackend } from "@/stores/backend";
 import { refreshSetup } from "@/stores/setup";
+import { reloadVoices } from "@/stores/voices";
 import type { AppError, DownloadProgress, LocalModel } from "@/types";
 
 interface ModelList {
@@ -94,10 +95,15 @@ export async function cancelDownload(id: string): Promise<boolean> {
   }
 }
 
-/** Rejects when a file is in use, so that the dialog which asked can show the reason. */
+/**
+ * Removes a model, or what a failed download has left of it. No event tells that, so everything that depends on the
+ * model is asked again here. Rejects when a file is in use, so that whoever asked can show the reason.
+ */
 export async function deleteModel(id: string): Promise<void> {
   const models = await ipc.deleteModel(id);
   latest += 1;
   modelStore.setState({ models, loading: false, error: null });
+  forgetDownload(id);
   void refreshSetup();
+  void reloadVoices();
 }

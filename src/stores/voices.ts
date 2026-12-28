@@ -74,8 +74,8 @@ function areWanted(): boolean {
 }
 
 /**
- * Reads the list again. Call it after `deleteModel`, everything else is noticed. It costs nothing while
- * nobody needs the voices: the backend always looks at this computer and remembers the lists of the others.
+ * Reads the list again, for a change that no event tells: a deleted model, or new voices of Windows. It costs nothing
+ * while nobody needs the voices: the backend always looks at this computer and remembers the lists of the others.
  */
 export async function reloadVoices(): Promise<void> {
   if (areWanted()) await load(false);
@@ -109,16 +109,11 @@ const hasVoices = (modelId: string) => {
   return kind === "voice" || kind === "speaker_identification";
 };
 
-function modelsChanged(now: Backend, before: Backend): boolean {
-  const installed = Object.values(now.downloads).some(
+const voicesInstalled = (now: Backend, before: Backend) =>
+  Object.values(now.downloads).some(
     ({ modelId, state }) =>
       state === "installed" && before.downloads[modelId]?.state !== "installed" && hasVoices(modelId),
   );
-  // No event tells that a model was deleted, but the next check of the setup misses it.
-  const known = before.setup.status?.speech.missingModels;
-  const missing = now.setup.status?.speech.missingModels ?? [];
-  return installed || (known !== undefined && missing.some((id) => !known.includes(id)));
-}
 
 appStore.subscribe(({ backend: now }, { backend: before }) => {
   if (!now) {
@@ -131,7 +126,7 @@ appStore.subscribe(({ backend: now }, { backend: before }) => {
   if (!before || now === before || !areWanted()) return;
   const compare = now.connections !== before.connections || now.settings !== before.settings;
   if (compare && speechModelChanged(now, before)) void refreshVoices();
-  else if ((compare && sources(now) !== sources(before)) || modelsChanged(now, before)) void reloadVoices();
+  else if ((compare && sources(now) !== sources(before)) || voicesInstalled(now, before)) void reloadVoices();
 });
 
 /** All voices of all providers. The first component that uses it starts the loading. */

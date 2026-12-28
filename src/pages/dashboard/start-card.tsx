@@ -5,7 +5,9 @@ import { modeOf } from "@/components/controls/mode";
 import { Caution } from "@/components/controls/setting";
 import { keysOf } from "@/components/controls/shortcuts";
 import { LanguagePair } from "@/components/language-pair";
+import type { SetProgress } from "@/components/models/describe";
 import { TotalProgress, useModelSet } from "@/components/models/download-panel";
+import { useStartDownloads } from "@/components/models/store";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Field } from "@/components/ui/field";
@@ -31,12 +33,15 @@ export function StartCard({ sessions }: { sessions: readonly Session[] | undefin
   const setup = useSetup();
   const { status } = useSession();
   const { sum } = useModelSet(setup.missingModels);
+  const { start: loadAgain } = useStartDownloads();
   const mode = useSettings((settings) => modeOf(settings.features));
   const target = useSettings((settings) => settings.translation.targetLanguage);
   const language = useLanguage(target)?.name ?? target;
   // Before the first check has finished nobody knows of a problem, and a normal start should not flicker.
   const blocked = setup.status !== null && !setup.ready;
   const loading = blocked && sum.active > 0;
+  const failed = blocked ? sum.failed : [];
+  const reason = failed[0]?.error;
 
   return (
     <div className="flex flex-col gap-5">
@@ -47,14 +52,20 @@ export function StartCard({ sessions }: { sessions: readonly Session[] | undefin
         hideTitle={!sessions}
         sample={!blocked}
         text={
-          loading
-            ? "You can start as soon as the download has finished. It goes on in the background."
-            : blocked
-              ? whyBlocked(setup, sum.totalBytes - sum.loadedBytes)
-              : `Start LINGUA, then play a video in your browser or in a player. ${RESULTS[mode](language)}`
+          blocked
+            ? whyBlocked(setup, sum)
+            : `Start LINGUA, then play a video in your browser or in a player. ${RESULTS[mode](language)}`
         }
         actions={blocked ? <SetupButton loading={loading} /> : <StartButton />}
       >
+        {reason && (
+          <ErrorNotice
+            compact
+            error={reason}
+            onRetry={() => void loadAgain(failed.map(({ modelId }) => modelId))}
+            className="mb-5"
+          />
+        )}
         {loading && (
           <div className="mb-5">
             <TotalProgress sum={sum} />
@@ -110,10 +121,14 @@ const SetupButton = ({ loading }: { loading: boolean }) => (
   </Button>
 );
 
-/** One sentence: what is missing before the first translation. */
-function whyBlocked({ missing }: Setup, bytes: number): string {
+/** What is missing before the first translation. */
+function whyBlocked({ missing }: Setup, { active, idle, totalBytes, loadedBytes }: SetProgress): string {
   const problem = missing.find((state) => state.missingModels.length === 0)?.problem;
   if (problem) return `LINGUA cannot translate yet. ${problem.message}`;
+  if (active > 0 && idle === 0) {
+    return "You can start as soon as the download has finished. It goes on in the background.";
+  }
+  const bytes = totalBytes - loadedBytes;
   const size = bytes > 0 ? ` of ${formatBytes(bytes)}` : "";
   return `LINGUA needs a download${size} before it can translate. You download it once.`;
 }

@@ -1,9 +1,10 @@
-import { matches } from "@/lib/text";
+import { fold, matches } from "@/lib/text";
 import { speaks } from "@/stores/voices";
-import type { Gender, Voice } from "@/types";
+import type { Connection, Gender, Voice } from "@/types";
+import { ageName, genderName } from "./describe";
 
 export interface VoiceFilter {
-  /** Words that occur in the name, provider, description, accent or traits. */
+  /** Words that occur in the name, provider, gender, age, accent, description or traits. */
   query: string;
   language: string | null;
   connectionId: string | null;
@@ -29,9 +30,17 @@ export const NO_FILTER: VoiceFilter = {
   available: false,
 };
 
-/** Keeps the order. A fact that the provider does not document never matches a filter for that fact. */
-export function filterVoices(voices: readonly Voice[], filter: Partial<VoiceFilter>): Voice[] {
+/**
+ * Keeps the order. A fact that the provider does not document never matches a filter for that fact.
+ * A query needs the connections, because the rows and cards show their names.
+ */
+export function filterVoices(
+  voices: readonly Voice[],
+  filter: Partial<VoiceFilter>,
+  connections: readonly Pick<Connection, "id" | "name">[] = [],
+): Voice[] {
   const { query, language, connectionId, gender, age, accent, traits, favorites, available } = { ...NO_FILTER, ...filter };
+  const providers = new Map(connections.map(({ id, name }) => [id, name]));
   return voices.filter(
     (voice) =>
       (language === null || speaks(voice, language)) &&
@@ -42,8 +51,17 @@ export function filterVoices(voices: readonly Voice[], filter: Partial<VoiceFilt
       (!favorites || voice.favorite) &&
       (!available || voice.installed) &&
       traits.every((trait) => voice.tags.includes(trait)) &&
-      matches(query, voice.name, voice.providerName, voice.description, voice.accent, ...voice.tags),
+      isFound(voice, query, providers.get(voice.connectionId)),
   );
+}
+
+function isFound(voice: Voice, query: string, provider: string | undefined): boolean {
+  const { name, providerName, description, accent, age, tags } = voice;
+  // "male" is the end of "female", so the gender counts from its start, and a description cannot contradict it.
+  const gender = fold(genderName(voice.gender) ?? "");
+  const words = fold(query).split(/\s+/).filter((word) => !gender.startsWith(word));
+  if (voice.gender === "female" && words.includes("male")) return false;
+  return matches(words.join(" "), name, providerName, provider, description, accent, age && ageName(age), ...tags);
 }
 
 export interface VoiceChoices {

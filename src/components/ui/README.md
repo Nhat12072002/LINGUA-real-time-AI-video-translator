@@ -49,7 +49,7 @@ Next to this folder: `Page` and `PageHeader` (frame of every page; `layout="fill
 | Read and change a section | `const [subtitles, setSubtitles] = useSection("subtitles")`, then `setSubtitles({ fontSize: 32 })` |
 | Change several sections | `updateSettings((s) => ({ audio: { ...s.audio, … }, features: { … } }))` |
 | Start, stop, state | `useSession()`. The running time is `<SessionClock/>` or `useElapsed()` |
-| What is ready, what is missing or would help | `useSetup()`. After `deleteModel` call `refresh()`, everything else is noticed |
+| What is ready, what is missing or would help | `useSetup()`. It checks again on its own after every change |
 | Lines on screen | `useLineIds()` for the list, `useLine(id)` inside each row, so that only a changed row renders |
 | Anything else from the backend | `useBackend((b) => b.metrics)`. Return an existing value, or wrap the selector in `useShallow` |
 | Data that is asked for | `useAsync(() => ipc.getSession(id), [id])`, with `{ keepData: true }` for searches |

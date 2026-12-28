@@ -1,12 +1,26 @@
-/** The two kinds of translation on this computer: small packs that are quick, and a large model that knows more. */
-import { useBackend } from "@/stores/backend";
+/**
+ * What the user has chosen on this computer. It has two kinds of translation: small packs that are quick, and a large
+ * model that knows more.
+ */
+import { LOCAL_CONNECTION } from "@/components/providers/services";
+import { type Backend, useBackend } from "@/stores/backend";
 import type { LocalModel } from "@/types";
 import { useLocalModels } from "./store";
 
 /** The id that stands for all packs of the quick translation. */
 export const QUICK_TRANSLATION = "quick";
 
-const LOCAL = "local";
+/** LINGUA takes the installed model that fits best. */
+export const AUTOMATIC = "automatic";
+
+export type LocalJob = "recognition" | "translation";
+
+/** The id of a model, `QUICK_TRANSLATION` or `AUTOMATIC`. `null` when a provider does the job. */
+export function localChoice({ settings, connections }: Backend, job: LocalJob): string | null {
+  const { connectionId, model } = settings[job].service;
+  if (connectionId !== LOCAL_CONNECTION) return null;
+  return model ?? connections.find(({ id }) => id === connectionId)?.models[job] ?? AUTOMATIC;
+}
 
 export interface LocalTranslation {
   /** LINGUA decides for every line. Otherwise the user has chosen a model. */
@@ -17,13 +31,11 @@ export interface LocalTranslation {
 
 /** How this computer translates. `null` when a provider does it, or as long as the models are not known. */
 export function useLocalTranslation(): LocalTranslation | null {
-  const { connectionId, model } = useBackend((backend) => backend.settings.translation.service);
-  const usual = useBackend((backend) => backend.connections.find(({ id }) => id === LOCAL)?.models.translation);
+  const chosen = useBackend((backend) => localChoice(backend, "translation"));
   const { models } = useLocalModels();
-  if (connectionId !== LOCAL || models === null) return null;
-  const chosen = model ?? usual ?? "automatic";
+  if (chosen === null || models === null) return null;
   return {
-    automatic: chosen === "automatic",
+    automatic: chosen === AUTOMATIC,
     large:
       chosen === QUICK_TRANSLATION
         ? null

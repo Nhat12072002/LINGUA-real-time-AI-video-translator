@@ -4,13 +4,14 @@ import { Button, IconButton } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { formatNumber } from "@/lib/format";
+import { useBackend } from "@/stores/backend";
 import { useLanguage } from "@/stores/hooks";
 import { navigate } from "@/stores/router";
 import { useSettings } from "@/stores/settings";
 import { findVoice, refreshVoices, sameVoice, speaks, useVoices } from "@/stores/voices";
 import type { Voice, VoiceRef } from "@/types";
 import { AiVoiceNote } from "./ai-voice-note";
-import { useCurrentVoice } from "./describe";
+import { useCurrentVoice, useHasSpeechModels } from "./describe";
 import { filterVoices, NO_FILTER, type VoiceFilter } from "./filter";
 import { COMPARISON_LIMIT, VoiceComparisonDialog } from "./voice-comparison";
 import { VoiceFilters } from "./voice-filters";
@@ -32,8 +33,9 @@ export function VoiceLibrary({ shownLanguage, onShownLanguageChange }: VoiceLibr
   const filter = useMemo(() => (shownLanguage === undefined ? own : { ...own, language: shownLanguage }), [own, shownLanguage]);
   const language = filter.language ?? target;
   const { voices, error, loading } = useVoices();
+  const connections = useBackend((backend) => backend.connections);
   const current = useCurrentVoice(language);
-  const found = useMemo(() => filterVoices(voices ?? [], filter), [voices, filter]);
+  const found = useMemo(() => filterVoices(voices ?? [], filter, connections), [voices, filter, connections]);
 
   const [compared, setCompared] = useState<readonly VoiceRef[]>([]);
   const [comparing, setComparing] = useState(false);
@@ -143,12 +145,13 @@ interface NothingFoundProps {
 /** Says which part of the search is the reason, and leads out of it. */
 function NothingFound({ voices, filter, languageName, onChange }: NothingFoundProps) {
   const { language } = filter;
+  const hasModels = useHasSpeechModels(useSettings(({ dubbing }) => dubbing.service.connectionId));
   if (language !== null && !voices.some((voice) => speaks(voice, language))) {
     return (
       <EmptyState
         icon={MicVocal}
         title={`No voice speaks ${languageName}`}
-        description="Another provider may have one."
+        description={`${hasModels ? "Another model for the voice or another" : "Another"} provider may have one.`}
         action={
           <div className="flex gap-2">
             <Button variant="ghost" onClick={() => onChange({ ...filter, language: null })}>

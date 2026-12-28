@@ -1,11 +1,13 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { testConnection, testVoice } from "@/components/voices/testVoice";
 import { disconnect } from "@/stores/start";
+import { useVoices } from "@/stores/voices";
 import { readySetup, startApp } from "@/test/app";
-import { appError } from "@/test/backend";
-import type { DownloadProgress, LocalModel } from "@/types";
+import { appError, defaultSettings } from "@/test/backend";
+import type { Bootstrap, DownloadProgress, LatencyMode, LocalModel } from "@/types";
 import { describeDownload } from "./describe";
 import { DownloadPanel } from "./download-panel";
 import { LocalModels } from "./local-models";
@@ -33,6 +35,14 @@ const model = (id: string, kind: LocalModel["kind"], change: Partial<LocalModel>
   ...change,
 });
 
+const pack = (language: string, change: Partial<LocalModel> = {}) =>
+  model(`quick-${language}`, "quick_translation", {
+    name: `Quick ${language} translation`,
+    languages: [language, "en"],
+    downloadBytes: 40_000_000,
+    ...change,
+  });
+
 const progress = (modelId: string, state: DownloadProgress["state"], part = 0): DownloadProgress => ({
   modelId,
   state,
@@ -44,15 +54,20 @@ const progress = (modelId: string, state: DownloadProgress["state"], part = 0): 
 
 /**
  * The list changes like in the real backend: a finished download is installed, a deleted model is not.
- * `extras` are models that LINGUA works without.
+ * Every voice model has one voice. `extras` are models that LINGUA works without.
  */
-async function open(ui: React.ReactNode, first: LocalModel[], extras: string[] = []) {
+async function open(ui: React.ReactNode, first: LocalModel[], extras: string[] = [], state?: Partial<Bootstrap>) {
   let models = first;
   const install = (id: string, installed: boolean) =>
     (models = models.map((entry) => (entry.id === id ? { ...entry, installed } : entry)));
   const backend = await startApp({
+    state,
     commands: {
       list_local_models: () => models,
+      list_voices: () =>
+        models
+          .filter(({ kind }) => kind === "voice")
+          .map(({ id, installed }) => testVoice("local", id, { modelId: id, installed })),
       download_models: () => null,
       cancel_download: () => null,
       delete_model: ({ id }) => install(String(id), false),
@@ -101,6 +116,38 @@ it("says why a download failed and tries it again", async () => {
   expect(backend.argsOf("download_models")).toEqual([{ ids: ["a"] }]);
 });
 
+it("removes what failed downloads have left, and then offers them again", async () => {
+  const { backend, report } = await open(<LocalModels />, [model("a", "voice"), pack("vi"), pack("fr")]);
+  const removeFrom = (alert: HTMLElement) => userEvent.click(within(alert).getByRole("button", { name: "Remove" }));
+  await report(progress("a", "failed", 0.7));
+  await removeFrom(screen.getByRole("alert"));
+  expect(await screen.findByRole("button", { name: "Download Model a" })).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+  // Several packs fail for the same reason, so each notice says which one it means.
+  await report(progress("quick-vi", "failed"));
+  await report(progress("quick-fr", "failed"));
+  const [first, second] = screen.getAllByRole("alert");
+  expect(first).toHaveTextContent("Quick vi translation: The file is damaged.");
+  await removeFrom(second!);
+  await waitFor(() => expect(screen.getAllByRole("alert")).toEqual([first]));
+  expect(backend.argsOf("delete_model")).toEqual([{ id: "a" }, { id: "quick-fr" }]);
+});
+
+it("removes only one failed download with a double click", async () => {
+  const { backend, report } = await open(<LocalModels />, [pack("vi"), pack("fr")]);
+  await report(progress("quick-vi", "failed"));
+  await report(progress("quick-fr", "failed"));
+  const [first, second] = screen.getAllByRole("alert");
+  const press = (alert: HTMLElement, detail: number) =>
+    act(async () => fireEvent.click(within(alert).getByRole("button", { name: "Remove" }), { detail }));
+  await press(first!, 1);
+  await waitFor(() => expect(screen.getAllByRole("alert")).toEqual([second]));
+  // The second notice is now where the first one was.
+  await press(second!, 2);
+  expect(backend.argsOf("delete_model")).toEqual([{ id: "quick-vi" }]);
+});
+
 it("names what stops before a model is deleted, and checks the setup again afterwards", async () => {
   const installed = { installed: true };
   const { backend } = await open(<LocalModels />, [
@@ -121,6 +168,92 @@ it("names what stops before a model is deleted, and checks the setup again after
   expect(await screen.findByRole("button", { name: "Download Model t" })).toBeInTheDocument();
   expect(backend.argsOf("delete_model")).toEqual([{ id: "t" }]);
   await waitFor(() => expect(backend.argsOf("setup_status").length).toBeGreaterThan(checks));
+});
+
+const here = { installed: true };
+const german = pack("de", here);
+const vietnamese = pack("vi", here);
+const large = model("t", "translation", here);
+const words = model("w", "instant_text", here);
+const [first, second] = [model("a", "recognition", here), model("b", "recognition", here)];
+const thai = model("c", "recognition", { ...here, languages: ["th"] });
+const STOPS = "until you download a model again or choose another provider.";
+const OTHER_LANGUAGES = "LINGUA does not use it for the languages that you have chosen.";
+const PREVIEW_OFF = "LINGUA does not use it right now, because the live preview is off.";
+const TRANSLATION_OFF = "LINGUA does not use it right now, because the translated subtitles and the voice are off.";
+
+interface Situation {
+  /** The first one is deleted. */
+  have: LocalModel[];
+  chosen?: string;
+  provider?: string;
+  spoken?: string;
+  target?: string;
+  livePreview?: boolean;
+  mode?: LatencyMode;
+  translated?: boolean;
+}
+
+it.each<[string, Situation, string]>([
+  ["another model takes over", { have: [first, second], chosen: "a" }, "LINGUA then recognises speech with Model b"],
+  ["the others do not know the language", { have: [thai, first, second], spoken: "th" }, `It recognises speech right now, and no other model on this computer knows Thai. LINGUA cannot listen ${STOPS}`],
+  ["it does not know the language itself", { have: [first, thai], spoken: "th" }, OTHER_LANGUAGES],
+  ["another model was chosen", { have: [first, second], chosen: "b" }, "LINGUA does not use it right now, because you have chosen Model b."],
+  ["a provider listens", { have: [first], provider: "cloud" }, "LINGUA does not use it right now, because you have chosen OpenAI."],
+  ["a provider listens, so nothing is written along", { have: [words], provider: "cloud" }, "LINGUA does not use it right now, because you have chosen OpenAI."],
+  ["the user wants nothing to be written along", { have: [words], livePreview: false }, PREVIEW_OFF],
+  ["it cannot write the language along", { have: [words], spoken: "th" }, OTHER_LANGUAGES],
+  ["the packs go on translating", { have: [large, german, vietnamese], spoken: "de" }, "LINGUA then translates with the quick translation."],
+  ["the packs do not know the language", { have: [large, vietnamese], spoken: "ja" }, `Translation stops ${STOPS}`],
+  ["only the packs were wanted", { have: [large, vietnamese], chosen: "quick" }, "LINGUA does not use it right now, because you have chosen the quick translation."],
+  ["the large model takes over", { have: [vietnamese, large], chosen: "quick" }, "All lines then wait for Model t, so their subtitles come later."],
+  ["the large model takes over one language", { have: [german, vietnamese, large] }, "Lines in German then wait for Model t, so their subtitles come later."],
+  ["nothing else translates", { have: [vietnamese, german] }, `Translation stops ${STOPS}`],
+  ["the other packs go on", { have: [german, vietnamese] }, "Lines in German can then no longer be translated on this computer."],
+  ["the large model may not help", { have: [german, vietnamese, large], chosen: "quick" }, "Lines in German can then no longer be translated, because you have chosen the quick translation."],
+  ["a provider translates", { have: [german, vietnamese], provider: "cloud" }, "Lines in German then wait for OpenAI, so their subtitles come later."],
+  ["a provider translates, and nothing is shown before", { have: [german, vietnamese], provider: "cloud", livePreview: false }, PREVIEW_OFF],
+  ["the large model was chosen, and nothing is shown before", { have: [german, vietnamese, large], chosen: "t", livePreview: false }, PREVIEW_OFF],
+  ["the large model writes every line, and nothing is shown before", { have: [german, vietnamese, large], mode: "accuracy", livePreview: false }, PREVIEW_OFF],
+  ["the packs write finished lines, but nothing before", { have: [german, vietnamese, large], livePreview: false }, "Lines in German then wait for Model t"],
+  ["only the original is shown, and the large model has no work", { have: [large], translated: false }, TRANSLATION_OFF],
+  ["only the original is shown, and the packs have no work", { have: [german, vietnamese], translated: false }, TRANSLATION_OFF],
+  ["the pack is for another language", { have: [german, vietnamese, large], spoken: "en" }, OTHER_LANGUAGES],
+  ["the pack needs another one that is missing", { have: [german, large], spoken: "de" }, OTHER_LANGUAGES],
+  ["the pack is for the other script of Chinese", { have: [pack("zh-Hant", here), pack("zh-Hans", here)], target: "zh-Hans" }, OTHER_LANGUAGES],
+])("says before a model is deleted what follows when %s", async (_, situation, says) => {
+  const { have, chosen = null, provider = "local", spoken = null, target = "vi" } = situation;
+  const { livePreview = true, mode = "balanced", translated = true } = situation;
+  const settings = defaultSettings();
+  settings.features.translatedSubtitles = translated;
+  const service = { connectionId: provider, model: chosen };
+  Object.assign(settings.recognition, { service, livePreview, latencyMode: mode, sourceLanguage: spoken });
+  Object.assign(settings.translation, { service, targetLanguage: target });
+  const connections = [testConnection("local", "local"), testConnection("cloud", "open_ai", { name: "OpenAI" })];
+  await open(<LocalModels />, have, [], { settings, connections });
+  await userEvent.click(button(`Delete ${have[0]!.name}`));
+  expect(screen.getByRole("alertdialog")).toHaveTextContent(says);
+});
+
+it("offers the voices of a deleted model for download again", async () => {
+  await open(<LocalModels />, [model("a", "voice", { installed: true }), model("b", "voice", { installed: true })]);
+  const { result } = renderHook(useVoices);
+  const ready = () => result.current.voices?.filter((voice) => voice.installed).map((voice) => voice.voiceId);
+  await waitFor(() => expect(ready()).toEqual(["a", "b"]));
+  await userEvent.click(button("Delete Model a"));
+  await userEvent.click(button("Delete model"));
+  await waitFor(() => expect(ready()).toEqual(["b"]));
+});
+
+it.each([
+  { spoken: "th", target: "vi", warnings: 1 },
+  { spoken: "en", target: "th", warnings: 0 },
+])("judges a model that writes along by the spoken language, from $spoken into $target", async ({ spoken, target, warnings }) => {
+  const settings = defaultSettings();
+  settings.recognition.sourceLanguage = spoken;
+  settings.translation.targetLanguage = target;
+  await open(<LocalModels />, [model("words", "instant_text")], [], { settings });
+  expect(screen.queryAllByText("Does not know Thai")).toHaveLength(warnings);
 });
 
 it("downloads all missing models with one click and remembers the finished ones", async () => {
@@ -173,20 +306,13 @@ it("forgets a model that is not wanted any more, but not one that is loading", a
   const models = [model("a", "recognition"), model("b", "recognition"), model("c", "recognition")];
   const { report, rerender } = await open(<DownloadPanel modelIds={["a", "b"]} />, models);
   await report(progress("a", "downloading", 0.5));
+  await report(progress("b", "failed"));
   rerender(<DownloadPanel modelIds={["c"]} />);
   expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
     "Model aSpeech recognition50 %",
     "Model cSpeech recognition500 MB",
   ]);
 });
-
-const pack = (language: string, change: Partial<LocalModel> = {}) =>
-  model(`quick-${language}`, "quick_translation", {
-    name: `Quick ${language} translation`,
-    languages: [language, "en"],
-    downloadBytes: 40_000_000,
-    ...change,
-  });
 
 it("lists the quick packs by language, and the ones for the chosen languages first", async () => {
   const { backend, report } = await open(<LocalModels />, [
@@ -206,11 +332,6 @@ it("lists the quick packs by language, and the ones for the chosen languages fir
   expect(backend.argsOf("cancel_download")).toEqual([{ id: "quick-vi" }]);
   await report(progress("quick-vi", "failed"));
   expect(within(list).getByRole("alert")).toHaveTextContent("The file is damaged.");
-
-  await userEvent.click(button("Delete Quick de translation"));
-  expect(screen.getByRole("alertdialog")).toHaveTextContent(
-    "Lines in German then wait for Model t, so their subtitles come later.",
-  );
 });
 
 it("offers with one click what makes LINGUA faster, and says when it is there", async () => {

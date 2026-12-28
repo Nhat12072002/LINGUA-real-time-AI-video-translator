@@ -32,7 +32,7 @@ export interface Backend extends Omit<Bootstrap, "segments"> {
   lines: Readonly<Record<string, TranscriptSegment>>;
   /** The session the lines belong to. */
   lineSession: string | null;
-  /** By model id. A cancelled download disappears, a finished or failed one stays until the next start. */
+  /** By model id. A cancelled download disappears, a finished or failed one stays until its files are deleted. */
   downloads: Readonly<Record<string, DownloadProgress>>;
   /** The voice sample that is loading or playing, or the line whose voice is played again. */
   preview: { voice: VoiceRef; segmentId: string | null; state: Exclude<PreviewState, "stopped"> } | null;
@@ -76,6 +76,12 @@ export function forgetSession(id: string | null) {
       ? { backend: { ...current.backend, lines: {}, lineIds: [], speakers: [] } }
       : current,
   );
+}
+
+/** The user has deleted the files of a model, or what a failed download has left. */
+export function forgetDownload(id: string) {
+  const { [id]: _, ...downloads } = getBackend().downloads;
+  patchBackend({ downloads });
 }
 
 /** Reads the mirror of the backend. Works everywhere inside the shell and the pages. */

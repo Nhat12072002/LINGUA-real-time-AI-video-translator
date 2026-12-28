@@ -99,7 +99,7 @@ export function VoiceList({ language, value, onChoose, automatic, connectionId, 
   );
 
   const items = useMemo((): Item[] => {
-    const suitable = filterVoices(voices ?? [], { language, connectionId: connectionId ?? null, query });
+    const suitable = filterVoices(voices ?? [], { language, connectionId: connectionId ?? null, query }, connections);
     const offered = suitable.filter((voice) => !exclude?.some((other) => sameVoice(other, voice)));
     const typed = query.trim();
     if (typed === "") {

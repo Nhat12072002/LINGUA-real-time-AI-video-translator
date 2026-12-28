@@ -55,8 +55,12 @@ export const testModel = (id: string, change: Partial<LocalModel> = {}): LocalMo
   ...change,
 });
 
-/** A provider that speaks, with the given capabilities. */
-export function testProvider(kind: ProviderKind, change: Partial<Capabilities> = {}): ProviderDescriptor {
+/** A provider that speaks, with the given capabilities. The user can choose one of the models. */
+export function testProvider(
+  kind: ProviderKind,
+  change: Partial<Capabilities> = {},
+  models: readonly string[] = [],
+): ProviderDescriptor {
   const capabilities: Capabilities = {
     streaming: false,
     languageDetection: false,
@@ -75,7 +79,15 @@ export function testProvider(kind: ProviderKind, change: Partial<Capabilities> =
     kind,
     name: kind,
     summary: "",
-    services: [{ service: "speech", capabilities, models: [], defaultModel: null, languages: [] }],
+    services: [
+      {
+        service: "speech",
+        capabilities,
+        models: models.map((id) => ({ id, name: id, description: "" })),
+        defaultModel: models[0] ?? null,
+        languages: [],
+      },
+    ],
     needsKey: false,
     needsRegion: false,
     customEndpoint: false,

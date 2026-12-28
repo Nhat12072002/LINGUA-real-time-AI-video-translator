@@ -29,6 +29,10 @@ export function formatRemaining(bytes: number, bytesPerSecond: number): string |
   return ms < MINUTE ? "Less than a minute left" : `About ${formatDuration(Math.ceil(ms / MINUTE) * MINUTE)} left`;
 }
 
+/** Whether a model can work with a language. An empty list stands for all of them, `null` for one that is detected. */
+export const knows = ({ languages }: Pick<LocalModel, "languages">, code: string | null) =>
+  code === null || languages.length === 0 || languages.includes(code);
+
 const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(" · ");
 
 export function describeDownload({ state, downloadedBytes, totalBytes, bytesPerSecond }: DownloadProgress): string {
@@ -70,6 +74,8 @@ export interface SetProgress {
   bytesPerSecond: number;
   /** Models that are waiting or loading. */
   active: number;
+  /** Models that nobody loads: the download has failed, was cancelled or has not started. */
+  idle: number;
   failed: DownloadProgress[];
   installed: number;
 }
@@ -81,6 +87,7 @@ export function sumUp(models: readonly LocalModel[], downloads: Readonly<Record<
     loadedBytes: 0,
     bytesPerSecond: 0,
     active: 0,
+    idle: 0,
     failed: [],
     installed: 0,
   };
@@ -97,5 +104,6 @@ export function sumUp(models: readonly LocalModel[], downloads: Readonly<Record<
       sum.bytesPerSecond += download.bytesPerSecond;
     }
   }
+  sum.idle = models.length - sum.active - sum.installed;
   return sum;
 }

@@ -7,7 +7,7 @@ import { Select } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { useSection, useSettings } from "@/stores/settings";
 import type { DubbingSettings, VoiceTuning } from "@/types";
-import { toWords, useCurrentVoice, useSpeechCapabilities } from "./describe";
+import { toWords, useCurrentVoice, useSpeechService } from "./describe";
 import { VoicePreviewButton } from "./preview-button";
 
 /** The values that the backend starts with. */
@@ -34,7 +34,7 @@ interface Control {
 function useControls(language: string): Control[] {
   const [{ tuning, pauseMs }, setDubbing] = useSection("dubbing");
   const { voice, connectionId } = useCurrentVoice(language);
-  const capabilities = useSpeechCapabilities(connectionId);
+  const capabilities = useSpeechService(connectionId)?.capabilities;
   const set = (change: Partial<VoiceTuning>) => void setDubbing({ tuning: { ...tuning, ...change } });
   const styles = voice?.styles ?? [];
 
