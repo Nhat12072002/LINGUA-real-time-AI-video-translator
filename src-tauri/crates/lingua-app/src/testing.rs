@@ -3,7 +3,7 @@
 use crate::journal::unix_ms;
 use crate::{App, Paths, Surroundings, Windows};
 use lingua_engine::ports::WindowsSound;
-use lingua_store::MemoryKeyStore;
+use lingua_store::{MemoryKeyStore, Store};
 use lingua_types::{
     AppEvent, AudioLevels, Gender, OutputFeatures, Session, SpeakerProfile, TranscriptSegment, TranscriptionStatus,
     TranslationStatus, VoiceStatus,
@@ -27,9 +27,16 @@ pub struct TestApp {
 
 impl TestApp {
     pub fn open() -> Self {
+        Self::open_with(|_| {})
+    }
+
+    /// Opens LINGUA with what an earlier one has stored.
+    pub fn open_with(earlier: impl FnOnce(&Store)) -> Self {
         let folder = std::env::temp_dir().join(format!("lingua-app-{}", uuid::Uuid::now_v7()));
+        let paths = Paths { data: folder.join("data"), local: folder.join("local") };
+        earlier(&Store::open(&paths.database()).unwrap().store);
         let app = App::open(Surroundings {
-            paths: Paths { data: folder.join("data"), local: folder.join("local") },
+            paths,
             keys: Arc::new(MemoryKeyStore::default()),
             sound: Arc::new(WindowsSound { volume_journal: folder.join("volumes.json") }),
             windows: Arc::new(NoWindows),

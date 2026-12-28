@@ -5,7 +5,7 @@ use lingua_types::{AppError, ErrorCode};
 use rusqlite::{Connection, TransactionBehavior};
 
 /// Step `n` leads from version `n` to version `n + 1`. A released step is never changed.
-pub const MIGRATIONS: &[&str] = &[FIRST_TABLES, MODEL_OF_VOICES];
+pub const MIGRATIONS: &[&str] = &[FIRST_TABLES, MODEL_OF_VOICES, NO_OPEN_LINES];
 
 const FIRST_TABLES: &str = "CREATE TABLE settings (
         section TEXT NOT NULL PRIMARY KEY,
@@ -122,6 +122,14 @@ const FIRST_TABLES: &str = "CREATE TABLE settings (
 
 /// Which languages a voice speaks depends on the model that the list was made for.
 const MODEL_OF_VOICES: &str = "ALTER TABLE cached_voices ADD COLUMN model TEXT;";
+
+/// Lines of the first version could stay open after a crash, as if somebody still worked on them.
+const NO_OPEN_LINES: &str = "UPDATE segments SET revision = revision + 1,
+        translation_status = CASE WHEN translated_text IS NULL THEN 'failed' ELSE 'done' END,
+        error = CASE WHEN translated_text IS NULL THEN 'LINGUA was stopped before this line was translated.' END
+    WHERE translation_status IN ('pending', 'draft', 'translating');
+    UPDATE segments SET revision = revision + 1, voice_status = 'skipped'
+    WHERE voice_status IN ('pending', 'generating', 'ready', 'playing');";
 
 fn version(db: &Connection) -> DbResult<usize> {
     Ok(db.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))? as usize)

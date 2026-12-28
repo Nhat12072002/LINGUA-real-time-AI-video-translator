@@ -119,7 +119,11 @@ impl App {
                 ..Notice::new(NoticeLevel::Warning, "LINGUA started with a new database")
             });
         }
-        store.close_unfinished_sessions()?;
+        for session in store.close_unfinished_sessions()? {
+            if let Err(error) = journal::complete(&store, &session) {
+                tracing::warn!(code = ?error.code, "a session that a crash left open keeps the name of its source");
+            }
+        }
         let (accounts, problem) = connections::load(&store, keys.as_ref())?;
         news.extend(problem.map(|error| Notice::from_error("A stored key could not be read", &error)));
 
@@ -295,4 +299,25 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> AppResult<T> + Send 
     tokio::task::spawn_blocking(work)
         .await
         .unwrap_or_else(|_| Err(AppError::internal("LINGUA ran into a problem. The log file says more about it.")))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::{TestApp, line, session};
+    use lingua_types::{SessionQuery, TranscriptSegment, TranslationStatus};
+
+    #[tokio::test]
+    async fn a_session_that_a_crash_left_open_looks_like_any_other_after_the_start() {
+        let test = TestApp::open_with(|store| {
+            store.save_session(&session("nobody spoke")).unwrap();
+            store.save_session(&session("a")).unwrap();
+            let line = line("a", 1, "The ship is late.");
+            store.save_segment(&TranscriptSegment { translation_status: TranslationStatus::Pending, ..line }).unwrap();
+        });
+        let page = test.app.list_sessions(SessionQuery::default()).await.unwrap();
+        let sessions: Vec<_> = page.sessions.iter().map(|s| (s.title.as_str(), s.ended_at.is_some())).collect();
+        assert_eq!(sessions, [("The ship is late.", true)]);
+        let detail = test.app.get_session("a".into()).await.unwrap();
+        assert_eq!(detail.segments[0].translation_status, TranslationStatus::Failed);
+    }
 }

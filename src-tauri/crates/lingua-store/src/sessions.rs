@@ -142,17 +142,29 @@ impl Store {
         self.erase(|tx| Ok(tx.execute("DELETE FROM sessions WHERE started_at < ?1", [started_before])? as u32))
     }
 
-    /// Gives an end to the sessions that a crash left open: the end of their last line.
-    /// Call it at the start, before a new session exists. Returns how many there were.
-    pub fn close_unfinished_sessions(&self) -> AppResult<u32> {
+    /// Ends the sessions that a crash left open, and returns them. They end with their last line, and
+    /// nobody works on their lines any more. Call it at the start, before a new session exists.
+    pub fn close_unfinished_sessions(&self) -> AppResult<Vec<Session>> {
         self.write(|tx| {
-            let closed = tx.execute(
+            // What a translator has left behind is better than nothing.
+            tx.execute_batch(
+                "UPDATE segments SET revision = revision + 1,
+                    translation_status = CASE WHEN translated_text IS NULL THEN 'failed' ELSE 'done' END,
+                    error = CASE WHEN translated_text IS NULL
+                        THEN 'LINGUA was stopped before this line was translated.' END
+                 WHERE translation_status IN ('pending', 'draft', 'translating')
+                    AND session_id IN (SELECT id FROM sessions WHERE ended_at IS NULL);
+                 UPDATE segments SET revision = revision + 1, voice_status = 'skipped'
+                 WHERE voice_status IN ('pending', 'generating', 'ready', 'playing')
+                    AND session_id IN (SELECT id FROM sessions WHERE ended_at IS NULL);",
+            )?;
+            let mut statement = tx.prepare(
                 "UPDATE sessions SET ended_at = started_at
                     + coalesce((SELECT max(end_ms) FROM segments WHERE session_id = sessions.id), 0)
-                 WHERE ended_at IS NULL",
-                [],
+                 WHERE ended_at IS NULL RETURNING id",
             )?;
-            Ok(closed as u32)
+            let ids = statement.query_map([], |row| row.get(0))?.collect::<Result<Vec<String>, _>>()?;
+            ids.iter().map(|id| load(tx, id)).collect()
         })
     }
 }
@@ -161,7 +173,7 @@ impl Store {
 mod tests {
     use super::*;
     use crate::testing::{TempFolder, line, sample_session, speaker, store_with};
-    use lingua_types::{ErrorCode, OutputFeatures, SpeakerProfile, TranscriptSegment};
+    use lingua_types::{ErrorCode, OutputFeatures, SpeakerProfile, TranscriptSegment, TranslationStatus, VoiceStatus};
 
     fn find(store: &Store, text: &str) -> Vec<String> {
         let page = store.sessions(&SessionQuery { text: Some(text.into()), ..Default::default() }).unwrap();
@@ -308,10 +320,36 @@ mod tests {
             store.save_session(&Session { started_at: 1_000, ended_at, ..sample_session(id) }).unwrap();
         }
         store.save_segment(&line("lines", 3)).unwrap();
-        assert_eq!(store.close_unfinished_sessions().unwrap(), 2);
-        let end = |id| store.session(id).unwrap().session.ended_at;
-        assert_eq!((end("lines"), end("empty"), end("done")), (Some(5_000), Some(1_000), Some(5_000)));
-        assert_eq!(store.close_unfinished_sessions().unwrap(), 0);
+        let mut closed = store.close_unfinished_sessions().unwrap();
+        closed.sort_by(|a, b| a.id.cmp(&b.id));
+        let ends: Vec<_> = closed.iter().map(|s| (s.id.as_str(), s.ended_at)).collect();
+        assert_eq!(ends, [("empty", Some(1_000)), ("lines", Some(5_000))]);
+        assert_eq!(store.session("lines").unwrap().session, closed[1]);
+        assert_eq!(store.close_unfinished_sessions().unwrap(), []);
+    }
+
+    #[test]
+    fn nobody_works_on_the_lines_of_a_crashed_session_any_more() {
+        use TranslationStatus::*;
+        let store = store_with(&["crashed"]);
+        let lines = [
+            (Pending, None, VoiceStatus::Pending, Failed, VoiceStatus::Skipped),
+            (Draft, Some("Nửa câu"), VoiceStatus::Off, Done, VoiceStatus::Off),
+            (Translating, Some("Câu cũ"), VoiceStatus::Ready, Done, VoiceStatus::Skipped),
+            (Done, Some("Xong"), VoiceStatus::Generating, Done, VoiceStatus::Skipped),
+            (Edited, Some("Đã sửa"), VoiceStatus::Playing, Edited, VoiceStatus::Skipped),
+            (Skipped, None, VoiceStatus::Played, Skipped, VoiceStatus::Played),
+        ];
+        for (n, (translation_status, text, voice_status, ..)) in (1..).zip(lines) {
+            let translated_text = text.map(Into::into);
+            let line = TranscriptSegment { translated_text, translation_status, voice_status, ..line("crashed", n) };
+            store.save_segment(&line).unwrap();
+        }
+        store.close_unfinished_sessions().unwrap();
+        for (line, (_, text, _, translation, voice)) in store.session("crashed").unwrap().segments.iter().zip(lines) {
+            assert_eq!((line.translation_status, line.voice_status), (translation, voice), "{text:?}");
+            assert_eq!((line.translated_text.as_deref(), line.error.is_some()), (text, translation == Failed));
+        }
     }
 
     /// Enough rows to split and merge pages, and texts that grow like in a real session.

@@ -153,6 +153,8 @@ Audio is never written to disk.
 
 A thread of its own writes the history (`lingua-app/src/journal.rs`), so the engine never waits for the disk. What the database cannot take, because the disk is full or another program uses the file, waits in memory and is tried again every few seconds. When the user switches the history on, the session that runs, or the last one, joins it with everything that was said so far.
 
+After a crash, the next start completes the session that was left open. It ends with its last line and gets a title, and a line that was not translated yet can be translated again.
+
 The voices of an online provider are remembered for a week. Another model has other voices, which speak other languages, so the list counts only for the model that it was fetched for.
 
 ## Windows and IPC
