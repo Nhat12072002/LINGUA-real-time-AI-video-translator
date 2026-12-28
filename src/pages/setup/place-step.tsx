@@ -7,7 +7,6 @@ import { isLocal } from "@/components/providers/services";
 import { SetupNeed } from "@/components/providers/setup-need";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
 import { Panel } from "@/components/ui/panel";
 import { useBackend } from "@/stores/backend";
 import { updateSection, useSettings } from "@/stores/settings";
@@ -91,18 +90,23 @@ function WithAccount({ accounts }: { accounts: PlaceControl["accounts"] }) {
   return (
     <>
       {accounts.length === 0 ? (
-        <Panel padded={false}>
-          <EmptyState
-            icon={KeyRound}
-            title="Add your account"
-            description="The provider gives you a key on its website. Paste it into LINGUA once, and Windows keeps it safe."
-            action={
-              <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>
-                Add an account
-              </Button>
-            }
-            className="py-8"
-          />
+        // As flat as the panel of the downloads, so that the button is visible in a small window.
+        <Panel>
+          <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-md border border-line bg-raised text-ink-2 shadow-raised">
+              <KeyRound className="size-4.5" aria-hidden />
+            </span>
+            <div className="min-w-0 flex-1 basis-60">
+              <h3 className="font-semibold text-md">Add your account</h3>
+              <p className="text-pretty text-ink-2 text-xs">
+                The provider gives you a key on its website. Paste it into LINGUA once, and Windows keeps it safe. A
+                server of your own works as well, for example Ollama.
+              </p>
+            </div>
+            <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>
+              Add an account
+            </Button>
+          </div>
         </Panel>
       ) : (
         <>
