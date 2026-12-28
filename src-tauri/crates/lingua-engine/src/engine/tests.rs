@@ -624,12 +624,32 @@ async fn a_wrong_key_is_not_tried_again_for_every_line() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn work_continues_when_the_connection_returns() {
-    let (engine, fakes) = engine(&LINE, settings(false));
-    fakes.script.is_cloud.store(true, Ordering::Relaxed);
+    // Online, and a server on this computer that starts too late.
+    let [(online, _), (server, fakes)] = [true, false].map(|is_cloud| {
+        let (engine, fakes) = engine(&LINE, settings(false));
+        fakes.script.is_cloud.store(is_cloud, Ordering::Relaxed);
+        fakes.script.translations.lock().unwrap().push_back(problem(ErrorCode::Offline));
+        (engine, fakes)
+    });
+    online.start().await.unwrap();
+    server.start().await.unwrap();
+    eventually("LINGUA says that it is offline", || online.status().offline).await;
+    eventually("both lines are translated after all", || done(&online, 1) && done(&server, 1)).await;
+    assert!(!online.status().offline);
+    assert!(fakes.recorder.statuses().iter().all(|status| !status.offline));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_to_this_computer_ends_the_wait_for_the_internet() {
+    let mut s = settings(false);
+    s.translation.service.connection_id = "cloud".into();
+    let (engine, fakes) = engine(&LINE, s.clone());
     fakes.script.translations.lock().unwrap().push_back(problem(ErrorCode::Offline));
     engine.start().await.unwrap();
     eventually("LINGUA says that it is offline", || engine.status().offline).await;
-    eventually("the line is translated after all", || done(&engine, 1)).await;
+    s.translation.service.connection_id = "local".into();
+    engine.apply(&s);
+    eventually("the other translator", || engine.status().translation.is_some_and(|t| t.is_local)).await;
     assert!(!engine.status().offline);
 }
 

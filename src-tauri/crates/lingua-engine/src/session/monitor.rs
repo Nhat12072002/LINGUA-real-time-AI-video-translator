@@ -30,10 +30,7 @@ pub(super) async fn run(session: Arc<Session>) {
 
 fn metrics(session: &Session, cpu_percent: f32, memory_mb: u32, connected: bool) -> EngineMetrics {
     let status = session.board.status();
-    let needs_network = [&status.recognition, &status.translation, &status.speech]
-        .into_iter()
-        .any(|s| s.as_ref().is_some_and(|s| !s.is_local));
-    let network = match (needs_network, connected && !status.offline) {
+    let network = match (network::is_needed(&status), connected && !status.offline) {
         (false, _) => NetworkState::NotNeeded,
         (true, true) => NetworkState::Online,
         (true, false) => NetworkState::Offline,

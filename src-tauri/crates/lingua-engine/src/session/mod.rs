@@ -751,7 +751,10 @@ impl Session {
                     Err(error)
                         if error.code == ErrorCode::Offline && self.clock.now_ms() - line_end_ms < PATIENCE_MS =>
                     {
-                        self.board.update(|s| s.offline = true);
+                        // A server on this computer that does not answer says nothing about the internet.
+                        if !is_local {
+                            self.board.update(|s| s.offline = true);
+                        }
                         tokio::select! {
                             _ = self.cancel.cancelled() => return Err(AppError::cancelled()),
                             _ = tokio::time::sleep(RETRY) => {}
