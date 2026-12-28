@@ -1,5 +1,5 @@
 import { KeyRound, Laptop, Plus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ChoiceCards } from "@/components/controls/choice-cards";
 import { ConnectionDialog } from "@/components/providers/connection-dialog";
 import { ServiceChoice } from "@/components/providers/service-choice";
@@ -68,8 +68,20 @@ function OnThisComputer({ wanted }: { wanted: WantedModels }) {
   );
 }
 
+/** The button that opened the dialog is gone with the first account. The focus goes to the lists in its place. */
+function useFocusOnLists(ready: boolean) {
+  const lists = useRef<HTMLDivElement>(null);
+  const wasReady = useRef(ready);
+  useEffect(() => {
+    if (ready && !wasReady.current) lists.current?.querySelector<HTMLElement>("[role=radio][aria-checked=true]")?.focus();
+    wasReady.current = ready;
+  }, [ready]);
+  return lists;
+}
+
 function WithAccount({ accounts }: { accounts: PlaceControl["accounts"] }) {
   const [adding, setAdding] = useState(false);
+  const lists = useFocusOnLists(accounts.length > 0 && !adding);
   const localOnly = useSettings((settings) => settings.privacy.localOnly);
   const providers = useBackend((backend) => backend.providers);
   // A server on this computer is no online service.
@@ -109,14 +121,14 @@ function WithAccount({ accounts }: { accounts: PlaceControl["accounts"] }) {
           </div>
         </Panel>
       ) : (
-        <>
+        <div ref={lists} className="flex flex-col gap-5">
           <Panel title="Who recognises the speech" padded={false}>
             <ServiceChoice service="recognition" />
           </Panel>
           <Panel title="Who translates" padded={false}>
             <ServiceChoice service="translation" />
           </Panel>
-        </>
+        </div>
       )}
       {/* Stays open while the models of a new server are chosen, and by then the server is an account already. */}
       <ConnectionDialog

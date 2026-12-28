@@ -241,6 +241,9 @@ it("gives a new account every job that it can do", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Save" }));
   await waitFor(() => expect(backend.argsOf("save_connection")).toHaveLength(1));
   await waitFor(async () => expect(await services()).toEqual(["new", "new"]));
+  // The button that opened the dialog is gone, and the lists stand in its place.
+  const recognisers = within(screen.getByRole("radiogroup", { name: "Provider for recognition" }));
+  await waitFor(() => expect(recognisers.getByRole("radio", { name: /^OpenAI/ })).toHaveFocus());
 });
 
 it.each([
