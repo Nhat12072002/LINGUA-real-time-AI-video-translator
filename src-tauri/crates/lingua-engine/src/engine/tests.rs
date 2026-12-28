@@ -778,6 +778,24 @@ async fn a_voice_that_is_forbidden_while_it_loads_is_given_up() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn nothing_waits_for_voices_that_were_forbidden() {
+    let mut s = settings(true);
+    s.dubbing.service.connection_id = "cloud".into();
+    let (engine, fakes) = engine(&[], s.clone());
+    engine.start().await.unwrap();
+    // The session looks for a voice that the user has named by its id, and the provider does not answer.
+    fakes.script.hold_voices.store(true, Ordering::Relaxed);
+    let voice = VoiceRef { connection_id: "cloud".into(), voice_id: "zoe".into() };
+    s.dubbing.voices.insert("vi".into(), voice);
+    engine.apply(&s);
+    eventually("the provider is asked", || fakes.script.listed.load(Ordering::Relaxed) == 2).await;
+    s.privacy.local_only = true;
+    s.translation.service.model = Some("Other".into());
+    engine.apply(&s);
+    eventually("the other translator", || engine.status().translation.is_some_and(|t| t.name == "Other")).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn an_unusable_recogniser_ends_the_session_with_its_reason() {
     let (engine, fakes) = engine(&LINE, settings(false));
     fakes.script.is_cloud.store(true, Ordering::Relaxed);

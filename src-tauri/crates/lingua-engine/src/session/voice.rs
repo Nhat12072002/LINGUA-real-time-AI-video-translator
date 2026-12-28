@@ -180,7 +180,12 @@ impl Voice {
     /// More voices were installed, or the user has named one by its id. All others go on speaking.
     pub async fn look_again(&self, session: &Session, settings: &Settings) {
         let voices = async { session.ports.services.synthesizer(settings)?.worker.voices().await };
-        match voices.await {
+        let found = tokio::select! {
+            biased;
+            () = session.forbidden(), if !self.service.info.is_local => return,
+            found = voices => found,
+        };
+        match found {
             Ok(voices) => *self.voices.lock().unwrap_or_else(|e| e.into_inner()) = voices.into(),
             Err(error) => tracing::warn!(%error, "the new voices are not known"),
         }
