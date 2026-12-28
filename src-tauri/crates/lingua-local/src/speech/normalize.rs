@@ -503,7 +503,9 @@ impl Reader<'_> {
             [] => number(first.clone(), None, end),
             [(separator, digits)] => {
                 let decimal = matches!(separator, '.' | ',');
-                if groups(&parts) && (!decimal || self.grouping_sign() == *separator) {
+                // Nobody writes a zero at the end of a fraction. "5,000" then comes from another language.
+                let is_group = !decimal || self.grouping_sign() == *separator || digits.ends_with('0');
+                if groups(&parts) && is_group {
                     number(joined(&parts), None, end)
                 } else if decimal {
                     number(first.clone(), Some(digits), end)
@@ -680,6 +682,21 @@ mod tests {
         );
         check("de", &[("Das kostet $5M.", "Das kostet fünf Millionen Dollar.")]);
         check("ja", &[("約$5Mです", "約五百万ドルです")]);
+    }
+
+    #[test]
+    fn thousands_are_known_in_the_way_of_another_language() {
+        check(
+            "vi",
+            &[
+                ("Có 5,000 người.", "Có năm nghìn người."),
+                ("Giá $2,500", "Giá hai nghìn năm trăm đô la"),
+                ("Số pi là 3,142.", "Số pi là ba phẩy một bốn hai."),
+                ("Mất 0,500 giây", "Mất không phẩy năm giây"),
+            ],
+        );
+        check("de", &[("5,000 Menschen", "fünftausend Menschen"), ("3,142", "drei Komma eins vier zwei")]);
+        check("en", &[("There were 5.000 people.", "There were five thousand people.")]);
     }
 
     #[test]
