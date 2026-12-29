@@ -67,7 +67,7 @@ cargo clippy --workspace --all-targets
 cargo fmt --all --check
 ```
 
-They need no network, no sound card, no key and no model.
+They need no network, no sound card, no key and no model. GitHub runs all of them for every branch that is pushed ([checks.yml](.github/workflows/checks.yml)).
 
 ### What is tested where
 
@@ -198,7 +198,7 @@ Close LINGUA before you build, because Windows does not replace a program that i
    git push origin v0.2.0
    ```
 
-GitHub then builds the setup program and the portable folder on a clean computer and publishes them with their checksums, the source code and the changes of that version ([release.yml](.github/workflows/release.yml)). A branch `ci/…` builds the same files without publishing them.
+GitHub then runs all tests, builds the setup program and the portable folder on a clean computer and starts the program once. When everything has passed, it publishes the files with their checksums, the source code and the changes of that version ([release.yml](.github/workflows/release.yml)). A branch `ci/…` does the same without publishing.
 
 ### Sign it
 

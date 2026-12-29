@@ -1,8 +1,8 @@
-# Builds LINGUA on a clean computer of GitHub and publishes it.
+# Checks LINGUA, builds it on a clean computer of GitHub and publishes it.
 #
 # A tag such as v0.2.0 makes a release with the setup program, the portable folder and their checksums.
 # GitHub adds the source code of the tag by itself.
-# A branch ci/… only builds the files, to try a change of this file. They stay with the run for a week.
+# A branch ci/… does everything except publishing, to try a change of this file. The files stay with the run for a week.
 name: Release
 
 on:
@@ -14,6 +14,10 @@ permissions:
   contents: read
 
 jobs:
+  checks:
+    name: Checks
+    uses: ./.github/workflows/checks.yml
+
   build:
     name: Build
     # Has Rust, Node, the compiler of Visual Studio and the Windows SDK.
@@ -40,6 +44,26 @@ jobs:
 
       - run: npm run release
 
+      # The finished files belong together: the program finds its libraries, opens its window and ends when that is closed.
+      - name: Start the program once
+        run: |
+          $env:LINGUA_HOME = "$env:RUNNER_TEMP\lingua"
+          $program = Start-Process release/LINGUA/LINGUA.exe -PassThru
+          $program.Handle | Out-Null # Without it, PowerShell forgets the exit code.
+          for ($i = 0; $i -lt 60 -and !$program.HasExited -and !$program.MainWindowHandle; $i++) {
+            Start-Sleep -Milliseconds 500
+            $program.Refresh()
+          }
+          Start-Sleep 8
+          $log = Get-Content "$env:LINGUA_HOME\local\logs\lingua.log"
+          $log
+          if ($program.HasExited) { throw "LINGUA has ended by itself with the code $($program.ExitCode)." }
+          if ($program.MainWindowTitle -ne "LINGUA") { throw "There is no window, only '$($program.MainWindowTitle)'." }
+          if ($log -match " ERROR ") { throw "LINGUA has written an error into its log." }
+          $program.CloseMainWindow() | Out-Null
+          if (!$program.WaitForExit(20000)) { throw "LINGUA is still running after its window was closed." }
+          if ($program.ExitCode -ne 0) { throw "LINGUA has ended with the code $($program.ExitCode)." }
+
       - name: Pack the portable folder and write the checksums
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
@@ -64,7 +88,7 @@ jobs:
   publish:
     name: Publish
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [checks, build]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
