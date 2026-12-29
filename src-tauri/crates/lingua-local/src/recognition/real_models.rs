@@ -69,7 +69,8 @@ async fn cohere_writes_what_was_said() {
         ("vi_vn-1675__row_000005", None, ["danh từ", "chữ viết hoa"]),
         ("en_us-1671__row_000110", Some("en"), ["Congress", "pornography"]),
         ("ko_kr-1679__row_000071", Some("ko"), ["콘서트", "취소"]),
-        ("cmn_hans_cn-1972__row_000562", Some("zh-Hant"), ["很多人", "恐龙"]),
+        ("cmn_hans_cn-1972__row_000562", Some("zh-Hans"), ["很多人", "恐龙"]),
+        ("cmn_hans_cn-1972__row_000562", Some("zh-Hant"), ["很多人", "恐龍"]),
     ] {
         let line = bench.transcribe(&format!("{COHERE_WAVS}/{file}.wav"), language).await;
         assert_contains(&line, &words);

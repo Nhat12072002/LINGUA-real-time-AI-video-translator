@@ -222,7 +222,16 @@ fn normalize(text: &str, form: impl FnOnce(&mut i32) -> *const c_void) -> String
 
 /// Chinese in simplified letters: "頭髮" as "头发".
 pub fn simplify(text: &str) -> String {
-    let id = wide("Traditional-Simplified");
+    transform(text, "Traditional-Simplified")
+}
+
+/// Chinese in traditional letters: "头发" as "頭髮". The letters around tell which one is meant.
+pub fn traditional(text: &str) -> String {
+    transform(text, "Simplified-Traditional")
+}
+
+fn transform(text: &str, rules: &str) -> String {
+    let id = wide(rules);
     let mut letters = wide(text);
     let written = letters.len() as i32;
     let (mut length, mut limit, mut status) = (written, written, 0);
@@ -291,6 +300,13 @@ mod tests {
         assert_eq!(simplify("她的頭髮很長，乾淨，著名。"), "她的头发很长，干净，著名。");
         assert_eq!(simplify("什么 abc é 👋"), "什么 abc é 👋");
         assert_eq!(simplify(""), "");
+    }
+
+    #[test]
+    fn simplified_letters_become_traditional_ones() {
+        assert_eq!(traditional("她的头发很长，干净，发展。"), "她的頭髮很長，乾淨，發展。");
+        assert_eq!(traditional("皇后在後面 abc 👋"), "皇后在後面 abc 👋", "what is traditional stays as it is");
+        assert_eq!(traditional(""), "");
     }
 
     #[test]
