@@ -114,13 +114,18 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, renewals:
         renewals.iter().any(|renewal| renewal.concerns(&service.connection_id, models))
     };
 
-    // The mode decides which model writes along, and without live text nobody does.
+    // Without live text nobody writes along.
     let recognition = |s: &Settings| {
         let r = &s.recognition;
-        (r.service.clone(), r.source_language.clone(), r.latency_mode, r.live_preview)
+        (r.service.clone(), r.source_language.clone(), r.live_preview)
     };
     let models = [LocalModelKind::Recognition, LocalModelKind::InstantText];
-    if general || recognition(old) != recognition(new) || is_stale(&session.recognition().service.info, &models) {
+    let running = session.recognition().service.info.clone();
+    let chosen = &new.recognition.service.connection_id;
+    // Another recogniser goes on while the chosen one waits for its key, its model or the permission to go online.
+    let has_arrived = renewals.iter().any(|r| r.concerns(chosen, &models));
+    let is_affected = general && (has_other_threads || !running.is_local || running.connection_id != *chosen);
+    if is_affected || has_arrived || is_stale(&running, &models) || recognition(old) != recognition(new) {
         change_recognition(session, new).await;
     }
     let listening = |s: &Settings| (s.recognition.latency_mode, s.recognition.voice_threshold.to_bits());

@@ -648,6 +648,26 @@ async fn another_recogniser_can_take_over() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_chosen_recogniser_takes_over_as_soon_as_it_can() {
+    let model = (ErrorCode::ModelNotInstalled, Renewal::Model(LocalModelKind::Recognition));
+    let key = (ErrorCode::InvalidApiKey, Renewal::Connection("cloud".into()));
+    for (before, chosen, (obstacle, arrival)) in [("cloud", "local", model), ("local", "cloud", key)] {
+        let mut s = settings(false);
+        s.recognition.service.connection_id = before.into();
+        let (engine, fakes) = engine(&[], s.clone());
+        engine.start().await.unwrap();
+        *fakes.script.refuse_recognizer.lock().unwrap() = Some(problem(obstacle));
+        s.recognition.service.connection_id = chosen.into();
+        engine.apply(&s);
+        eventually("the reason", || !fakes.recorder.notices().is_empty()).await;
+        let works = |id: &str| engine.status().recognition.is_some_and(|r| r.connection_id == id);
+        assert!(works(before));
+        engine.renew(arrival);
+        eventually("the chosen recogniser", || works(chosen)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_old_recogniser_works_until_the_new_one_has_its_place() {
     let (engine, fakes) = engine(&[&[Gate], &LINE[..]].concat(), settings(false));
     engine.start().await.unwrap();
@@ -659,6 +679,19 @@ async fn the_old_recogniser_works_until_the_new_one_has_its_place() {
     eventually("a line from the new recogniser", || done(&engine, 1)).await;
     assert_eq!(fakes.script.hints.lock().unwrap()[0].language.as_deref(), Some("ja"));
     fakes.script.hold_memory.store(false, Ordering::Relaxed);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_mode_keeps_the_recogniser() {
+    let mut s = settings(false);
+    let (engine, fakes) = engine(&[], s.clone());
+    engine.start().await.unwrap();
+    s.recognition.latency_mode = LatencyMode::LowLatency;
+    s.features.voice = true;
+    engine.apply(&s);
+    // The voice comes last.
+    eventually("the changes are carried out", || engine.status().speech.is_some()).await;
+    assert_eq!(*fakes.script.memory.lock().unwrap(), ["only Ears", "load Ears"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
