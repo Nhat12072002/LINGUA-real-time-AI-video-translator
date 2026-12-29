@@ -147,6 +147,32 @@ node scripts/screenshots.mjs --scenario smooth --page live,overlay --size 1280x8
 
 The Rust types in `crates/lingua-types` are the contract. Change them there and run `npm run types`. Never edit `src/types/bindings` by hand.
 
+### Add a text to the interface
+
+The English text in the source is the key of its translations, so the code reads like the window:
+
+```tsx
+t("Delete the session")
+t("Delete {title}?", { title })
+plural(count, "{count} line", "{count} lines")
+rich("Press {keys} to stop.", { keys: <Kbd keys="Esc" /> })
+```
+
+1. Write whole sentences. The order of the words, the case and the gender differ from language to language, so nobody can translate half a sentence.
+2. A constant at the top of a file is older than the choice of the language. Mark its text with `msg`, and show it with `tr`.
+3. When one English word means two things, give the rarer one a note for translators. The part behind `##` is not shown: `t("Shift##the times of a file")`.
+4. The backend writes English. Add its sentences to `src/i18n/backend.json`, with a name in braces where Rust puts something in, and show them with `fromBackend`.
+5. Translate the text in every file of `src/i18n/locales`. `node scripts/texts.mjs missing vi` prints what one of them lacks, and the tests fail as long as something is missing.
+
+In `npm run preview:ui`, `&language=vi` shows a page in Vietnamese, and `&language=marked` puts every translatable text in brackets. What stands without them was forgotten.
+
+### Add a language to the interface
+
+1. Add a line to `INTERFACE_LANGUAGES` in `src/i18n/languages.ts`.
+2. Write `src/i18n/locales/<code>.json`. A text with a number gets an object with the plural forms of the language, such as `{ "one": "…", "other": "…" }`.
+3. Look at every page: `node scripts/screenshots.mjs --language <code>`. Some languages need more room than English.
+4. Add the language to `nsis.languages` in `src-tauri/tauri.bundle.conf.json` if the setup program knows it.
+
 ### Add a command
 
 1. Write a method of `App` in `crates/lingua-app`.

@@ -35,6 +35,7 @@ There is no file to choose and no browser extension to install. If you can hear 
 <tr><td>🗣️ <b>Speaks the translation</b></td><td>A different voice for every speaker in most languages, one line after the other, never two at the same time</td></tr>
 <tr><td>🔒 <b>Private</b></td><td>Runs completely on your computer. Cloud services are possible, and subtitles never need them</td></tr>
 <tr><td>📝 <b>Remembers</b></td><td>History with search, corrections, speaker names, and export as SRT, WebVTT or text</td></tr>
+<tr><td>🌐 <b>Speaks your language</b></td><td>Menus, buttons and messages in 16 languages, which you can change at any time</td></tr>
 </table>
 
 ## Contents
@@ -211,7 +212,7 @@ There is a dark and a light theme, or LINGUA follows Windows:
 
 | Section | What you find there |
 | --- | --- |
-| **General** | Languages, mode, theme, accounts |
+| **General** | Languages, mode, the language of LINGUA itself, theme, accounts |
 | **Audio devices** | What LINGUA listens to, where the voice plays, the original sound |
 | **Speech recognition**, **Translation providers**, **Voice providers** | Who does each job, with a table that compares what they can do |
 | **Subtitle appearance** | The window and its text |
@@ -340,6 +341,12 @@ There are local models for subtitles in all 48 languages, but 15 languages have 
 You choose who speaks in the [voice library](#voice-library), and **Open Windows settings** there leads to the voices of Windows. The lists of the cloud services come from their documentation. Chinese has one voice to download, while Windows and the cloud services have more.
 
 *Auto detect* notices which language is spoken, also when it changes within a video. It knows the languages of your recognition models or of your cloud service, except those of Parakeet, which cannot tell languages apart. A click on the number below *Auto detect* in *Settings › General* names the languages that your local models tell apart. If you know what is spoken, choose it yourself. Then no line can be mistaken for another language.
+
+### LINGUA in your language
+
+LINGUA itself speaks 16 languages: English, Vietnamese, Chinese (Simplified and Traditional), Japanese, Korean, Thai, Indonesian, Malay, Hindi, French, German, Spanish, Portuguese, Italian and Russian. It starts in the language of Windows. Choose another one in *Settings › General › Display language*, or at the top of the setup. This does not change the languages that you translate.
+
+An AI has written the translations of the interface, and no native speaker has checked all of them yet. If a text is wrong or sounds odd, please [tell us](https://github.com/Nhat12072002/LINGUA-real-time-AI-video-translator/issues).
 
 ## Privacy and security
 
