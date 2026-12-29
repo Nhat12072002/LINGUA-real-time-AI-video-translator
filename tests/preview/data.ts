@@ -581,7 +581,7 @@ export const voices: Voice[] = [
   voice("local", "F1", "Sarah", "This computer", { gender: "female", age: "young", description: "Calm and clear.", tags: ["soft", "conversational"], modelId: "supertonic-3", favorite: true }),
   voice("local", "M2", "Robert", "This computer", { gender: "male", age: "old", description: "Deep and steady, good for narration.", tags: ["deep", "narrator"], modelId: "supertonic-3" }),
   voice("local", "piper-vi-vais1000/vais1000", "VAIS1000", "Piper Vietnamese", { gender: "female", languages: ["vi"], accent: "Northern", description: "Vietnamese voice with a northern accent. Needs little computing power.", tags: ["fast"], modelId: "piper-vi-vais1000", license: "CC-BY-4.0", installed: false }),
-  voice("windows", "vi-VN-An", "Microsoft An", "Windows voices", { gender: "male", languages: ["vi"], accent: "Southern", description: "The Vietnamese voice of Windows.", favorite: true }),
+  voice("windows", "vi-VN-An", "Microsoft An", "Windows voices", { gender: "male", languages: ["vi"], description: "The Vietnamese voice of Windows.", favorite: true }),
   voice("windows", "en-US-Zira", "Microsoft Zira", "Windows voices", { gender: "female", languages: ["en"], accent: "American" }),
   voice("openai", "coral", "Coral", "OpenAI", { gender: "female", description: "Warm and friendly.", tags: ["conversational"] }),
   voice("openai", "onyx", "Onyx", "OpenAI", { gender: "male", description: "Deep and cinematic.", tags: ["deep", "cinematic"] }),
