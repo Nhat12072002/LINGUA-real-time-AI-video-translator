@@ -23,12 +23,12 @@ pub(super) struct Route<O, F> {
 }
 
 impl<O, F: Fn(Option<&str>) -> AppResult<O>> Route<O, F> {
-    /// Fails when there is no device that could play.
+    /// Fails when there is no device that could play. Somebody may connect one at any time.
     pub fn new(open: F, chosen: Option<String>, on_event: &mut impl FnMut(PlayerEvent)) -> AppResult<Self> {
         let now = Instant::now();
         let mut route = Self { open, chosen, output: None, is_missing: false, next_try: now };
         match route.connect(now) {
-            Err(error) if route.output.is_none() => return Err(error),
+            Err(error) if route.output.is_none() => return Err(error.retryable(true)),
             result => route.report(result, on_event),
         }
         Ok(route)
@@ -145,7 +145,8 @@ mod tests {
         let devices = Devices::new(&[]);
         for chosen in [None, Some("headset".into())] {
             let on_event = &mut |event| panic!("{event:?}");
-            assert!(Route::new(|id| devices.open(id), chosen, on_event).is_err());
+            let error = Route::new(|id| devices.open(id), chosen, on_event).err().unwrap();
+            assert!(error.retryable, "somebody may connect one");
         }
     }
 

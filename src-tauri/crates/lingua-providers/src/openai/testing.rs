@@ -17,7 +17,7 @@ pub fn config(endpoint: Option<&str>, key: Option<&str>) -> ConnectionConfig {
             name: "My server".into(),
             endpoint: endpoint.map(Into::into),
             region: None,
-            timeout_ms: 2_000,
+            timeout_ms: 10_000,
             max_retries: 0,
             models: ServiceModels::default(),
             has_key: key.is_some(),

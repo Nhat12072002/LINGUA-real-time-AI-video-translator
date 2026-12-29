@@ -561,6 +561,56 @@ async fn a_line_is_finished_in_the_language_that_was_chosen_in_its_pause() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn live_words_do_not_follow_the_text_of_another_language() {
+    let takes = [Speech(1_600), Silence(128), Gate, Speech(1_600), Gate, Silence(800)];
+    let careful = ["I told you.", "神谷さん、元気ですか。"];
+    let (engine, fakes) = drafted(&takes, vec![vec![(200, " eye told you")]], &careful);
+    engine.start().await.unwrap();
+    eventually("the careful text", || texts(&engine) == ["I told you."]).await;
+    *fakes.script.dialogue.lock().unwrap() = Some(vec![vec![(200, "神谷"), (2_300, "さん")]]);
+    hear(&engine, "ja").await;
+    fakes.sound.go_on();
+    eventually("the words of the chosen language", || texts(&engine) == ["神谷さん"]).await;
+    fakes.sound.go_on();
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert_eq!(texts(&engine), ["神谷さん、元気ですか。"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_sentence_does_not_go_on_in_another_language() {
+    let takes = [Speech(6_000), Murmur(64), Speech(2_000), Gate, Speech(1_000), Silence(900)];
+    let (engine, fakes) = engine(&takes, settings(false));
+    fakes.say(&["I told you not to come here again. But you", "神谷さん。"]);
+    engine.start().await.unwrap();
+    eventually("the first sentence", || done(&engine, 1)).await;
+    hear(&engine, "ja").await;
+    fakes.sound.go_on();
+    eventually("three translated lines", || done(&engine, 3)).await;
+    assert_eq!(texts(&engine), ["I told you not to come here again.", "But you", "神谷さん。"]);
+    let languages: Vec<_> = engine.segments().into_iter().filter_map(|line| line.source_language).collect();
+    assert_eq!(languages, ["en", "en", "ja"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn detection_begins_afresh_after_a_chosen_language() {
+    let mut s = settings(false);
+    s.recognition.source_language = None;
+    let (engine, fakes) = engine(&[&LINE[..], &[Gate, Speech(800), Silence(800)]].concat(), s.clone());
+    let guess = LanguageGuess { code: "en".into(), confidence: Some(0.99) };
+    fakes.script.guesses.lock().unwrap().push_back(guess);
+    engine.start().await.unwrap();
+    eventually("the first line", || done(&engine, 1)).await;
+    assert_eq!(engine.status().detected_language.as_deref(), Some("en"));
+    hear(&engine, "ja").await;
+    engine.apply(&s);
+    eventually("the first recogniser", || engine.status().recognition.is_some_and(|r| r.name == "Ears")).await;
+    eventually("no language is known", || engine.status().detected_language.is_none()).await;
+    fakes.sound.go_on();
+    eventually("a short line", || done(&engine, 2)).await;
+    assert_eq!(fakes.script.hints.lock().unwrap()[1].language, None, "English was spoken long ago");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn previews_help_where_nobody_writes_along() {
     // The writer does not know the language, for example.
     let (engine, fakes) = drafted(&[Speech(1_600), Gate, Silence(800)], vec![vec![]], &["Where are you?"]);
@@ -595,6 +645,53 @@ async fn another_recogniser_can_take_over() {
     eventually("the third line", || done(&engine, 3)).await;
     let texts: Vec<_> = engine.segments().into_iter().map(|l| l.original_text).collect();
     assert_eq!(texts, ["One.", "This is line 1.", "Three."]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_chosen_recogniser_takes_over_as_soon_as_it_can() {
+    let model = (ErrorCode::ModelNotInstalled, Renewal::Model(LocalModelKind::Recognition));
+    let key = (ErrorCode::InvalidApiKey, Renewal::Connection("cloud".into()));
+    for (before, chosen, (obstacle, arrival)) in [("cloud", "local", model), ("local", "cloud", key)] {
+        let mut s = settings(false);
+        s.recognition.service.connection_id = before.into();
+        let (engine, fakes) = engine(&[], s.clone());
+        engine.start().await.unwrap();
+        *fakes.script.refuse_recognizer.lock().unwrap() = Some(problem(obstacle));
+        s.recognition.service.connection_id = chosen.into();
+        engine.apply(&s);
+        eventually("the reason", || !fakes.recorder.notices().is_empty()).await;
+        let works = |id: &str| engine.status().recognition.is_some_and(|r| r.connection_id == id);
+        assert!(works(before));
+        engine.renew(arrival);
+        eventually("the chosen recogniser", || works(chosen)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_old_recogniser_works_until_the_new_one_has_its_place() {
+    let (engine, fakes) = engine(&[&[Gate], &LINE[..]].concat(), settings(false));
+    engine.start().await.unwrap();
+    fakes.script.hold_memory.store(true, Ordering::Relaxed);
+    hear(&engine, "ja").await;
+    let memory = ["only Ears", "load Ears", "load New ears", "only New ears"];
+    eventually("the memory is freed at the end", || *fakes.script.memory.lock().unwrap() == memory).await;
+    fakes.sound.go_on();
+    eventually("a line from the new recogniser", || done(&engine, 1)).await;
+    assert_eq!(fakes.script.hints.lock().unwrap()[0].language.as_deref(), Some("ja"));
+    fakes.script.hold_memory.store(false, Ordering::Relaxed);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_mode_keeps_the_recogniser() {
+    let mut s = settings(false);
+    let (engine, fakes) = engine(&[], s.clone());
+    engine.start().await.unwrap();
+    s.recognition.latency_mode = LatencyMode::LowLatency;
+    s.features.voice = true;
+    engine.apply(&s);
+    // The voice comes last.
+    eventually("the changes are carried out", || engine.status().speech.is_some()).await;
+    assert_eq!(*fakes.script.memory.lock().unwrap(), ["only Ears", "load Ears"]);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -1552,6 +1649,18 @@ async fn a_missing_device_for_the_voice_does_not_stop_the_start() {
     eventually("the line is spoken", || fakes.sound.played.lock().unwrap().len() == 1).await;
     let titles: Vec<_> = fakes.recorder.notices().into_iter().map(|n| n.title).collect();
     assert_eq!(titles, ["The device for the voice has a problem"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_voice_comes_with_the_first_device_for_it() {
+    let (engine, fakes) = engine(&[&LINE[..], &[Gate], &LINE[..]].concat(), settings(true));
+    fakes.sound.connect(&[]);
+    assert_eq!(engine.start().await.unwrap().speech, None);
+    eventually("a line without a voice", || done(&engine, 1)).await;
+    fakes.sound.connect(&["headset"]);
+    eventually("there is a voice", || engine.status().speech.is_some()).await;
+    fakes.sound.go_on();
+    eventually("the next line is spoken", || fakes.sound.played.lock().unwrap().len() == 1).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

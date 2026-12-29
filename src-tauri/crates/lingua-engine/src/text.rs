@@ -45,11 +45,26 @@ pub fn clean(raw: &str) -> String {
         text = raw.chars().filter(|c| !matches!(c, '[' | '(' | '（' | '【' | '<' | '♪' | '♫')).collect();
     }
     let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let text = text.trim_start_matches(['-', '–', '—', ' ', ',', '、']);
+    let text = from_first_word(&text);
     if !text.chars().any(char::is_alphanumeric) {
         return String::new();
     }
     collapse_loops(text)
+}
+
+/// Drops the signs before the first word. Whoever writes along often puts the period of a sentence only
+/// when the next one begins, and by then it is another line. In ".NET" it is a part of the word.
+fn from_first_word(text: &str) -> &str {
+    let mut text = text;
+    loop {
+        text = text.trim_start_matches(['-', '–', '—', ' ', ',', '、', '，']);
+        let rest = text.trim_start_matches(ends_sentence);
+        let is_apart = rest.starts_with(|c: char| c == ' ' || is_dense_script(c));
+        if rest.len() == text.len() || !is_apart {
+            return text;
+        }
+        text = rest;
+    }
 }
 
 /// "no no no no no no no" becomes "no no no". Works on words and on dense scripts.
@@ -323,6 +338,12 @@ mod tests {
             ("【音楽】こんにちは", "こんにちは"),
             ("What (is this", "What is this"),
             ("<|en|> Hello", "Hello"),
+            (". The UN hopes so.", "The UN hopes so."),
+            ("? - Yes.", "Yes."),
+            ("。今日は", "今日は"),
+            (".NET is a name", ".NET is a name"),
+            ("...and then?", "...and then?"),
+            ("¿Dónde estás?", "¿Dónde estás?"),
         ] {
             assert_eq!(clean(raw), want, "{raw}");
         }

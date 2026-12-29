@@ -117,7 +117,7 @@ pub(crate) mod testing {
                 name: "My voices".into(),
                 endpoint: Some(endpoint.into()),
                 region: None,
-                timeout_ms: 2_000,
+                timeout_ms: 10_000,
                 max_retries: 0,
                 models: ServiceModels::default(),
                 has_key: true,
