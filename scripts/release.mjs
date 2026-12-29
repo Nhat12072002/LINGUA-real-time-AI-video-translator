@@ -4,12 +4,16 @@
  */
 import { execFileSync } from "node:child_process";
 import { closeSync, copyFileSync, cpSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
 const built = join(root, "src-tauri", "target", "release");
 const out = join(root, "release");
 const { version } = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+
+/** Rust writes the paths of its sources into a program. They would tell everybody the name of the account that built it. */
+process.env.CARGO_ENCODED_RUSTFLAGS = `--remap-path-prefix=${homedir()}=~`;
 
 /** Windows does not let anybody replace a program that runs. Better to say so now than after the long build. */
 for (const program of [join(out, "LINGUA", "LINGUA.exe"), join(built, "lingua.exe")]) {
@@ -26,6 +30,7 @@ const tauri = (...args) =>
   execFileSync(process.execPath, [join(root, "node_modules/@tauri-apps/cli/tauri.js"), ...args], { cwd: root, stdio: "inherit" });
 
 tauri("build", "--no-bundle");
+if (readFileSync(join(built, "lingua.exe")).includes(homedir())) throw new Error("The program contains private paths.");
 const licenses = join(built, "licenses");
 rmSync(licenses, { recursive: true, force: true });
 cpSync(join(root, "licenses"), licenses, { recursive: true });
