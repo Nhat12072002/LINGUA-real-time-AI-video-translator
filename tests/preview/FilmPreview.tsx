@@ -4,7 +4,8 @@ import "@/components/subtitles/fonts.css";
 import "@/components/subtitles/stage.css";
 import { Overlay } from "@/overlay/Overlay";
 
-export function showOverlay() {
+/** With `hidden`, the button that hides the subtitles has just been pressed. */
+export function showOverlay(hidden: boolean) {
   const root = document.getElementById("root");
   if (!root) return;
   createRoot(root).render(
@@ -14,4 +15,13 @@ export function showOverlay() {
       </div>
     </div>,
   );
+  if (hidden) hideSubtitles();
+}
+
+/** The button is only there while the mouse moves over the window. */
+function hideSubtitles() {
+  document.querySelector(".overlay")?.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+  const button = document.querySelector<HTMLElement>('[aria-label="Hide subtitles"]');
+  if (button) button.click();
+  else requestAnimationFrame(hideSubtitles);
 }

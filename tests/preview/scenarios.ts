@@ -80,6 +80,13 @@ export const SCENARIOS = {
     state: (first) => ({ ...light(first), ...running }),
     events: [activity, { type: "metrics", metrics: data.metrics }],
   },
+  "subtitles-hidden": {
+    description: "The subtitle window was hidden during a session. The page of the window shows the moment after that.",
+    state: ({ settings }) => ({ ...running, settings: { ...settings, overlay: { ...settings.overlay, visible: false } } }),
+    events: [activity, { type: "metrics", metrics: data.metrics }],
+    // The window stays, so that there is time to look at its message.
+    silent: ["hide_overlay"],
+  },
   "voice-cloud": {
     description: "Dubbing with cloud services.",
     state: (first) => {
