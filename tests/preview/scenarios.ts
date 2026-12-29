@@ -110,6 +110,20 @@ export const SCENARIOS = {
     ],
   },
   quiet: { description: "A session that has not heard anything yet.", state: () => ({ status: listening({ detectedLanguage: null }) }), quiet: true },
+  "same-language": {
+    description: "Everybody speaks the language of the user, so nothing is translated.",
+    state: () => ({
+      ...running,
+      status: listening({ detectedLanguage: "vi" }),
+      segments: data.smoothLines.map((line) => ({
+        ...line,
+        sourceLanguage: "vi",
+        originalText: line.translatedText ?? "",
+        translatedText: null,
+        translationStatus: "skipped" as const,
+      })),
+    }),
+  },
   long: {
     description: "Hours of dialogue, and long names and lines.",
     state: (first) => ({
