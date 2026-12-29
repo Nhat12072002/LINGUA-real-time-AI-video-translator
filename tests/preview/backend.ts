@@ -79,10 +79,11 @@ function levelsAt(time: number) {
 
 const SILENCE = { peak: 0, rms: 0, speech: false, bars: [0, 0, 0, 0, 0] };
 
-export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
+export function installPreviewBackend(scenario: Scenario, theme: Theme | null, language: string | null) {
   const first = usedBootstrap();
   Object.assign(first, scenario.state?.(first));
   if (theme) first.settings.general.theme = theme;
+  first.settings.general.interfaceLanguage = language;
 
   let settings: Settings = first.settings;
   let status: EngineStatus = first.status;
@@ -415,6 +416,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
     delete_glossary_entry: (args) => remove(glossary, text(args, "id")),
 
     pause_shortcuts: () => null,
+    set_tray_texts: () => null,
     reset_overlay_position: () => null,
     set_overlay_locked: () => null,
     hide_overlay: () => null,
