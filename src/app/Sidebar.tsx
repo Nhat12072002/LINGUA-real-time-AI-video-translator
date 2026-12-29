@@ -77,7 +77,8 @@ export function Sidebar() {
           <IconButton
             icon={Settings}
             size="sm"
-            label="Open settings"
+            // The only place for the version when there is no room for its text.
+            label={narrow ? `Open settings, version ${version}` : "Open settings"}
             side={narrow ? "right" : "top"}
             onClick={() => navigate({ page: "settings" })}
           />
