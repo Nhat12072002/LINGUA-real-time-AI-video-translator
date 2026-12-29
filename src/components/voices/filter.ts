@@ -76,7 +76,7 @@ export interface VoiceChoices {
 const AGES = ["young", "middle-aged", "old"];
 const GENDERS: Gender[] = ["female", "male", "neutral"];
 /** Owners of cloud voices write free text into the traits, so the rare ones stay out. The search finds them. */
-const TRAIT_LIMIT = 14;
+const TRAIT_LIMIT = 18;
 
 /** The values that occur in these voices. A filter offers nothing that finds nothing. */
 export function choicesOf(voices: readonly Voice[]): VoiceChoices {

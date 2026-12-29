@@ -74,6 +74,8 @@ const fn paradee(
 /// Descriptions of the Supertonic voices: <https://github.com/supertone-inc/supertonic-py/blob/main/docs/voices.md>.
 /// Those of the mixtures follow the pitch, melody and brightness that were measured on eight lines. F4 with M3 is
 /// missing: a recogniser heard mistakes in 10 of 40 Vietnamese lines, but only in 3 to 5 with F1, M2 and F3-M5.
+/// "Mature", "cinematic" and "conversational" are words of LINGUA for what these descriptions say, because people
+/// search for them.
 /// VAIS1000: the data set, <https://ieee-dataport.org/documents/vais-1000-vietnamese-speech-synthesis-corpus>.
 pub const PRESETS: &[Preset] = &[
     supertonic(
@@ -82,7 +84,7 @@ pub const PRESETS: &[Preset] = &[
         "Calm (F1)",
         None,
         "Calm and composed, with a slightly low tone. Suits instructions and professional narration.",
-        &["calm", "composed", "narrator"],
+        &["calm", "composed", "narrator", "mature"],
     ),
     supertonic(
         "F2",
@@ -130,7 +132,7 @@ pub const PRESETS: &[Preset] = &[
         "Deep (M2)",
         None,
         "Deep and robust, calm and serious. Suits documentaries and formal content.",
-        &["deep", "calm", "serious", "narrator"],
+        &["deep", "calm", "serious", "narrator", "mature", "cinematic"],
     ),
     supertonic(
         "M3",
@@ -138,7 +140,7 @@ pub const PRESETS: &[Preset] = &[
         "Authoritative (M3)",
         None,
         "Polished, confident and trustworthy. Suits presentations and serious narration.",
-        &["authoritative", "confident", "professional", "narrator"],
+        &["authoritative", "confident", "professional", "narrator", "mature"],
     ),
     supertonic(
         "M4",
@@ -146,7 +148,7 @@ pub const PRESETS: &[Preset] = &[
         "Friendly (M4)",
         Some("young"),
         "Soft, gentle and approachable, with a youthful quality. Suits friendly explanations.",
-        &["soft", "gentle", "friendly", "young"],
+        &["soft", "gentle", "friendly", "young", "conversational"],
     ),
     supertonic(
         "M5",
@@ -154,7 +156,7 @@ pub const PRESETS: &[Preset] = &[
         "Storyteller (M5)",
         None,
         "Warm, soft-spoken and soothing. Suits audiobooks and emotional narration.",
-        &["warm", "soft", "calm", "storyteller", "narrator"],
+        &["warm", "soft", "calm", "storyteller", "narrator", "cinematic"],
     ),
     mixture(
         "F2-F5",
@@ -162,7 +164,7 @@ pub const PRESETS: &[Preset] = &[
         Gender::Female,
         "Fresh (F2-F5)",
         "Between Cheerful (F2) and Gentle (F5). Bright, with a natural melody.",
-        &["bright"],
+        &["bright", "natural", "conversational"],
     ),
     mixture(
         "F3-F4",
@@ -226,7 +228,7 @@ pub const PRESETS: &[Preset] = &[
         Gender::Male,
         "Casual (M1-M4)",
         "Between Lively (M1) and Friendly (M4). A man of medium pitch, livelier than Friendly.",
-        &["medium", "lively"],
+        &["medium", "lively", "conversational"],
     ),
     mixture(
         "F1-M1",
@@ -254,7 +256,7 @@ pub const PRESETS: &[Preset] = &[
         Gender::Female,
         "American",
         "Natural American woman. Answers at once and needs little computing power.",
-        &["natural", "fast"],
+        &["natural", "conversational", "fast"],
     ),
     paradee(
         "isabella",
