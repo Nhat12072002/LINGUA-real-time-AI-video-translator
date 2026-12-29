@@ -22,7 +22,7 @@ Version 0.2.0, December 2026. All phases of the plan are finished.
 - **Sound**: everything the computer plays, one application, one playback device, or the microphone. LINGUA never hears its own voice.
 - **Recognition**: four local models, the language is detected and followed when it changes, previews while somebody speaks, live text with a streaming model, OpenAI, ElevenLabs and compatible servers.
 - **Translation**: small quick translators for 15 languages, Hy-MT3 for the careful version, OpenAI, DeepL, Google Cloud and compatible servers. The last lines and the glossary travel with every line to the translators that can use them, and the names of the speakers to OpenAI and compatible servers.
-- **Voices**: 32 local voices, the voices of Windows, OpenAI, ElevenLabs, Google Cloud, Azure and compatible servers. A voice for every language and for every speaker, with samples, speed, pitch and volume.
+- **Voices**: 32 local voices for 33 of the 48 languages, and the voices of Windows, OpenAI, ElevenLabs, Google Cloud, Azure and compatible servers. One can be chosen for each language and, where a language has several, for each speaker, with samples, speed, pitch and volume.
 - **Subtitles**: a window above all others, which can be moved, resized, locked and clicked through, with styles, original and translation.
 - **Afterwards**: history, search, corrections, names for speakers, new translations and voices for single lines, export as SRT, WebVTT and text.
 - **Control**: setup with four steps, shortcuts that work everywhere, icon beside the clock, performance panel with measured numbers, tables that compare the providers, privacy settings.
@@ -36,8 +36,8 @@ Version 0.2.0, December 2026. All phases of the plan are finished.
 - **Nonstop speech costs accuracy, most of all in *Fast*.** LINGUA cuts it into short lines so that nobody has to wait, and the recogniser hears less context then. *Balanced* and *Accurate* recognise such a line together with the one before it, which leaves 6.1 % wrong words in Vietnamese and in English instead of 8.1 % and 6.9 %. In *Fast* that would take too long.
 - **The quick packs see one line at a time.** In *Fast* and *Balanced* they also write the finished line of many pairs, such as English into Vietnamese, so a pronoun can be wrong there. *Accurate* gives every line to the large model, which reads the lines before.
 - **Names and numbers** are the most frequent mistakes of the local recognisers.
-- **Thai and Malay have no local voice.** Windows has a Thai one, and cloud providers have both.
-- **Chinese** is the weakest language of the recommended recogniser.
+- **15 of the 48 languages have no local voice**: Thai, Malay, Norwegian, Serbian, Hebrew, Persian, Urdu, Bengali, Tamil, Telugu, Filipino, Khmer, Lao, Burmese and Cantonese. Windows has voices for Thai, Malay, Norwegian, Hebrew, Tamil and Cantonese, and Azure and ElevenLabs list all 15 ([README](README.md#languages)).
+- **Chinese** is the weakest language of the recommended recogniser. It also has only one local voice, so all speakers share it.
 - ***Auto detect* knows 14 languages** with the recommended model. Thai, Russian, Hindi, Indonesian and Malay need Qwen3-ASR or Whisper small as well. Parakeet also writes Russian, but only when Russian is chosen by hand.
 - **Live text needs recognition on this computer.** Cloud services charge for every request, so they get only finished lines.
 - **ElevenLabs** takes its old default voices away on 31 December 2026. LINGUA reads the list of the account, so only a stored choice can be lost.

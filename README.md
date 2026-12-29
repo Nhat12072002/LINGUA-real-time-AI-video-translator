@@ -32,8 +32,8 @@ There is no file to choose and no browser extension to install. If you can hear 
 <tr><td>🎧 <b>Hears every program</b></td><td>All sound of the computer, one application, one playback device, or the microphone</td></tr>
 <tr><td>⚡ <b>Writes along</b></td><td>The words and a first translation appear while the sentence is still being spoken</td></tr>
 <tr><td>💬 <b>Subtitles above everything</b></td><td>Original, translation or both. Movable, lockable, in the look you choose</td></tr>
-<tr><td>🗣️ <b>Speaks the translation</b></td><td>A different voice for every speaker, in order, never two at the same time</td></tr>
-<tr><td>🔒 <b>Private</b></td><td>Runs completely on your computer. Cloud services are possible, never necessary</td></tr>
+<tr><td>🗣️ <b>Speaks the translation</b></td><td>A different voice for every speaker in most languages, one line after the other, never two at the same time</td></tr>
+<tr><td>🔒 <b>Private</b></td><td>Runs completely on your computer. Cloud services are possible, and subtitles never need them</td></tr>
 <tr><td>📝 <b>Remembers</b></td><td>History with search, corrections, speaker names, and export as SRT, WebVTT or text</td></tr>
 </table>
 
@@ -162,7 +162,7 @@ It stays above other windows, never takes the keyboard from the video, and remem
 - Search and filter the voices by provider, gender, age and accent, and play a sample of each one. A free voice that is not on your computer yet shows a download button instead.
 - Choose one voice for each language. LINGUA remembers it.
 - Accents are named where the publisher names them. For Vietnamese, the free voice VAIS1000 is a Northern one, and voices with a Southern or a Central accent can come from an ElevenLabs account.
-- **A voice for every speaker** gives each person a voice of their own that fits the original one. You can change it for each speaker.
+- **A voice for every speaker** gives each person a voice of their own that fits the original one. You can change it for each speaker. When more people speak than there are installed voices for your language, some of them share one. Chinese has only one voice to download, so everybody gets the same there.
 - **Open Windows settings** under *More free voices* leads to the place where you can add voices for many languages. They appear in the library afterwards.
 - *Speed*, *Pitch*, *Volume* and *Pause* work with every voice. Further controls appear only when the provider supports them.
 - When the dialogue is fast, *Catch up* lets the voice speak a little faster, and lines that are too late are skipped, so that the voice stays with the picture. You find both in *Settings › Voice providers*, under *Keeping up with the video*.
@@ -275,7 +275,7 @@ LINGUA runs all models inside its own process. There is no server to start, no P
 | Instant text | **Nemotron 3.5 Streaming** by NVIDIA. Writes the words while they are spoken. For computers with 16 GB of memory or more | 28, Vietnamese, Chinese, Japanese and Korean included | 682 MB | OpenMDW-1.1 |
 | Translation | **Hy-MT3 1.8B** (recommended) | All languages of LINGUA | 1.26 GB | Apache-2.0 |
 | Quick translation | One small pack for each language, trained by Mozilla for Firefox | Vietnamese, Chinese, Japanese, Korean, Thai, French, German, Spanish, Portuguese, Italian, Russian, Arabic, Hindi, Indonesian, each with English | 30 to 87 MB | MPL-2.0 |
-| Voices | **Supertonic 3** (recommended), 20 voices | 31, Vietnamese included. No Chinese, Thai or Malay | 145 MB | OpenRAIL-M |
+| Voices | **Supertonic 3** (recommended), 20 voices | 31, Vietnamese included. No Chinese, Thai or Malay, see [Languages](#languages) | 145 MB | OpenRAIL-M |
 | Quick voices | Piper VAIS1000, one voice | Vietnamese | 64 MB | CC-BY-4.0 |
 | | Paradee, four voices | English, American and British | 24 MB | Apache-2.0 |
 | | Paradee, one voice | Chinese, simplified and traditional | 16 MB | Apache-2.0 |
@@ -324,6 +324,18 @@ LINGUA is not affiliated with any of these providers.
 ## Languages
 
 Seventeen languages are the guaranteed core: Vietnamese, English, Chinese (Simplified and Traditional), Japanese, Korean, Thai, French, German, Spanish, Portuguese, Italian, Russian, Arabic, Hindi, Indonesian and Malay. Thirty-one more are available, depending on the selected services.
+
+There are local models for subtitles in all 48 languages, but 15 languages have no voice to download: Thai, Malay, Norwegian, Serbian, Hebrew, Persian, Urdu, Bengali, Tamil, Telugu, Filipino, Khmer, Lao, Burmese and Cantonese. The voices of Windows or a cloud service can speak them:
+
+| Voices | Which of the 15 languages they speak |
+| --- | --- |
+| Windows, free | Thai, Malay, Norwegian, Hebrew, Tamil and Cantonese |
+| Azure Speech | All of them |
+| ElevenLabs | All of them with the model *Eleven v4*. The default model, *Flash v2.5*, speaks only Malay, Norwegian, Tamil and Filipino |
+| Google Cloud | All except Persian, Khmer, Lao and Burmese |
+| OpenAI | All except Bengali, Telugu, Khmer, Lao, Burmese and Cantonese |
+
+You choose who speaks in the [voice library](#voice-library), and **Open Windows settings** there leads to the voices of Windows. The lists of the cloud services come from their documentation. Chinese has one voice to download, while Windows and the cloud services have more.
 
 *Auto detect* notices which language is spoken, also when it changes within a video. It knows the languages of your recognition models or of your cloud service, except those of Parakeet, which cannot tell languages apart. A click on the number below *Auto detect* in *Settings › General* names the languages that your local models tell apart. If you know what is spoken, choose it yourself. Then no line can be mistaken for another language.
 

@@ -78,7 +78,7 @@ LINGUA lấy âm thanh thẳng từ Windows, trừ khi bạn chọn micro. Vì v
 | --- | --- |
 | **Fast** | Xem trực tiếp, chơi trò chơi, gọi điện, hoặc máy yếu. LINGUA dịch từng đoạn ngắn, nên câu dài hay bị cắt. Lời nói đời thường bằng tiếng Việt, Trung, Nhật và Hàn dễ bị dịch sai hơn |
 | **Balanced** | Hầu hết các video |
-| **Accurate** | Bài giảng và phim cần dịch thật sát. LINGUA chờ trọn câu |
+| **Accurate** | Bài giảng và phim cần dịch thật sát, nhất là phim có nhiều cách xưng hô. LINGUA chờ trọn câu, rồi dịch dựa trên cả các câu trước. Hai chế độ kia thường dịch từng câu riêng lẻ, trừ khi bạn tự chọn mô hình *Hy-MT3 1.8B* trong *Settings › Translation providers* |
 
 Đo trên một laptop Ryzen 5 5600H, không dùng card đồ họa, video tiếng Anh dịch sang tiếng Việt, tính từ lúc người ta nói xong câu:
 
@@ -108,7 +108,8 @@ Trò chơi chạy ở chế độ *exclusive full screen* sẽ che mọi cửa s
 ## Giọng đọc
 
 - Trang *Voice Library* cho bạn tìm, lọc và nghe thử mọi giọng. Mỗi ngôn ngữ có thể có một giọng riêng, và LINGUA nhớ lựa chọn đó.
-- **A voice for every speaker** cho mỗi người trong video một giọng riêng. Bạn có thể đổi giọng của từng người.
+- **A voice for every speaker** cho mỗi người trong video một giọng riêng. Bạn có thể đổi giọng của từng người. Nếu số người nói nhiều hơn số giọng đã tải, một vài người sẽ dùng chung giọng. Riêng tiếng Trung chỉ có một giọng để tải về, nên mọi người nói chung giọng đó.
+- 15 trong số 48 ngôn ngữ chưa có giọng để tải về, chẳng hạn tiếng Thái và tiếng Mã Lai. Khi dịch sang các ngôn ngữ này, hãy dùng giọng của Windows hoặc của một dịch vụ trực tuyến. Danh sách nằm trong phần [Languages](../README.md#languages) của README.
 - Giọng tiếng Việt miễn phí VAIS1000 là giọng miền Bắc. Giọng miền Nam và miền Trung có thể lấy từ tài khoản ElevenLabs.
 - Nút **Open Windows settings** trong mục *More free voices* mở phần cài đặt của Windows để thêm giọng miễn phí cho nhiều ngôn ngữ.
 - *Catch up* trong *Settings › Voice providers* cho phép giọng đọc nhanh hơn một chút khi lời thoại dồn dập, để tiếng không bị tụt lại sau hình. Câu nào đến quá trễ thì LINGUA bỏ qua, không đọc, nhưng phụ đề của câu đó vẫn hiện.
