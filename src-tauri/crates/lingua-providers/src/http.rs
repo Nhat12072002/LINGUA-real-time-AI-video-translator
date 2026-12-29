@@ -154,6 +154,11 @@ impl Http {
         Instant::now() + self.timeout
     }
 
+    /// Whether the user wants a new attempt after a short disturbance, and there is time for one.
+    pub fn may_try_again(&self, deadline: Instant) -> bool {
+        self.max_retries > 0 && Instant::now() < deadline
+    }
+
     /// Next piece of a streamed body, or `None` at its end. Every piece has as much time as a whole answer.
     pub async fn next_chunk(&self, response: &mut Response, cancel: &CancellationToken) -> AppResult<Option<Vec<u8>>> {
         self.next_chunk_until(self.deadline(), response, cancel).await

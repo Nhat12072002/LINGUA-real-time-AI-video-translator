@@ -12,6 +12,7 @@ use reqwest::header::CONTENT_TYPE;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 const EFFORT: &str = "reasoning_effort";
@@ -104,10 +105,19 @@ impl ChatTranslator {
         show: Option<&ShowDraft>,
     ) -> AppResult<Choice> {
         let url = self.server.url("chat/completions");
-        let response = self.server.post(&url, &self.body(request, &allowed), cancel).await?;
+        let deadline = self.server.http.deadline();
+        let mut response = self.server.post(&url, &self.body(request, &allowed), cancel).await?;
         // Not every server does what it is asked for.
         if let Some(show) = show.filter(|_| comes_in_pieces(&response)) {
-            return self.assemble(response, request, cancel, show).await;
+            match self.assemble(response, request, cancel, show).await {
+                // Like every other request, this one is repeated after a short disturbance. The new answer
+                // comes in one piece, and what is on the screen stays until then.
+                Err(error) if error.retryable && self.server.http.may_try_again(deadline) => {
+                    tracing::info!(%error, "the translation is asked for once more");
+                }
+                result => return result,
+            }
+            response = self.server.post(&url, &self.body(request, &allowed.without(STREAM)), cancel).await?;
         }
         let completion: Completion = self.server.http.json(response, cancel).await?;
         let choice = completion.choices.unwrap_or_default().into_iter().next();
@@ -122,6 +132,7 @@ impl ChatTranslator {
         cancel: &CancellationToken,
         show: &ShowDraft,
     ) -> AppResult<Choice> {
+        let broken = |what| self.server.invalid(what).retryable(true);
         let (mut events, mut answer) = (EventReader::default(), Choice::default());
         // Signs of life and thoughts do not give the server more time.
         let deadline = self.server.http.deadline();
@@ -137,13 +148,10 @@ impl ChatTranslator {
                     answer.finish_reason.get_or_insert_with(|| "stop".into());
                     return Ok(());
                 }
-                let unknown = |_| self.server.invalid("sent an answer that LINGUA does not understand.");
+                let unknown = |_| broken("sent an answer that LINGUA does not understand.");
                 let piece: Completion = serde_json::from_slice(data).map_err(unknown)?;
                 if piece.error.is_some() {
-                    return Err(self
-                        .server
-                        .invalid("stopped in the middle of the translation.")
-                        .with_hint(http::reason(data)));
+                    return Err(broken("stopped in the middle of the translation.").with_hint(http::reason(data)));
                 }
                 for piece in piece.choices.unwrap_or_default() {
                     has_grown |= answer.append(piece);
@@ -160,8 +168,12 @@ impl ChatTranslator {
         }
         // Half a sentence must not pass for a translation.
         if answer.finish_reason.is_none() {
-            return Err(self.server.invalid("broke off in the middle of the translation."));
+            return Err(broken("broke off in the middle of the translation."));
         }
+        // Only an answer that was read to its very end leaves the connection open for the next line.
+        tokio::spawn(tokio::time::timeout(Duration::from_secs(1), async move {
+            while let Ok(Some(_)) = response.chunk().await {}
+        }));
         Ok(answer)
     }
 
@@ -279,11 +291,11 @@ impl Choice {
 
 #[cfg(test)]
 mod tests {
-    use super::super::testing::Fake;
+    use super::super::testing::{Fake, config};
     use super::*;
+    use crate::contract::ConnectionConfig;
     use lingua_types::TranslationStyle;
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
 
@@ -432,8 +444,28 @@ mod tests {
     async fn by_hand() -> (TcpListener, ChatTranslator) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = format!("http://{}", listener.local_addr().unwrap());
-        let config = super::super::testing::config(Some(&address), None);
-        (listener, ChatTranslator::new(Server::new(&config, true).unwrap(), "m".into()))
+        let server = Server::new(&config(Some(&address), None), true).unwrap();
+        (listener, ChatTranslator::new(server, "m".into()))
+    }
+
+    /// Tries once more after a short disturbance.
+    fn patient(mut config: ConnectionConfig) -> ChatTranslator {
+        config.connection.max_retries = 1;
+        ChatTranslator::new(Server::new(&config, true).unwrap(), "m".into())
+    }
+
+    /// The head of an answer whose end the server announces itself.
+    const CHUNKS: &str = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ntransfer-encoding: chunked\r\n\r\n";
+
+    fn chunk(text: &str) -> Vec<u8> {
+        format!("{:x}\r\n{text}\r\n", text.len()).into_bytes()
+    }
+
+    async fn read_request(stream: &mut TcpStream) {
+        let mut request = vec![];
+        while !request.ends_with(b"}") {
+            assert!(stream.read_buf(&mut request).await.unwrap() > 0, "the connection is closed");
+        }
     }
 
     /// Waits for a request and promises an answer in pieces.
@@ -593,6 +625,62 @@ data: {"choices":null}
             assert_eq!((error.code, error.hint.as_deref()), (code, hint), "{rest}");
             assert_eq!((shown.len(), fake.bodies().await.len()), (1, 1), "{rest}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_translation_that_breaks_off_is_asked_for_once_more() {
+        let piece = r#"data: {"choices":[{"delta":{"content":"Anh"}}]}"#;
+        for rest in ["", r#"data: {"error":{"message":"Overloaded","code":502}}"#, "data: {"] {
+            let fake = Fake::start().await;
+            fake.post_raw_once(PATH, format!("{piece}\n\n{rest}").as_bytes(), EVENTS).await;
+            fake.post(PATH, GOOD).await;
+            let (text, shown) = watch(&patient(fake.config())).await;
+            assert_eq!((text.unwrap().as_str(), shown.len()), ("Anh biết.", 1), "{rest}");
+            let wishes: Vec<_> = fake.json_bodies().await.iter().map(|body| body.get("stream").cloned()).collect();
+            assert_eq!(wishes, [Some(json!(true)), None], "the second answer comes in one piece");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_connection_that_is_lost_does_not_cost_a_translation() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let translator = patient(config(Some(&format!("http://{}", listener.local_addr().unwrap())), None));
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            read_request(&mut stream).await;
+            stream.write_all(CHUNKS.as_bytes()).await.unwrap();
+            stream.write_all(&chunk("data: {\"choices\":[{\"delta\":{\"content\":\"Anh\"}}]}\n\n")).await.unwrap();
+            drop(stream);
+            let (mut stream, _) = listener.accept().await.unwrap();
+            read_request(&mut stream).await;
+            let head = "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length:";
+            stream.write_all(format!("{head} {}\r\n\r\n{GOOD}", GOOD.len()).as_bytes()).await.unwrap();
+            stream
+        });
+        assert_eq!(watch(&translator).await.0.unwrap(), "Anh biết.");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_next_line_uses_the_same_connection() {
+        let (listener, translator) = by_hand().await;
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            for _ in 0..2 {
+                read_request(&mut stream).await;
+                stream.write_all(CHUNKS.as_bytes()).await.unwrap();
+                let answer = "data: {\"choices\":[{\"delta\":{\"content\":\"Anh biết.\"}}]}\n\ndata: [DONE]\n\n";
+                stream.write_all(&chunk(answer)).await.unwrap();
+                // Many servers end the answer a moment after its last word.
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                stream.write_all(b"0\r\n\r\n").await.unwrap();
+            }
+        });
+        for _ in 0..2 {
+            assert_eq!(watch(&translator).await.0.unwrap(), "Anh biết.");
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
+        server.await.unwrap();
     }
 
     #[tokio::test]
