@@ -121,9 +121,12 @@ export function Performance() {
           <Item
             name="Voice"
             value={formatLatency(metrics?.voice.averageMs)}
-            working={stage(activity.generatingVoice > 0 || activity.playingVoice)}
+            working={stage(activity.generatingVoice > 0)}
             title={describe("Time until the voice can start", metrics?.voice)}
           />
+        )}
+        {features.voice && running && (
+          <Item name="Playing" working={activity.playingVoice} title="Lights up while LINGUA speaks" />
         )}
         {hasSubtitles && (
           <Item

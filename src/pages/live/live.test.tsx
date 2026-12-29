@@ -216,6 +216,19 @@ it("does not call a time the slowest when single lines took longer", async () =>
   );
 });
 
+it("shows by itself that a voice is made and that it is heard", async () => {
+  const features = { ...exampleStatus("listening").features, voice: true };
+  const { backend } = await openPage({ state: { status: { ...exampleStatus("listening"), features } } });
+  const quiet = { hearingSpeech: false, transcribing: 0, translating: 0, generatingVoice: 0, playingVoice: false };
+  await act(() => backend.emit({ type: "activity", activity: { ...quiet, generatingVoice: 1 } }));
+  expect(performance()).toHaveTextContent(/Voice– working.*Playing(?! working)/);
+  await act(() => backend.emit({ type: "activity", activity: { ...quiet, playingVoice: true } }));
+  expect(performance()).toHaveTextContent(/Voice–(?! working).*Playing working/);
+  // Nobody speaks after the session, and without a voice there is nothing to hear.
+  await act(() => backend.emit({ type: "status", status: { ...exampleStatus("idle"), features } }));
+  expect(screen.queryByText("Playing")).not.toBeInTheDocument();
+});
+
 it("has no numbers before the first session", async () => {
   await openPage();
   expect(screen.queryByLabelText("Performance")).not.toBeInTheDocument();
