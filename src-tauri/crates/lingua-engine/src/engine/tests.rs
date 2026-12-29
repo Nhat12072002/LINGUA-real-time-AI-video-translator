@@ -1899,6 +1899,28 @@ async fn a_chosen_voice_speaks_as_soon_as_it_is_installed() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn another_language_keeps_what_was_spoken() {
+    let mut s = settings(true);
+    s.dubbing.voices.insert("vi".into(), VoiceRef { connection_id: "local".into(), voice_id: "dora".into() });
+    let (engine, fakes) = engine(&LINE, s.clone());
+    fakes.script.offers_new_voice.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    let has_recording = || engine.segments().first().is_some_and(|line| engine.recordings().get(&line.id).is_some());
+    eventually("a line that was spoken by another voice", has_recording).await;
+
+    let listed = || fakes.script.listed.load(Ordering::Relaxed);
+    let before = listed();
+    s.translation.target_language = "ja".into();
+    engine.apply(&s);
+    eventually("the voices for the new language", || listed() > before).await;
+    // This one is carried out after the change of the language.
+    let before = listed();
+    engine.renew(Renewal::Model(LocalModelKind::Voice));
+    eventually("the voices once more", || listed() > before).await;
+    assert!(has_recording(), "no voice was installed, so the old line can be heard again");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn corrections_win_over_late_results() {
     let (engine, fakes) = engine(&LINE, settings(false));
     fakes.script.translation_ms.store(300, Ordering::Relaxed);
