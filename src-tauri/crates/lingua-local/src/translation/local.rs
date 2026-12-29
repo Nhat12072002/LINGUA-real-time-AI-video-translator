@@ -35,7 +35,7 @@ impl LocalTranslator {
 #[async_trait]
 impl Translator for LocalTranslator {
     fn capabilities(&self) -> Capabilities {
-        Capabilities { context: true, glossary: true, ..Default::default() }
+        Capabilities { streaming: true, context: true, glossary: true, ..Default::default() }
     }
 
     async fn prepare(&self) -> AppResult<()> {

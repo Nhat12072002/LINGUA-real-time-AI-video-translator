@@ -11,14 +11,14 @@ export interface CapabilityWords {
 const ALL: Record<ServiceKind, CapabilityWords[]> = {
   recognition: [
     { key: "languageDetection", label: "Detects the language", meaning: "You do not have to choose the spoken language." },
-    { key: "wordTimestamps", label: "Word times", meaning: "Knows when each word was spoken." },
-    { key: "streaming", label: "Streaming", meaning: "Sends the first words before the line is complete." },
+    { key: "wordTimestamps", label: "Word times", meaning: "Knows when each word was spoken. On this computer and on your own server that depends on the model." },
+    { key: "streaming", label: "Streaming", meaning: "Shows the words while somebody still speaks." },
   ],
   translation: [
     { key: "context", label: "Context", meaning: "Reads the lines before, so that names and forms of address fit." },
     { key: "glossary", label: "Glossary", meaning: "Uses the terms from your glossary." },
     { key: "styles", label: "Styles", meaning: "Can sound casual, formal or cinematic." },
-    { key: "streaming", label: "Streaming", meaning: "Sends the first words before the line is complete." },
+    { key: "streaming", label: "Streaming", meaning: "Shows the first words before the whole line is translated." },
   ],
   speech: [
     { key: "streaming", label: "Streaming", meaning: "Starts to speak before the whole line is ready." },

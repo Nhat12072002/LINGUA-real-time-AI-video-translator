@@ -370,14 +370,14 @@ pub fn descriptor() -> ProviderDescriptor {
         services: vec![
             ServiceDescriptor {
                 service: ServiceKind::Recognition,
-                capabilities: Capabilities { language_detection: true, ..Default::default() },
+                capabilities: Capabilities { streaming: true, language_detection: true, ..Default::default() },
                 models: recognizers,
                 default_model: Some(AUTOMATIC.into()),
                 languages: known_to(&|code| RecognitionModel::ALL.iter().any(|m| m.supports(code))),
             },
             ServiceDescriptor {
                 service: ServiceKind::Translation,
-                capabilities: Capabilities { context: true, glossary: true, ..Default::default() },
+                capabilities: Capabilities { streaming: true, context: true, glossary: true, ..Default::default() },
                 models: translators,
                 default_model: Some(AUTOMATIC.into()),
                 languages: catalog::find(TRANSLATION_MODEL)
