@@ -289,6 +289,12 @@ pub async fn hide_overlay(app: State<'_, App>, overlay: State<'_, Overlay>) -> A
     app.change_settings(|settings| settings.overlay.visible = false).await.map(drop)
 }
 
+/// Tells whether the page says that the subtitles are hidden. As long as it does, their shortcut brings them back.
+#[tauri::command]
+pub fn set_overlay_goodbye(overlay: State<'_, Overlay>, goodbye: bool) {
+    overlay.set_goodbye(goodbye);
+}
+
 /// Tells where the page needs the mouse. Everywhere else it reaches the video below.
 #[tauri::command]
 pub async fn set_overlay_mouse_area(overlay: State<'_, Overlay>, area: Option<MouseArea>) -> AppResult<()> {

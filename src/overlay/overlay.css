@@ -22,7 +22,7 @@ body {
   padding: 10px 14px;
 }
 
-.overlay:not([data-locked]) {
+.overlay:not([data-fixed]) {
   cursor: move;
 }
 
@@ -44,7 +44,8 @@ body {
 }
 
 /* Drawn like the tools and not like a subtitle, so that nobody takes it for a part of the film. */
-.overlay-problem {
+.overlay-problem,
+.overlay-goodbye {
   position: absolute;
   right: 0;
   bottom: 8px;
@@ -70,12 +71,69 @@ body {
   animation: overlay-appear 140ms ease-out;
 }
 
-.overlay-problem svg {
+.overlay-problem svg,
+.overlay-goodbye svg {
   flex: none;
   width: 17px;
   height: 17px;
   margin-top: 1.5px;
   color: #f1757d;
+}
+
+.overlay-goodbye svg {
+  color: #9299a8;
+}
+
+.overlay-goodbye p {
+  margin: 0;
+}
+
+.overlay-goodbye kbd {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: #272e3b;
+  font: inherit;
+  white-space: nowrap;
+}
+
+/* At the lower edge, so that it never lies where the tools are. Otherwise a double click could press both. */
+.overlay-goodbye button {
+  flex: none;
+  align-self: flex-end;
+  height: 28px;
+  margin: -4px -8px -4px 3px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: #272e3b;
+  color: inherit;
+  font: inherit;
+}
+
+.overlay-goodbye button:hover {
+  background: #343d50;
+}
+
+.overlay-goodbye button:active {
+  background: var(--accent);
+}
+
+/* The window can be as small as 320 by 90 pixels. */
+@media (max-width: 420px) {
+  .overlay-goodbye {
+    gap: 8px;
+    padding: 7px 10px;
+    font-size: 13px;
+    line-height: 17px;
+  }
+
+  .overlay-goodbye svg {
+    display: none;
+  }
+
+  .overlay-goodbye button {
+    margin: 0 -4px -1px 0;
+  }
 }
 
 .overlay-tools {
@@ -201,5 +259,17 @@ body {
 @keyframes overlay-appear {
   from {
     opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay-frame {
+    transition: none;
+  }
+
+  .overlay-problem,
+  .overlay-goodbye,
+  .overlay-tools {
+    animation: none;
   }
 }

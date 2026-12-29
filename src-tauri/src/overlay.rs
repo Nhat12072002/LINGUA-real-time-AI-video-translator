@@ -11,11 +11,14 @@ use lingua_app::App;
 use lingua_types::{AppEvent, EngineState, OutputFeatures, OverlaySettings, Settings};
 use serde::Deserialize;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, Monitor, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, Monitor, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
 pub const LABEL: &str = "overlay";
+/// Tells the page that the subtitles stay after all.
+const STAY_EVENT_NAME: &str = "lingua:stay";
 
 /// How often the mouse is looked at while the window is visible.
 const TICK: Duration = Duration::from_millis(60);
@@ -57,6 +60,7 @@ enum Message {
     BringBack,
     Toggle,
     Dismiss,
+    Stay,
     Quit,
 }
 
@@ -236,7 +240,11 @@ pub fn forget_place(overlay: &mut OverlaySettings) {
 }
 
 /// The way to the thread that keeps the window.
-pub struct Overlay(Mutex<Sender<Message>>);
+pub struct Overlay {
+    keeper: Mutex<Sender<Message>>,
+    /// The page says that the subtitles are hidden, and which keys bring them back. The window goes a moment later.
+    says_goodbye: AtomicBool,
+}
 
 impl Overlay {
     pub fn start(handle: &AppHandle, settings: &Settings) -> std::io::Result<Self> {
@@ -250,12 +258,16 @@ impl Overlay {
             front: Front::default(),
         };
         std::thread::Builder::new().name("lingua-overlay".into()).spawn(move || keeper.run(&messages))?;
-        Ok(Self(Mutex::new(sender)))
+        Ok(Self::new(sender))
+    }
+
+    fn new(keeper: Sender<Message>) -> Self {
+        Self { keeper: Mutex::new(keeper), says_goodbye: AtomicBool::new(false) }
     }
 
     fn send(&self, message: Message) {
         // The thread ends only with the program.
-        let _ = self.0.lock().unwrap_or_else(|e| e.into_inner()).send(message);
+        let _ = self.keeper.lock().unwrap_or_else(|e| e.into_inner()).send(message);
     }
 
     pub fn follow(&self, event: &AppEvent) {
@@ -285,6 +297,20 @@ impl Overlay {
     /// Hides the window that is only there to be arranged. A session shows it again.
     pub fn dismiss(&self) {
         self.send(Message::Dismiss);
+    }
+
+    pub fn set_goodbye(&self, says_goodbye: bool) {
+        self.says_goodbye.store(says_goodbye, Ordering::SeqCst);
+    }
+
+    /// Brings the subtitles back while the window says goodbye. Returns whether it did.
+    pub fn stay(&self) -> bool {
+        // Only once, because a page that has broken down does not take its goodbye back.
+        let says_goodbye = self.says_goodbye.swap(false, Ordering::SeqCst);
+        if says_goodbye {
+            self.send(Message::Stay);
+        }
+        says_goodbye
     }
 
     pub fn quit(&self) {
@@ -348,6 +374,12 @@ impl Keeper {
             Message::BringBack => self.plan.bring_back(now),
             Message::Toggle => self.plan.toggle(now),
             Message::Dismiss => self.plan.dismiss(),
+            Message::Stay => {
+                self.plan.arrange(now);
+                if let Err(error) = self.handle.emit_to(LABEL, STAY_EVENT_NAME, ()) {
+                    tracing::warn!(%error, "the subtitle window did not hear that it stays");
+                }
+            }
             Message::Quit => {}
         }
     }
@@ -618,6 +650,22 @@ mod tests {
         plan.toggle(now);
         assert_eq!(plan.next_step(now), Some(Step::Hide));
         assert!(plan.wanted.overlay.visible);
+    }
+
+    #[test]
+    fn the_shortcut_brings_the_subtitles_back_while_the_window_says_goodbye() {
+        let (keeper, messages) = channel();
+        let overlay = Overlay::new(keeper);
+        assert!(!overlay.stay());
+        overlay.set_goodbye(true);
+        assert!(overlay.stay());
+        assert!(matches!(messages.try_recv(), Ok(Message::Stay)));
+        // The page may have broken down. From now on the shortcut does what it always does.
+        assert!(!overlay.stay());
+        overlay.set_goodbye(true);
+        overlay.set_goodbye(false);
+        assert!(!overlay.stay());
+        assert!(messages.try_recv().is_err());
     }
 
     #[test]
