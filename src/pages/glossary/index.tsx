@@ -8,6 +8,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { SearchInput } from "@/components/ui/input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { type Message, msg, plural, t, tr } from "@/i18n";
 import { formatNumber } from "@/lib/format";
 import { closeNotice, showNotice } from "@/lib/notify";
 import { useBackend } from "@/stores/backend";
@@ -19,11 +20,11 @@ import { deleteEntry, enableEntry, loadGlossary, putEntry, restoreEntry, useGlos
 import { GlossaryTable, GlossaryTableSkeleton, type RowActions } from "./table";
 import { TranslatorBar } from "./translator-bar";
 
-const KINDS: { value: GlossaryKind | "all"; label: string }[] = [
-  { value: "all", label: "All" },
-  { value: "term", label: "Terms" },
-  { value: "character_name", label: "Names" },
-  { value: "keep_original", label: "Keep original" },
+const KINDS: { value: GlossaryKind | "all"; label: Message }[] = [
+  { value: "all", label: msg("All") },
+  { value: "term", label: msg("Terms") },
+  { value: "character_name", label: msg("Names") },
+  { value: "keep_original", label: msg("Keep original") },
 ];
 const MARK_MS = 2000;
 
@@ -61,13 +62,13 @@ export default function GlossaryPage() {
 
   return (
     <Page
-      title="Glossary"
-      description="Decide how names and terms are translated, so that they are the same in every line."
+      title={t("Glossary")}
+      description={t("Decide how names and terms are translated, so that they are the same in every line.")}
       actions={
         // An empty glossary has the same button where the user looks first.
         entries && entries.length > 0 && (
           <Button variant="primary" icon={Plus} onClick={() => add()}>
-            Add entry
+            {t("Add entry")}
           </Button>
         )
       }
@@ -133,13 +134,28 @@ function useDeletion(onRestored: (id: string) => void) {
     async (entry: GlossaryEntry) => {
       if (!(await deleteEntry(entry))) return;
       const notice = showNotice(
-        { level: "info", title: `“${entry.sourceTerm}” was deleted`, message: "Ctrl+Z brings it back as well.", code: null },
-        { label: "Undo", onClick: () => void restore(entry) },
+        {
+          level: "info",
+          title: t("“{term}” was deleted", { term: entry.sourceTerm }),
+          message: t("Ctrl+Z brings it back as well."),
+          code: null,
+        },
+        { label: t("Undo"), onClick: () => void restore(entry) },
       );
       deleted.current.push({ entry, notice });
     },
     [restore],
   );
+}
+
+/** "12 entries", "3 of 12 entries", or "12 entries, 2 off". */
+function describeCount(count: number, found: number, unused: number): string {
+  if (found < count) {
+    return plural(count, "{found} of {count} entry", "{found} of {count} entries", { found: formatNumber(found) });
+  }
+  if (unused === 0) return plural(count, "{count} entry", "{count} entries");
+  const off = plural(unused, "{count} off", "{count} off");
+  return plural(count, "{count} entry, {off}", "{count} entries, {off}", { off });
 }
 
 interface EntriesProps {
@@ -174,15 +190,18 @@ function Entries({ entries, marked, actions, onAdd }: EntriesProps) {
   }, [marked]);
 
   const unused = entries.filter(({ enabled }) => !enabled).length;
-  const total = `${formatNumber(entries.length)} ${entries.length === 1 ? "entry" : "entries"}`;
   return (
     <>
-      <div role="search" aria-label="Glossary" className="flex shrink-0 items-center gap-3">
-        <SearchInput label="Search the glossary" value={query} onChange={setQuery} className="min-w-40 flex-1" />
-        <SegmentedControl label="Kind" value={kind} options={KINDS} onChange={setKind} />
+      <div role="search" aria-label={t("Glossary")} className="flex shrink-0 items-center gap-3">
+        <SearchInput label={t("Search the glossary")} value={query} onChange={setQuery} className="min-w-40 flex-1" />
+        <SegmentedControl
+          label={t("Kind")}
+          value={kind}
+          options={KINDS.map(({ value, label }) => ({ value, label: tr(label) }))}
+          onChange={setKind}
+        />
         <p role="status" className="min-w-24 shrink-0 text-right text-ink-2 text-xs tabular-nums">
-          {found.length < entries.length ? `${formatNumber(found.length)} of ${total}` : total}
-          {found.length === entries.length && unused > 0 && `, ${formatNumber(unused)} off`}
+          {describeCount(entries.length, found.length, unused)}
         </p>
       </div>
       {found.length > 0 ? (
@@ -190,14 +209,16 @@ function Entries({ entries, marked, actions, onAdd }: EntriesProps) {
       ) : (
         <EmptyState
           icon={SearchX}
-          title={query.trim() ? `Nothing found for “${query.trim()}”` : "No entry of this kind"}
-          description="The search looks at the words, their translation, the note and the languages."
+          title={
+            query.trim() ? t("Nothing found for “{query}”", { query: query.trim() }) : t("No entry of this kind")
+          }
+          description={t("The search looks at the words, their translation, the note and the languages.")}
           action={
             <div className="flex gap-2">
-              <Button onClick={showAll}>Show all entries</Button>
+              <Button onClick={showAll}>{t("Show all entries")}</Button>
               {query.trim() && (
                 <Button icon={Plus} onClick={() => onAdd({ sourceTerm: query.trim(), ...(kind !== "all" && { kind }) })}>
-                  Add it
+                  {t("Add it")}
                 </Button>
               )}
             </div>

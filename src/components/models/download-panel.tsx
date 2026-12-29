@@ -6,6 +6,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Progress, Skeleton } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
+import { plural, t, tr } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { onFirstClick } from "@/lib/click";
 import { formatBytes, formatSpeed } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
@@ -14,8 +16,6 @@ import { decline, useDeclined } from "./declined";
 import { describeDownload, EXTRAS, formatRemaining, MODEL_JOBS, type SetProgress, sumUp, totalSize } from "./describe";
 import { cancelDownload, isActive, useDownload, useLocalModels, useStartDownloads } from "./store";
 import { UseRules } from "./use-rules";
-
-const countModels = (count: number) => (count === 1 ? "1 model" : `${count} models`);
 
 /**
  * The models with these ids, and the ones from before that were downloaded meanwhile. `useSetup().missingModels`
@@ -37,14 +37,14 @@ function State({ model }: { model: LocalModel }) {
   if (model.installed) {
     return (
       <span className="inline-flex items-center gap-1.5 text-success">
-        <Check className="size-3.5" aria-hidden /> Installed
+        <Check className="size-3.5" aria-hidden /> {t("Installed")}
       </span>
     );
   }
   if (download?.state === "failed") {
     return (
       <span className="inline-flex items-center gap-1.5 text-danger">
-        <CircleAlert className="size-3.5" aria-hidden /> Failed
+        <CircleAlert className="size-3.5" aria-hidden /> {t("Failed")}
       </span>
     );
   }
@@ -53,7 +53,9 @@ function State({ model }: { model: LocalModel }) {
     return (
       <span className="inline-flex items-center gap-1.5 text-ink-2 [&_svg]:size-3.5">
         {download.state !== "queued" && <Spinner />}
-        {loading ? `${Math.floor((download.downloadedBytes / download.totalBytes) * 100)} %` : describeDownload(download)}
+        {loading
+          ? t("{percent} %", { percent: Math.floor((download.downloadedBytes / download.totalBytes) * 100) })
+          : describeDownload(download)}
       </span>
     );
   }
@@ -66,10 +68,13 @@ export function TotalProgress({ sum }: { sum: SetProgress }) {
   const remaining = idle === 0 ? formatRemaining(totalBytes - loadedBytes, bytesPerSecond) : null;
   return (
     <div>
-      <Progress value={totalBytes === 0 ? null : loadedBytes / totalBytes} label="Download" />
+      <Progress
+        value={totalBytes === 0 ? null : loadedBytes / totalBytes}
+        label={t("Download##the progress of a download")}
+      />
       <p className="mt-1.5 flex flex-wrap justify-between gap-x-4 text-ink-2 text-xs tabular-nums">
         <span>
-          {formatBytes(loadedBytes)} of {formatBytes(totalBytes)}
+          {t("{loaded} of {total}", { loaded: formatBytes(loadedBytes), total: formatBytes(totalBytes) })}
           {bytesPerSecond > 0 && ` · ${formatSpeed(bytesPerSecond)}`}
         </span>
         {remaining && <span>{remaining}</span>}
@@ -87,12 +92,13 @@ interface RowProps {
 
 function Row({ model, optional, wanted }: RowProps) {
   const id = useId();
-  const purpose = (optional && EXTRAS[model.kind]) || MODEL_JOBS[model.kind];
+  const purpose = tr((optional && EXTRAS[model.kind]) || MODEL_JOBS[model.kind]);
+  const name = fromBackend(model.name);
   const frame = "flex min-w-0 flex-1 items-center gap-3";
   const text = (
     <>
       <span className="min-w-0 truncate text-ink">{purpose}</span>
-      <span className="min-w-0 flex-1 truncate text-ink-3">{model.name}</span>
+      <span className="min-w-0 flex-1 truncate text-ink-3">{name}</span>
     </>
   );
   return (
@@ -101,7 +107,7 @@ function Row({ model, optional, wanted }: RowProps) {
         <>
           <Checkbox
             id={id}
-            label={`${purpose}: ${model.name}`}
+            label={t("{purpose}: {name}", { purpose, name })}
             checked={wanted}
             onChange={(on) => decline([model.id], on)}
           />
@@ -120,18 +126,25 @@ function Row({ model, optional, wanted }: RowProps) {
 }
 
 function headline({ active, installed, failed }: SetProgress, count: number, needed: readonly LocalModel[]): string {
-  if (installed > 0 && installed === count) return count === 1 ? "The model is ready" : "All models are ready";
-  if (active > 0) return `Downloading ${countModels(count)}`;
-  if (failed.length > 0) return `${countModels(failed.length)} could not be downloaded`;
-  if (needed.length === 0) return "Extras for LINGUA";
-  return `LINGUA needs ${countModels(needed.length)}, ${formatBytes(totalSize(needed))}`;
+  if (installed > 0 && installed === count) return count === 1 ? t("The model is ready") : t("All models are ready");
+  if (active > 0) return plural(count, "Downloading {count} model", "Downloading {count} models");
+  if (failed.length > 0) {
+    return plural(failed.length, "{count} model could not be downloaded", "{count} models could not be downloaded");
+  }
+  if (needed.length === 0) return t("Extras for LINGUA");
+  return plural(needed.length, "LINGUA needs {count} model, {size}", "LINGUA needs {count} models, {size}", {
+    size: formatBytes(totalSize(needed)),
+  });
 }
 
 function explain({ active, installed }: SetProgress, count: number, needed: readonly LocalModel[]): string {
-  if (active > 0) return "You can keep using LINGUA meanwhile. If you cancel, the unfinished part is removed.";
-  if (needed.length === 0 && installed < count) return "It works without them, and you can still add them in the settings later.";
-  const once = installed === count && installed > 0 ? "" : " You download it once.";
-  return `Works on this computer, without an account and without internet.${once}`;
+  if (active > 0) return t("You can keep using LINGUA meanwhile. If you cancel, the unfinished part is removed.");
+  if (needed.length === 0 && installed < count) {
+    return t("It works without them, and you can still add them in the settings later.");
+  }
+  return installed === count && installed > 0
+    ? t("Works on this computer, without an account and without internet.")
+    : t("Works on this computer, without an account and without internet. You download it once.");
 }
 
 export interface DownloadPanelProps {
@@ -172,7 +185,7 @@ export function DownloadPanel({ modelIds, optionalIds = [], className }: Downloa
 
   return (
     <section
-      aria-label="Download of models"
+      aria-label={t("Download of models")}
       className={cn("rounded-lg border border-line bg-surface p-5 shadow-panel", className)}
     >
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
@@ -192,7 +205,7 @@ export function DownloadPanel({ modelIds, optionalIds = [], className }: Downloa
         </div>
         {!done &&
           (busy ? (
-            <Button onClick={onFirstClick(cancelAll)}>Cancel download</Button>
+            <Button onClick={onFirstClick(cancelAll)}>{t("Cancel download")}</Button>
           ) : (
             <Button
               variant={needed.length > 0 ? "primary" : "secondary"}
@@ -202,8 +215,10 @@ export function DownloadPanel({ modelIds, optionalIds = [], className }: Downloa
               onClick={onFirstClick(() => void start(open.map((model) => model.id)))}
             >
               {sum.failed.length > 0
-                ? "Try again"
-                : `Download${open.length > 0 ? ` ${formatBytes(sum.totalBytes - sum.loadedBytes)}` : ""}`}
+                ? t("Try again")
+                : open.length > 0
+                  ? t("Download {size}", { size: formatBytes(sum.totalBytes - sum.loadedBytes) })
+                  : t("Download")}
             </Button>
           ))}
       </div>
@@ -216,7 +231,9 @@ export function DownloadPanel({ modelIds, optionalIds = [], className }: Downloa
         {shown.map((model, index) => (
           <Fragment key={model.id}>
             {index > 0 && index === firstExtra && (
-              <li className="border-line border-t pt-3 pb-1.5 text-ink-2 text-xs">Extras. LINGUA works without them.</li>
+              <li className="border-line border-t pt-3 pb-1.5 text-ink-2 text-xs">
+                {t("Extras. LINGUA works without them.")}
+              </li>
             )}
             <Row model={model} optional={canChoose && isExtra(model)} wanted={chosen.includes(model)} />
           </Fragment>

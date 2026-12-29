@@ -1,6 +1,7 @@
 import { Check, Download, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { sentenceGap, sentences, t } from "@/i18n";
 import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
@@ -14,16 +15,18 @@ const FAST: readonly LocalModelKind[] = ["instant_text", "quick_translation", "v
 
 function describe(offered: readonly LocalModel[]): string {
   const [writes, translates, speaks] = FAST.map((kind) => offered.some((model) => model.kind === kind));
-  const sentences = [];
+  const helpers = [];
   if (writes && translates) {
-    sentences.push("Two helpers write and translate while somebody is still speaking, so that you read along with the video.");
+    helpers.push(
+      t("Two helpers write and translate while somebody is still speaking, so that you read along with the video."),
+    );
   } else if (writes) {
-    sentences.push("Another model writes the words down while somebody is still speaking.");
+    helpers.push(t("Another model writes the words down while somebody is still speaking."));
   } else if (translates) {
-    sentences.push("A small model for your languages translates the first words before a sentence has ended.");
+    helpers.push(t("A small model for your languages translates the first words before a sentence has ended."));
   }
-  if (speaks) sentences.push("A small voice speaks the translation nearly at once.");
-  return sentences.join(" ");
+  if (speaks) helpers.push(t("A small voice speaks the translation nearly at once."));
+  return sentences(...helpers);
 }
 
 /**
@@ -46,28 +49,29 @@ export function SpeedOffer({ className }: { className?: string }) {
   const Icon = done ? Check : Zap;
   return (
     <section
-      aria-label="Faster translation"
+      aria-label={t("Faster translation")}
       className={cn("rounded-lg border border-accent/30 bg-accent/8 px-4 py-3", className)}
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <Icon className={cn("size-4.5 shrink-0", done ? "text-success" : "text-accent")} aria-hidden />
         <p className="min-w-0 flex-1 basis-72 text-pretty">
-          <span className="font-medium">{done ? "LINGUA is faster now." : "LINGUA can be faster."}</span>{" "}
-          <span className="text-ink-2">{done ? "You notice it from your next translation on." : describe(open)}</span>
+          <span className="font-medium">{done ? t("LINGUA is faster now.") : t("LINGUA can be faster.")}</span>
+          {sentenceGap()}
+          <span className="text-ink-2">{done ? t("You notice it from your next translation on.") : describe(open)}</span>
         </p>
         {!done &&
           (sum.active > 0 ? (
             <Button size="sm" onClick={onFirstClick(() => ids.forEach((id) => void cancelDownload(id)))}>
-              Cancel download
+              {t("Cancel download")}
             </Button>
           ) : (
             <div className="flex gap-2">
               <Button size="sm" variant="ghost" onClick={() => decline(ids)}>
-                No, thanks
+                {t("No, thanks")}
               </Button>
               {!failed && (
                 <Button size="sm" variant="primary" icon={Download} busy={starting} onClick={onFirstClick(() => void start(ids))}>
-                  Download {formatBytes(sum.totalBytes - sum.loadedBytes)}
+                  {t("Download {size}", { size: formatBytes(sum.totalBytes - sum.loadedBytes) })}
                 </Button>
               )}
             </div>

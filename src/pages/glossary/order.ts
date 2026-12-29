@@ -1,5 +1,7 @@
 /** Which entries the table shows, and in which order. */
 import { kindLabel } from "@/components/glossary/glossary-dialog";
+import { onLanguage } from "@/i18n";
+import { englishName } from "@/i18n/names";
 import { fold } from "@/lib/text";
 import type { GlossaryEntry, GlossaryKind } from "@/types";
 
@@ -19,18 +21,24 @@ interface Texts extends Record<Exclude<SortKey, "added">, string> {
 }
 
 /** Folding is the slow part. An entry never changes, a new version is another object. */
-const known = new WeakMap<GlossaryEntry, Texts>();
+let known = new WeakMap<GlossaryEntry, Texts>();
+// The names of the kinds and the languages do change.
+onLanguage(() => {
+  known = new WeakMap();
+});
 
 function textsOf(entry: GlossaryEntry, nameOf: NameOf): Texts {
   const found = known.get(entry);
   if (found) return found;
-  const { sourceLanguage, targetLanguage } = entry;
+  const codes = [entry.sourceLanguage, entry.targetLanguage];
   const term = fold(entry.sourceTerm);
   const translation = fold(entry.targetTerm);
   const kind = fold(kindLabel(entry.kind));
   // Entries for every language come first.
-  const languages = [sourceLanguage, targetLanguage].map((code) => (code ? fold(nameOf(code)) : "")).join(" ");
-  const texts = { term, translation, kind, languages, all: [term, translation, fold(entry.note ?? ""), kind, languages].join("\n") };
+  const languages = codes.map((code) => (code ? fold(nameOf(code)) : "")).join(" ");
+  const english = codes.map((code) => (code ? fold(englishName(code) ?? "") : "")).join(" ");
+  const all = [term, translation, fold(entry.note ?? ""), kind, languages, english].join("\n");
+  const texts = { term, translation, kind, languages, all };
   known.set(entry, texts);
   return texts;
 }
