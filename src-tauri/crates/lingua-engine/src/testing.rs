@@ -379,6 +379,8 @@ pub struct Script {
     pub no_voices: AtomicBool,
     /// One more voice was installed, "dora".
     pub has_new_voice: AtomicBool,
+    /// This voice can also be downloaded, so it is in the list before.
+    pub offers_new_voice: AtomicBool,
     /// The list of voices arrives only when this is not set any more.
     pub hold_voices: AtomicBool,
     /// As long as this is set, there is no list of voices.
@@ -700,7 +702,10 @@ impl SpeechSynthesizer for Worker {
             return Ok(vec![]);
         }
         let mut voices = vec![voice("anna", Gender::Female), voice("ben", Gender::Male), voice("cleo", Gender::Female)];
-        voices.extend(self.0.has_new_voice.load(Ordering::Relaxed).then(|| voice("dora", Gender::Female)));
+        let installed = self.0.has_new_voice.load(Ordering::Relaxed);
+        if installed || self.0.offers_new_voice.load(Ordering::Relaxed) {
+            voices.push(Voice { installed, ..voice("dora", Gender::Female) });
+        }
         Ok(voices)
     }
     async fn prepare(&self, voice_id: &str) -> AppResult<()> {
