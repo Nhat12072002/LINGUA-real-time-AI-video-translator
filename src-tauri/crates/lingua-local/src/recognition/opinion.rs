@@ -172,6 +172,11 @@ impl SecondOpinion {
         }
     }
 
+    /// The second model, as soon as this dialogue has needed it. Nobody would load it again.
+    pub fn asked(&self) -> Option<&Arc<LocalRecognizer>> {
+        self.state().loading.is_some().then_some(&self.second)
+    }
+
     /// Forgets the dialogue. Afterwards nobody loads the second model any more, so it can be released.
     pub async fn reset(&self) {
         let State { loading, asking, .. } = std::mem::take(&mut *self.state());
@@ -437,6 +442,19 @@ mod tests {
         assert_eq!(scene.write(line(IN_THAI, 3)).await, (Cohere, told("vi")));
         scene.rest().await;
         assert!(!scene.opinion.second.is_ready());
+    }
+
+    #[tokio::test]
+    async fn only_a_dialogue_that_needs_the_second_model_names_it() {
+        let scene = Scene::new(QwenAsr);
+        scene.write(line(IN_THAI, 1)).await;
+        assert!(scene.opinion.asked().is_none());
+        scene.write(line(IN_THAI, 2)).await;
+        let asked = scene.opinion.asked().map(|model| model.model());
+        assert_eq!(asked, Some(QwenAsr), "it is still being loaded");
+        scene.loaded.send(Ok(())).unwrap();
+        scene.opinion.reset().await;
+        assert!(scene.opinion.asked().is_none());
     }
 
     #[tokio::test]

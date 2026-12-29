@@ -95,7 +95,11 @@ impl SpeechRecognizer for AutomaticRecognizer {
     /// Frees the models for other languages, which can take a gigabyte each.
     async fn free_others(&self) {
         let Ok(chosen) = self.preferred() else { return };
-        for other in self.models.iter().filter(|m| !Arc::ptr_eq(m, chosen)) {
+        // The lines may have called for the second model already.
+        let opinion = self.opinion.as_ref().filter(|_| self.language().is_none());
+        let needed = [Some(chosen), opinion.and_then(SecondOpinion::asked)];
+        let is_needed = |model| needed.iter().flatten().any(|needed| Arc::ptr_eq(needed, model));
+        for other in self.models.iter().filter(|model| !is_needed(model)) {
             other.release().await;
         }
     }
@@ -130,6 +134,7 @@ mod tests {
     use super::super::local::tests::{Fake, Log, request};
     use super::*;
     use RecognitionModel::*;
+    use std::time::Duration;
 
     fn automatic(models: &[RecognitionModel]) -> (AutomaticRecognizer, Log) {
         let log = Log::default();
@@ -207,6 +212,30 @@ mod tests {
         assert_eq!(loads(), 0);
         automatic.models[0].transcribe(request(2, None), &CancellationToken::new()).await.unwrap();
         assert_eq!(loads(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_second_model_stays_as_long_as_the_dialogue_needs_it() {
+        let (automatic, _) = automatic(&[Cohere, QwenAsr]);
+        automatic.prepare().await.unwrap();
+        // Nobody is sure about the language of these two lines.
+        for sound in [0.2, 0.3] {
+            let line = RecognitionRequest { samples: vec![sound; 32_000].into(), ..request(2, None) };
+            automatic.transcribe(line, &CancellationToken::new()).await.unwrap();
+        }
+        automatic.free_others().await;
+        let is_loaded = async {
+            while !automatic.models[1].is_ready() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        };
+        tokio::time::timeout(Duration::from_secs(5), is_loaded).await.expect("the second model is not there");
+        automatic.free_others().await;
+        assert!(automatic.models[1].is_ready());
+
+        automatic.prefer(Some("en"));
+        automatic.free_others().await;
+        assert!(!automatic.models[1].is_ready());
     }
 
     #[tokio::test]

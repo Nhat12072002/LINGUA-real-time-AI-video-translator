@@ -59,7 +59,7 @@ pub(super) async fn run(session: Arc<Session>, mut active: Arc<Settings>) {
         let misses_voice = wanted.features.voice && matches!(session.voice(), Slot::Off);
         let work = async {
             if wanted != active || !renewals.is_empty() || misses_voice {
-                replaced.extend(adopt(&session, &active, &wanted, &renewals).await);
+                adopt(&session, &active, &wanted, &renewals, &mut replaced).await;
                 // The user expects to see the effect at once.
                 seen = STEADY;
             }
@@ -101,13 +101,14 @@ async fn try_again(session: &Arc<Session>, settings: &Settings) {
 }
 
 /// Exchanges the services that the settings or `renewals` concern. All others go on with their work.
-/// Returns the old recogniser when there is another one now.
+/// A recogniser that is not the current one any more comes to the `replaced` ones.
 async fn adopt(
     session: &Arc<Session>,
     old: &Settings,
     new: &Settings,
     renewals: &[Renewal],
-) -> Option<Arc<Recognition>> {
+    replaced: &mut Vec<Arc<Recognition>>,
+) {
     let target_changed = old.translation.target_language != new.translation.target_language;
     if target_changed {
         let mut book = session.book();
@@ -133,9 +134,10 @@ async fn adopt(
     // Another recogniser goes on while the chosen one waits for its key, its model or the permission to go online.
     let has_arrived = renewals.iter().any(|r| r.concerns(chosen, &models));
     let is_affected = general && (has_other_threads || !running.is_local || running.connection_id != *chosen);
-    let mut replaced = None;
     if is_affected || has_arrived || is_stale(&running, &models) || recognition(old) != recognition(new) {
-        replaced = change_recognition(session, new).await;
+        replaced.extend(change_recognition(session, new).await);
+        // Loading the other services takes long, and it needs memory as well.
+        free_models(session, replaced).await;
     }
     let listening = |s: &Settings| (s.recognition.latency_mode, s.recognition.voice_threshold.to_bits());
     if listening(old) != listening(new) {
@@ -209,7 +211,6 @@ async fn adopt(
     {
         session.board.problem("The audio source was not changed", &error);
     }
-    replaced
 }
 
 /// Frees the models that only the `replaced` recognisers needed. That has to wait for their last lines, which
