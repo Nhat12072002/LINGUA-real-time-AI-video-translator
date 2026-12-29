@@ -67,10 +67,10 @@ export function patchBackend(change: Partial<Backend>) {
   appStore.setState((state) => (state.phase === "ready" ? { backend: { ...state.backend, ...change } } : state));
 }
 
-/** The user has deleted a session, or all of them with `null`. A running one cannot be deleted. */
+/** The user has deleted a session, or all of them with `null`. A running one cannot be deleted. It has an id. */
 export function forgetSession(id: string | null) {
   const { backend } = appStore.getState();
-  if (!backend || isActive(backend.status)) return;
+  if (!backend || backend.status.sessionId !== null) return;
   appStore.setState((current) =>
     current.phase === "ready" && (id === null || current.backend.lineSession === id)
       ? { backend: { ...current.backend, lines: {}, lineIds: [], speakers: [], metrics: null } }
