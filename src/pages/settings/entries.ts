@@ -16,6 +16,7 @@ export const ENTRIES: readonly Entry[] = [
   ...entries("general", {
     Languages: "source target spoken translate into auto detect vietnamese",
     "What you get": "mode subtitles voice dubbing both dual original translated",
+    "Display language": "interface menu buttons english vietnamese tiếng việt ngôn ngữ giao diện",
     Theme: "dark light appearance colours night",
     "Keep running when the window is closed": "tray background notification area exit quit minimise",
     Providers: "accounts connections api key openai deepl google elevenlabs azure server endpoint timeout retry test",

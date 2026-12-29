@@ -1,9 +1,11 @@
 import { ArrowLeft, ArrowRight, Play } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { InterfaceLanguageSelect } from "@/components/interface-language";
 import { useModelSet } from "@/components/models/download-panel";
 import { joinWords } from "@/components/providers/services";
 import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 import { onFirstClick } from "@/lib/click";
 import { useBackend } from "@/stores/backend";
 import { useLanguage } from "@/stores/hooks";
@@ -119,11 +121,14 @@ export default function SetupPage() {
           : "Four short steps, and you can skip each of them."
       }
       actions={
-        !setupDone && next && (
-          <Button variant="ghost" onClick={() => leave({ page: "dashboard" })}>
-            {ready ? "Skip the rest" : "Set up later"}
-          </Button>
-        )
+        <>
+          {step === "languages" && <InterfaceLanguageSelect label={t("Display language")} className="w-48" />}
+          {!setupDone && next && (
+            <Button variant="ghost" onClick={() => leave({ page: "dashboard" })}>
+              {ready ? "Skip the rest" : "Set up later"}
+            </Button>
+          )}
+        </>
       }
       className="flex gap-8"
     >

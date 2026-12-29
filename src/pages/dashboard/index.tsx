@@ -1,3 +1,4 @@
+import { LanguageOffer } from "@/components/interface-language";
 import { SpeedOffer } from "@/components/models/speed-offer";
 import { Page } from "@/components/page";
 import { ipc } from "@/lib/ipc";
@@ -22,6 +23,7 @@ export default function DashboardPage() {
 
   return (
     <Page title="Dashboard" description="Start a translation, or go back to an earlier one.">
+      {!active && <LanguageOffer />}
       {active ? <RunningCard /> : <StartCard sessions={ended ?? (sessions.error ? [] : undefined)} />}
       {!active && <SpeedOffer />}
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(270px,320px)] items-start gap-5">
