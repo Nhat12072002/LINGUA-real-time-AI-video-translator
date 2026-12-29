@@ -64,6 +64,12 @@ impl Fake {
         Mock::given(method("POST")).and(path(at)).respond_with(answer).mount(&self.mock).await;
     }
 
+    /// Answers only the first request. Mounted first, used first.
+    pub async fn post_raw_once(&self, at: &str, body: &[u8], mime: &str) {
+        let answer = ResponseTemplate::new(200).set_body_raw(body, mime);
+        Mock::given(method("POST")).and(path(at)).respond_with(answer).up_to_n_times(1).mount(&self.mock).await;
+    }
+
     pub async fn post_slow(&self, at: &str) {
         let answer = ResponseTemplate::new(200).set_delay(Duration::from_secs(30));
         Mock::given(method("POST")).and(path(at)).respond_with(answer).mount(&self.mock).await;

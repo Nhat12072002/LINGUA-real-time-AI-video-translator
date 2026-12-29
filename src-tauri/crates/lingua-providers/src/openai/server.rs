@@ -137,6 +137,11 @@ impl Allowed {
     pub fn has(&self, name: &str) -> bool {
         self.0.contains(&name)
     }
+
+    pub fn without(mut self, name: &str) -> Self {
+        self.0.retain(|allowed| *allowed != name);
+        self
+    }
 }
 
 impl Refused {
