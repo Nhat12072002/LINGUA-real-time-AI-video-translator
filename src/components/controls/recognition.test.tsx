@@ -146,8 +146,58 @@ it("says who translates on this computer, and what only the large model can do",
   );
   expect(await screen.findByText(/The quick models translate the languages they are good at/)).toBeInTheDocument();
   expect(screen.getByText(/Earlier lines that the large model reads along/)).toBeInTheDocument();
+  expect(screen.getAllByText(/The quick models see one line at a time\.$/)).toHaveLength(1);
   await userEvent.click(screen.getByRole("radio", { name: "Fast" }));
   expect(screen.getByText(/The quick models translate every language/)).toBeInTheDocument();
+});
+
+const ONE_BY_ONE = "Only the large model reads earlier lines. The quick models see one line at a time.";
+const SPEEDS = ["low_latency", "balanced", "accuracy"] as const;
+const quickPack = (language: string, installed = true) => ({
+  ...localModel(`quick-${language}`, "quick_translation", installed),
+  languages: [language, "en"],
+});
+
+/** The cases of the test in `automatic.rs`, with the same packs. Without a language, any of the packs may be needed. */
+it.each<[spoken: string | null, read: string, speeds: (typeof SPEEDS)[number][]]>([
+  ["en", "vi", ["low_latency", "balanced"]],
+  ["fr", "vi", ["low_latency", "balanced"]],
+  ["en", "ja", ["low_latency"]],
+  ["vi", "en", ["low_latency"]],
+  ["vi", "ja", ["low_latency"]],
+  ["ja", "vi", ["low_latency"]],
+  ["ko", "vi", []],
+  [null, "vi", ["low_latency", "balanced"]],
+  [null, "ja", ["low_latency"]],
+  [null, "ko", []],
+])("says in the sidebar when quick models translate from %s into %s without the lines before", async (spoken, read, speeds) => {
+  const packs = [quickPack("vi"), quickPack("ja"), quickPack("fr"), quickPack("ko", false)];
+  const languages = (all: Settings) => {
+    all.recognition.sourceLanguage = spoken;
+    all.translation.targetLanguage = read;
+  };
+  const backend = await open(<ContextLinesSetting compact />, languages, {
+    list_local_models: () => [localModel("large", "translation"), ...packs],
+  });
+  await waitFor(() => expect(backend.argsOf("list_local_models")).toHaveLength(1));
+  await act(() => Promise.resolve());
+  const said = SPEEDS.filter((latencyMode) => {
+    act(() => void updateSection("recognition", { latencyMode }));
+    return screen.queryByText(ONE_BY_ONE);
+  });
+  await act(settingsSaved);
+  expect(said).toEqual(speeds);
+});
+
+it("does not speak of the quick models in the sidebar when somebody else was chosen to translate", async () => {
+  const models = [localModel("large", "translation"), quickPack("vi")];
+  await open(<ContextLinesSetting compact />, undefined, { list_local_models: () => models });
+  expect(await screen.findByText(ONE_BY_ONE)).toBeInTheDocument();
+  for (const service of [{ connectionId: "local", model: "large" }, { connectionId: "cloud", model: null }]) {
+    await act(() => updateSection("translation", { service }));
+    expect(screen.getByRole("slider", { name: "Context" })).toBeInTheDocument();
+    expect(screen.queryByText(ONE_BY_ONE)).not.toBeInTheDocument();
+  }
 });
 
 it("offers nothing that the quick models cannot do when they are alone", async () => {

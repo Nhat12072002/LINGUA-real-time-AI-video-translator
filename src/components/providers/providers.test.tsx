@@ -20,6 +20,7 @@ import type {
   ServiceState,
   Settings,
 } from "@/types";
+import { CapabilityMatrix } from "./capability-matrix";
 import { draftOf, fieldOf, newDraft, storedKey, validate } from "./connection-form";
 import { ConnectionList } from "./connection-list";
 import { SpokenLanguageNote } from "./detected-languages";
@@ -478,6 +479,15 @@ it("offers only what stays on this computer when the user wants that", async () 
   expect(screen.getByRole("radio", { name: /^OpenAI/ })).toBeDisabled();
   expect(screen.getByText("Not allowed: your privacy settings keep everything on this computer.")).toBeInTheDocument();
   expect(screen.getByRole("radio", { name: /^Ollama/ })).toBeEnabled();
+});
+
+it("says in the comparison when an online service sends the times of the words", async () => {
+  const able = { ...job("recognition"), capabilities: { ...NOTHING, wordTimestamps: true } };
+  await startApp({ state: { providers: [{ ...SERVER, services: [able] }] }, commands: { list_local_models: () => [] } });
+  render(<CapabilityMatrix service="recognition" />);
+  expect(screen.getByText("Word times.").parentElement).toHaveTextContent(
+    /Some online services send the times only when you have chosen Accurate\.$/,
+  );
 });
 
 it("names the providers and downloads that know a language which the chosen one lacks", () => {
