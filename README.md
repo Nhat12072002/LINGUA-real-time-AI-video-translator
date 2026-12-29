@@ -28,14 +28,14 @@ LINGUA is a Windows application that translates videos, streams and calls while 
 
 There is no file to choose and no browser extension to install. If you can hear it, LINGUA can translate it: YouTube, streaming sites, video calls, VLC, games.
 
-| | |
-| --- | --- |
-| 🎧 **Hears every program** | All sound of the computer, one application, one playback device, or the microphone |
-| ⚡ **Writes along** | The words and a first translation appear while the sentence is still being spoken |
-| 💬 **Subtitles above everything** | Original, translation or both. Movable, lockable, in the look you choose |
-| 🗣️ **Speaks the translation** | A different voice for every speaker, in order, never two at the same time |
-| 🔒 **Private** | Runs completely on your computer. Cloud services are possible, never necessary |
-| 📝 **Remembers** | History with search, corrections, speaker names, and export as SRT, WebVTT or text |
+<table>
+<tr><td>🎧 <b>Hears every program</b></td><td>All sound of the computer, one application, one playback device, or the microphone</td></tr>
+<tr><td>⚡ <b>Writes along</b></td><td>The words and a first translation appear while the sentence is still being spoken</td></tr>
+<tr><td>💬 <b>Subtitles above everything</b></td><td>Original, translation or both. Movable, lockable, in the look you choose</td></tr>
+<tr><td>🗣️ <b>Speaks the translation</b></td><td>A different voice for every speaker, in order, never two at the same time</td></tr>
+<tr><td>🔒 <b>Private</b></td><td>Runs completely on your computer. Cloud services are possible, never necessary</td></tr>
+<tr><td>📝 <b>Remembers</b></td><td>History with search, corrections, speaker names, and export as SRT, WebVTT or text</td></tr>
+</table>
 
 ## Contents
 
