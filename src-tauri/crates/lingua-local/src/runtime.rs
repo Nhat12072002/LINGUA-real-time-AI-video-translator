@@ -462,15 +462,13 @@ fn speech_obstacle(
     language: Option<&str>,
 ) -> Option<Obstacle> {
     let speaks = |m: &&speech::Model| language.is_none_or(|code| m.speaks(code));
-    // The model of the chosen voice, as long as it speaks the language.
-    let chosen = voice_id.and_then(speech::Model::of_voice).filter(speaks);
-    if let Some(model) = chosen {
-        return (!installed(model.id)).then(|| missing("The voice", &[model.id]));
-    }
+    // Another voice stands in for the chosen one when its model is not there, see `speaking_model`.
     if speech::MODELS.iter().any(|m| installed(m.id) && speaks(&m)) {
         return None;
     }
-    Some(match speech::MODELS.iter().find(speaks) {
+    // The model of the chosen voice, as long as it speaks the language.
+    let chosen = voice_id.and_then(speech::Model::of_voice).filter(speaks);
+    Some(match chosen.or_else(|| speech::MODELS.iter().find(speaks)) {
         Some(model) => missing("The voice", &[model.id]),
         None => {
             let language = language_name(language.unwrap_or_default());
@@ -749,10 +747,12 @@ mod tests {
         use ServiceKind::Speech;
         assert_eq!(needed(Speech, &["piper-vi-vais1000"], None, Some("vi")), None);
         assert_eq!(needed(Speech, &["piper-vi-vais1000"], None, Some("en")).unwrap().models, ["supertonic-3"]);
-        let chosen = needed(Speech, &["supertonic-3"], Some("piper-vi-vais1000/vais1000"), Some("vi")).unwrap();
-        assert_eq!(chosen.models, ["piper-vi-vais1000"]);
-        // The voice cannot speak this language, so LINGUA takes another one.
-        assert_eq!(needed(Speech, &["supertonic-3"], Some("piper-vi-vais1000/vais1000"), Some("en")), None);
+        let chosen = Some("piper-vi-vais1000/vais1000");
+        assert_eq!(needed(Speech, &[], chosen, Some("vi")).unwrap().models, ["piper-vi-vais1000"]);
+        assert_eq!(needed(Speech, &[], chosen, Some("en")).unwrap().models, ["supertonic-3"]);
+        // LINGUA takes another voice when this one is not there or cannot speak the language.
+        assert_eq!(needed(Speech, &["supertonic-3"], chosen, Some("vi")), None);
+        assert_eq!(needed(Speech, &["supertonic-3"], chosen, Some("en")), None);
         let thai = needed(Speech, &["supertonic-3"], None, Some("th")).unwrap();
         assert_eq!(thai.error.message, "No voice on this computer speaks Thai.");
         assert!(thai.models.is_empty());
