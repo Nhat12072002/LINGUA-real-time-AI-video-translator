@@ -155,7 +155,7 @@ async fn attempt(
         session: session.clone(),
         sequence,
         original: request.text.clone(),
-        shown: Mutex::new(Instant::now()),
+        shown: Mutex::new((Instant::now(), String::new())),
     });
     let _busy = session.board.busy(Work::Translating);
     let translated = session
@@ -223,28 +223,31 @@ struct Growing {
     session: Arc<Session>,
     sequence: i64,
     original: String,
-    /// Time of the last state that was shown.
-    shown: Mutex<Instant>,
+    /// The last state that was shown, and when that was.
+    shown: Mutex<(Instant, String)>,
 }
 
 impl Growing {
     fn show(&self, text: &str) {
         let mut shown = self.shown.lock().unwrap_or_else(|e| e.into_inner());
-        if shown.elapsed() < DRAFT_PACE {
+        if shown.0.elapsed() < DRAFT_PACE {
             return;
         }
-        *shown = Instant::now();
+        shown.0 = Instant::now();
         let mut book = self.session.book();
         let Some(line) = book.line(self.sequence).filter(|l| is_current(l, &self.original)) else { return };
         // Better than half a translation are a draft of the whole line and the finished translation that the
-        // line had before. A longer draft of fewer words stays until this text has caught up with it.
+        // line had before. A longer draft of fewer words stays until this text has caught up with it. What this
+        // text was a moment ago does not count, because its beginning may have been a remark of the model.
         let is_whole = book.drafts.get(&self.sequence).is_none_or(|words| *words == line.original_text);
-        if line.translated_text.as_ref().is_some_and(|visible| is_whole || text.len() <= visible.len()) {
+        let is_better = |visible: &String| *visible != shown.1 && (is_whole || text.len() <= visible.len());
+        if line.translated_text.as_ref().is_some_and(is_better) {
             return;
         }
         book.drafts.insert(self.sequence, String::new());
         let Some(line) = book.lines.get_mut(&self.sequence) else { return };
         line.translated_text = Some(text.to_owned());
+        shown.1 = text.to_owned();
         line.revision += 1;
         line.updated_at = unix_ms();
         self.session.ports.events.event(AppEvent::Segment { segment: line.clone() });
@@ -427,19 +430,22 @@ mod tests {
     #[tokio::test]
     async fn a_growing_translation_hides_nothing_that_is_better() {
         let (_fakes, session) = quiet().await;
-        // The visible translation, the words that it belongs to, and whether the growing one replaces it.
+        // The visible translation, the words that it belongs to, what the growing one was a moment ago, and
+        // whether it replaces the visible one.
+        let remark = "Here is the translation";
         let cases = [
-            (None, None, true),
-            (Some("Chào"), Some(""), true),
-            (Some("Chào"), Some("Hello"), true),
-            (Some("Chào anh bạn"), Some("Hello"), false),
-            (Some("Chào"), Some("Hello Jon."), false),
-            (Some("Chào"), None, false),
+            (None, None, "", true),
+            (Some("Chào"), Some(""), "", true),
+            (Some("Chào"), Some("Hello"), "", true),
+            (Some("Chào anh bạn"), Some("Hello"), "", false),
+            (Some(remark), Some(""), remark, true),
+            (Some("Chào"), Some("Hello Jon."), "", false),
+            (Some("Chào"), None, "", false),
         ];
-        for (sequence, (visible, words, is_replaced)) in (0..).zip(cases) {
+        for (sequence, (visible, words, before, is_replaced)) in (0..).zip(cases) {
             add(&session, sequence, Translating, visible);
             session.book().drafts.extend(words.map(|words| (sequence, words.to_owned())));
-            let shown = Mutex::new(Instant::now() - DRAFT_PACE);
+            let shown = Mutex::new((Instant::now() - DRAFT_PACE, before.to_owned()));
             Growing { session: session.clone(), sequence, original: "Hello Jon.".into(), shown }.show("Chào Jo");
             let expected = if is_replaced { Some("Chào Jo") } else { visible };
             assert_eq!(session.book().line(sequence).unwrap().translated_text.as_deref(), expected);

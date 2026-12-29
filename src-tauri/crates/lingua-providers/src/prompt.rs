@@ -178,10 +178,47 @@ pub fn clean_answer(answer: &str, request: &TranslationRequest) -> AppResult<Str
     Ok(text)
 }
 
+/// The same for an answer that is still being written. `None` as long as nothing can be shown, because its
+/// beginning may be one of the things that [`clean_answer`] takes away.
+///
+/// Thoughts without a tag at their beginning look like a translation, see [`has_unmarked_thoughts`].
+pub fn clean_beginning(answer: &str, request: &TranslationRequest) -> Option<String> {
+    let is_one_line = !request.text.contains('\n');
+    let mut text = without_thoughts(answer).trim();
+    if is_one_line {
+        text = without_notes(text);
+    }
+    loop {
+        let inner = without_label(without_open_quote(text, &request.text), request);
+        if inner == text {
+            break;
+        }
+        text = inner;
+    }
+    // Only the end tells what a brace, a fence or a star at the beginning means.
+    if text.starts_with(['{', '`', '<', '*'])
+        || introduces(text)
+        || may_become_label(text, request)
+        || starts_introduction(text, request)
+    {
+        return None;
+    }
+    Some(if is_one_line { text.split_whitespace().collect::<Vec<_>>().join(" ") } else { text.to_owned() })
+}
+
+const THOUGHTS: [(&str, &str); 2] = [("<think>", "</think>"), ("<thinking>", "</thinking>")];
+
+/// Whether an answer begins with reasoning, but not with its tag. Some servers cut that off, so only
+/// the tag at the end tells.
+pub fn has_unmarked_thoughts(answer: &str) -> bool {
+    let answer = answer.trim_start();
+    THOUGHTS.iter().any(|(open, close)| answer.contains(close) && !answer.starts_with(open))
+}
+
 /// Everything after the reasoning. Reasoning that never ends leaves nothing.
 fn without_thoughts(answer: &str) -> &str {
-    for (open, close) in [("<think>", "</think>"), ("<thinking>", "</thinking>")] {
-        // Some servers cut off the opening tag.
+    for (open, close) in THOUGHTS {
+        // The opening tag may be missing.
         if let Some(end) = answer.rfind(close) {
             return &answer[end + close.len()..];
         }
@@ -210,8 +247,11 @@ fn from_record(text: &str) -> Option<String> {
 /// The paragraph with the translation. Some models put an introduction before it, which
 /// ends with a colon, or notes after it.
 fn without_notes(text: &str) -> &str {
-    let introduces = |p: &str| p.trim_end_matches('*').ends_with([':', '：']);
     text.split("\n\n").map(str::trim).find(|p| !p.is_empty() && !introduces(p)).unwrap_or(text)
+}
+
+fn introduces(paragraph: &str) -> bool {
+    paragraph.trim_end_matches('*').ends_with([':', '：'])
 }
 
 fn without_label<'a>(text: &'a str, request: &TranslationRequest) -> &'a str {
@@ -222,12 +262,36 @@ fn without_label<'a>(text: &'a str, request: &TranslationRequest) -> &'a str {
         return text;
     }
     let label = label.trim_matches(|c: char| c == '*' || c.is_whitespace()).to_lowercase();
-    let speaker = request.speaker.as_deref().is_some_and(|s| s.trim().to_lowercase() == label);
-    if speaker || is_translation_label(&label) { rest } else { text }
+    let is_label = (label.ends_with("translation") && label.split_whitespace().count() <= 6)
+        || labels(request).any(|known| known == label);
+    if is_label { rest } else { text }
 }
 
-fn is_translation_label(label: &str) -> bool {
-    const LABELS: [&str; 14] = [
+/// Whether so few letters may still be the beginning of a label, also when there is nothing yet.
+fn may_become_label(text: &str, request: &TranslationRequest) -> bool {
+    let text = text.to_lowercase();
+    labels(request).any(|label| label.starts_with(&text))
+}
+
+/// Whether this English text comes before a translation into another language, as in "Here is the Vietnamese
+/// translation:" or "Vietnamese translation:".
+fn starts_introduction(text: &str, request: &TranslationRequest) -> bool {
+    if request.target_language.starts_with("en") {
+        return false;
+    }
+    let text = text.to_lowercase();
+    let first = text.split(|c: char| !c.is_alphabetic()).next().unwrap_or_default();
+    ["here", "sure", "certainly"].iter().any(|word| *word == first || word.starts_with(&text))
+        || LANGUAGES.iter().any(|language| {
+            let rest = text.strip_prefix(&language.name.to_lowercase()).and_then(|rest| rest.strip_prefix(' '));
+            rest.is_some_and(|rest| "translation".starts_with(rest))
+        })
+}
+
+/// What models write in front of a translation, in small letters.
+fn labels(request: &TranslationRequest) -> impl Iterator<Item = String> {
+    const LABELS: [&str; 15] = [
+        "translation",
         "translated text",
         "translated line",
         "current line",
@@ -243,9 +307,9 @@ fn is_translation_label(label: &str) -> bool {
         "翻訳",
         "번역",
     ];
-    LABELS.contains(&label)
-        || (label.ends_with("translation") && label.split_whitespace().count() <= 6)
-        || LANGUAGES.iter().any(|l| l.name.to_lowercase() == label || l.native_name.to_lowercase() == label)
+    let languages = LANGUAGES.iter().flat_map(|l| [l.name, l.native_name]);
+    let speaker = request.speaker.as_deref().map(str::trim).filter(|s| !s.is_empty());
+    LABELS.into_iter().chain(languages).chain(speaker).map(str::to_lowercase)
 }
 
 const QUOTES: [(char, char); 11] = [
@@ -262,8 +326,19 @@ const QUOTES: [(char, char); 11] = [
     ('《', '》'),
 ];
 
+fn starts_quoted(source: &str) -> bool {
+    source.trim_start().starts_with(|c| QUOTES.iter().any(|(open, _)| *open == c))
+}
+
+/// The text behind a quote that is not closed yet, or was closed just now.
+fn without_open_quote<'a>(text: &'a str, source: &str) -> &'a str {
+    let is_fence = text.starts_with("```");
+    let pair = QUOTES.iter().find(|(open, _)| text.starts_with(*open)).filter(|_| !is_fence && !starts_quoted(source));
+    pair.map_or(text, |(open, close)| text[open.len_utf8()..].trim_end_matches(*close).trim())
+}
+
 fn without_quotes<'a>(text: &'a str, source: &str) -> &'a str {
-    if source.trim_start().starts_with(|c| QUOTES.iter().any(|(open, _)| *open == c)) {
+    if starts_quoted(source) {
         return text;
     }
     for (open, close) in QUOTES {
@@ -438,6 +513,49 @@ Current line:
         ] {
             assert_eq!(clean_answer(answer, &request(source)).unwrap(), answer);
         }
+    }
+
+    #[test]
+    fn a_growing_answer_shows_nothing_that_does_not_stay() {
+        let mut r = request("Hello there.");
+        r.speaker = Some("Obi-Wan".into());
+        for (answer, first) in [
+            ("Xin chào.", Some("X")),
+            ("<think>The user wants \"Xin chào\".\n</think>\n\nXin chào.", Some("X")),
+            ("\"Xin chào.\"", Some("X")),
+            ("“Xin chào.”", Some("X")),
+            ("Translation: Xin chào.", Some("X")),
+            ("Bản dịch: “Xin chào.”", Some("X")),
+            ("Vietnamese:\n\nXin chào.", Some("X")),
+            ("Obi-Wan: Xin chào.", Some("X")),
+            ("**Translation:** Xin chào.", Some("X")),
+            ("Vietnamese translation: Xin chào.", Some("X")),
+            ("Here is the Vietnamese translation:\n\n\"Xin chào.\"", Some("X")),
+            ("Sure! Here's the translation: Xin chào.", Some("X")),
+            ("Xin\nchào.\n\n(Note: neutral.)", Some("X")),
+            // These are shown at once when they are complete.
+            ("```\nXin chào.\n```", None),
+            ("```text\nXin chào.\n```", None),
+            (r#"{"translation":"Xin chào."}"#, None),
+            (r#"Current line: {"translation":"Xin chào."}"#, None),
+        ] {
+            let ends = answer.char_indices().map(|(at, _)| at).chain([answer.len()]);
+            let shown: Vec<_> = ends.filter_map(|end| clean_beginning(&answer[..end], &r)).collect();
+            assert_eq!(shown.first().map(String::as_str), first, "{answer}");
+            assert!(shown.iter().all(|text| "Xin chào.".starts_with(text)), "{answer}: {shown:?}");
+        }
+        assert_eq!(clean_beginning("\"Chạy!\" anh", &request("\"Run!\" he said")).as_deref(), Some("\"Chạy!\" anh"));
+        assert_eq!(clean_beginning("Một\n\nHa", &request("One\n\nTwo")).as_deref(), Some("Một\n\nHa"));
+        assert_eq!(clean_beginning("", &request("Hello")), None);
+        r.target_language = "en".into();
+        assert_eq!(clean_beginning("Here is the b", &r).as_deref(), Some("Here is the b"));
+    }
+
+    #[test]
+    fn thoughts_may_have_no_tag_at_their_beginning() {
+        assert!(has_unmarked_thoughts("Okay, the user wants</think>\n\nXin"));
+        assert!(!has_unmarked_thoughts("\n<think>Okay, the user wants</think>\n\nXin"));
+        assert!(!has_unmarked_thoughts("Okay, the user wants"));
     }
 
     #[test]

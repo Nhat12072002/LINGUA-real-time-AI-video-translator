@@ -2,17 +2,22 @@
 //! compatible servers share.
 
 use super::server::{Allowed, Refused, Server};
-use crate::contract::{TranslationRequest, Translator};
-use crate::prompt;
+use super::stream::EventReader;
+use crate::contract::{ShowDraft, TranslationRequest, Translator};
+use crate::{http, prompt};
 use async_trait::async_trait;
 use lingua_types::{AppError, AppResult, Capabilities, ErrorCode};
+use reqwest::Response;
+use reqwest::header::CONTENT_TYPE;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, Ordering};
 use tokio_util::sync::CancellationToken;
 
 const EFFORT: &str = "reasoning_effort";
 const TEMPERATURE: &str = "temperature";
 const STORE: &str = "store";
+const STREAM: &str = "stream";
 /// OpenAI replaced `max_tokens`, but only the old name works on every other server.
 const LIMIT: &str = "max_completion_tokens";
 const OLD_LIMIT: &str = "max_tokens";
@@ -37,7 +42,7 @@ const NO_THINKING: [&str; 12] = [
 ];
 
 pub fn capabilities() -> Capabilities {
-    Capabilities { context: true, glossary: true, styles: true, ..Default::default() }
+    Capabilities { streaming: true, context: true, glossary: true, styles: true, ..Default::default() }
 }
 
 /// The least thinking a model allows, or `None` for models that do not know the parameter.
@@ -58,11 +63,13 @@ pub struct ChatTranslator {
     server: Server,
     model: String,
     refused: Refused,
+    /// The last answer began with thoughts that nothing marks as such, see [`prompt::has_unmarked_thoughts`].
+    thinks_aloud: AtomicBool,
 }
 
 impl ChatTranslator {
     pub fn new(server: Server, model: String) -> Self {
-        Self { server, model, refused: Refused::default() }
+        Self { server, model, refused: Refused::default(), thinks_aloud: AtomicBool::default() }
     }
 
     fn body(&self, request: &TranslationRequest, allowed: &Allowed) -> Value {
@@ -76,6 +83,9 @@ impl ChatTranslator {
         }
         if allowed.has(STORE) {
             body[STORE] = false.into();
+        }
+        if allowed.has(STREAM) {
+            body[STREAM] = true.into();
         }
         // A compatible server may let its model think whatever the request says.
         let thinks = self.server.compatible || effort == Some("low");
@@ -91,20 +101,76 @@ impl ChatTranslator {
         request: &TranslationRequest,
         allowed: Allowed,
         cancel: &CancellationToken,
-    ) -> AppResult<Completion> {
+        show: Option<&ShowDraft>,
+    ) -> AppResult<Choice> {
         let url = self.server.url("chat/completions");
         let response = self.server.post(&url, &self.body(request, &allowed), cancel).await?;
-        self.server.http.json(response, cancel).await
+        // Not every server does what it is asked for.
+        if let Some(show) = show.filter(|_| comes_in_pieces(&response)) {
+            return self.assemble(response, request, cancel, show).await;
+        }
+        let completion: Completion = self.server.http.json(response, cancel).await?;
+        let choice = completion.choices.unwrap_or_default().into_iter().next();
+        choice.ok_or_else(|| self.server.invalid("sent no translation."))
     }
-}
 
-#[async_trait]
-impl Translator for ChatTranslator {
-    fn capabilities(&self) -> Capabilities {
-        capabilities()
+    /// Puts the pieces of an answer together, and shows what is there so far.
+    async fn assemble(
+        &self,
+        mut response: Response,
+        request: &TranslationRequest,
+        cancel: &CancellationToken,
+        show: &ShowDraft,
+    ) -> AppResult<Choice> {
+        let (mut events, mut answer) = (EventReader::default(), Choice::default());
+        // Signs of life and thoughts do not give the server more time.
+        let deadline = self.server.http.deadline();
+        let mut is_over = false;
+        while !is_over {
+            let bytes = self.server.http.next_chunk_until(deadline, &mut response, cancel).await?;
+            is_over = bytes.is_none();
+            let mut has_grown = false;
+            // The last event may come without the end of its line.
+            events.feed(bytes.as_deref().unwrap_or(b"\n"), |data| {
+                if data == EventReader::DONE {
+                    is_over = true;
+                    answer.finish_reason.get_or_insert_with(|| "stop".into());
+                    return Ok(());
+                }
+                let unknown = |_| self.server.invalid("sent an answer that LINGUA does not understand.");
+                let piece: Completion = serde_json::from_slice(data).map_err(unknown)?;
+                if piece.error.is_some() {
+                    return Err(self
+                        .server
+                        .invalid("stopped in the middle of the translation.")
+                        .with_hint(http::reason(data)));
+                }
+                for piece in piece.choices.unwrap_or_default() {
+                    has_grown |= answer.append(piece);
+                }
+                Ok(())
+            })?;
+            let text = answer.message.as_ref().and_then(|message| message.content.as_deref());
+            let is_shown = |text: &&str| {
+                has_grown && (!self.thinks_aloud.load(Ordering::Relaxed) || prompt::has_unmarked_thoughts(text))
+            };
+            if let Some(text) = text.filter(is_shown).and_then(|text| prompt::clean_beginning(text, request)) {
+                show(&text);
+            }
+        }
+        // Half a sentence must not pass for a translation.
+        if answer.finish_reason.is_none() {
+            return Err(self.server.invalid("broke off in the middle of the translation."));
+        }
+        Ok(answer)
     }
 
-    async fn translate(&self, request: &TranslationRequest, cancel: &CancellationToken) -> AppResult<String> {
+    async fn answer(
+        &self,
+        request: &TranslationRequest,
+        cancel: &CancellationToken,
+        show: Option<&ShowDraft>,
+    ) -> AppResult<String> {
         let mut wanted = match self.server.compatible {
             true => vec![OLD_LIMIT],
             // Without this, an account can be set up to keep every request.
@@ -118,11 +184,14 @@ impl Translator for ChatTranslator {
         if effort != Some("low") {
             wanted.push(TEMPERATURE);
         }
-        let completion = self.refused.adapt(wanted, |allowed| self.attempt(request, allowed, cancel)).await?;
-        let choice =
-            completion.choices.into_iter().next().ok_or_else(|| self.server.invalid("sent no translation."))?;
+        // OpenAI refuses this for some models to an account whose owner is not verified.
+        if show.is_some() {
+            wanted.push(STREAM);
+        }
+        let choice = self.refused.adapt(wanted, |allowed| self.attempt(request, allowed, cancel, show)).await?;
         let reason = choice.finish_reason.as_deref();
-        if choice.message.refusal.is_some() || reason == Some("content_filter") {
+        let message = choice.message.unwrap_or_default();
+        if message.refusal.is_some_and(|why| !why.is_empty()) || reason == Some("content_filter") {
             let message = format!("{} declined to translate this line.", self.server.name);
             return Err(AppError::new(ErrorCode::ProviderFailed, message)
                 .with_hint("Choose another translation model if this happens often."));
@@ -134,26 +203,78 @@ impl Translator for ChatTranslator {
                 .invalid("did not finish the translation.")
                 .with_hint("Choose a model that answers without long reasoning."));
         }
-        prompt::clean_answer(&choice.message.content.unwrap_or_default(), request)
+        let text = message.content.unwrap_or_default();
+        self.thinks_aloud.store(prompt::has_unmarked_thoughts(&text), Ordering::Relaxed);
+        prompt::clean_answer(&text, request)
     }
 }
 
-#[derive(Deserialize)]
-struct Completion {
-    #[serde(default)]
-    choices: Vec<Choice>,
+fn comes_in_pieces(response: &Response) -> bool {
+    let mime = response.headers().get(CONTENT_TYPE).and_then(|mime| mime.to_str().ok());
+    mime.is_some_and(|mime| mime.starts_with("text/event-stream"))
 }
 
+#[async_trait]
+impl Translator for ChatTranslator {
+    fn capabilities(&self) -> Capabilities {
+        capabilities()
+    }
+
+    async fn translate(&self, request: &TranslationRequest, cancel: &CancellationToken) -> AppResult<String> {
+        self.answer(request, cancel, None).await
+    }
+
+    async fn translate_live(
+        &self,
+        request: &TranslationRequest,
+        cancel: &CancellationToken,
+        show: ShowDraft,
+    ) -> AppResult<String> {
+        self.answer(request, cancel, Some(&show)).await
+    }
+}
+
+/// A whole answer, or a piece of one.
 #[derive(Deserialize)]
+struct Completion {
+    choices: Option<Vec<Choice>>,
+    error: Option<Value>,
+}
+
+#[derive(Deserialize, Default)]
 struct Choice {
-    message: Message,
+    /// The whole answer. Some servers send all of it so far beside every piece.
+    message: Option<Message>,
+    /// What a piece adds to the answer.
+    delta: Option<Message>,
     finish_reason: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Default)]
 struct Message {
     content: Option<String>,
     refusal: Option<String>,
+}
+
+impl Choice {
+    /// Adds the next piece to this answer. True when there is more text now.
+    fn append(&mut self, piece: Self) -> bool {
+        self.finish_reason = piece.finish_reason.or(self.finish_reason.take());
+        let begins_anew = piece.delta.is_none();
+        let Some(more) = piece.delta.or(piece.message) else { return false };
+        let join = |text: &mut Option<String>, more: Option<String>| {
+            let Some(more) = more else { return false };
+            let text = text.get_or_insert_default();
+            if begins_anew {
+                text.clear();
+            }
+            text.push_str(&more);
+            !more.is_empty()
+        };
+        let answer = self.message.get_or_insert_default();
+        join(&mut answer.refusal, more.refusal);
+        join(&mut answer.content, more.content)
+    }
 }
 
 #[cfg(test)]
@@ -161,6 +282,10 @@ mod tests {
     use super::super::testing::Fake;
     use super::*;
     use lingua_types::TranslationStyle;
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{TcpListener, TcpStream};
 
     const PATH: &str = "/v1/chat/completions";
     const GOOD: &str =
@@ -287,6 +412,186 @@ mod tests {
             let fake = Fake::start().await;
             fake.post(PATH, body).await;
             assert_eq!(translate(&fake, true, "m").await.unwrap_err().code, code, "{body}");
+        }
+    }
+
+    /// Translates while the text is shown.
+    async fn watch(translator: &ChatTranslator) -> (AppResult<String>, Vec<String>) {
+        let shown = Arc::new(Mutex::new(vec![]));
+        let show = {
+            let shown = shown.clone();
+            Arc::new(move |text: &str| shown.lock().unwrap().push(text.to_owned()))
+        };
+        let result = translator.translate_live(&request(), &CancellationToken::new(), show).await;
+        (result, std::mem::take(&mut *shown.lock().unwrap()))
+    }
+
+    const EVENTS: &str = "text/event-stream; charset=utf-8";
+
+    /// A server that sends its answer by hand.
+    async fn by_hand() -> (TcpListener, ChatTranslator) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let config = super::super::testing::config(Some(&address), None);
+        (listener, ChatTranslator::new(Server::new(&config, true).unwrap(), "m".into()))
+    }
+
+    /// Waits for a request and promises an answer in pieces.
+    async fn begin(listener: &TcpListener) -> TcpStream {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        assert!(stream.read(&mut [0; 4_096]).await.unwrap() > 0);
+        let head = "HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+        stream.write_all(head.as_bytes()).await.unwrap();
+        stream
+    }
+
+    #[tokio::test]
+    async fn a_translation_is_shown_while_it_is_written() {
+        // The answer comes in two pieces, and the first one ends inside an event.
+        let (listener, translator) = by_hand().await;
+        let (go_on, wait) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(async move {
+            let mut stream = begin(&listener).await;
+            let start = ": ping\n\n\
+                data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"content\":\"\",\"refusal\":null},\"finish_reason\":null}]}\n\n\
+                data: {\"choices\":[{\"delta\":{\"content\":\"\\\"Anh \"}}]}\n\ndata: {\"choi";
+            stream.write_all(start.as_bytes()).await.unwrap();
+            wait.await.unwrap();
+            let rest = "ces\":[{\"delta\":{\"content\":\"biết.\\\"\"}}]}\r\n\r\n\
+                data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n\
+                data: {\"choices\":[],\"usage\":{}}\n\ndata: [DONE]\n\n";
+            stream.write_all(rest.as_bytes()).await.unwrap();
+            stream
+        });
+        let (first, seen) = (Mutex::new(Some(go_on)), Arc::new(Mutex::new(vec![])));
+        let show = {
+            let seen = seen.clone();
+            Arc::new(move |text: &str| {
+                seen.lock().unwrap().push(text.to_owned());
+                // The rest is only sent after the beginning was seen.
+                if let Some(go_on) = first.lock().unwrap().take() {
+                    go_on.send(()).unwrap();
+                }
+            })
+        };
+        let text = translator.translate_live(&request(), &CancellationToken::new(), show).await.unwrap();
+        assert_eq!(text, "Anh biết.");
+        assert_eq!(*seen.lock().unwrap(), ["Anh", "Anh biết."]);
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn signs_of_life_give_no_more_time() {
+        let (listener, translator) = by_hand().await;
+        let server = tokio::spawn(async move {
+            let mut stream = begin(&listener).await;
+            while stream.write_all(b": keep-alive\n\n").await.is_ok() {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+        });
+        let (result, _) = tokio::time::timeout(Duration::from_secs(20), watch(&translator)).await.unwrap();
+        assert_eq!(result.unwrap_err().code, ErrorCode::Timeout);
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn an_answer_may_name_all_its_text_beside_the_new_one() {
+        let fake = Fake::start().await;
+        let pieces = r#"data: {"choices":[{"message":{"content":"Anh"},"delta":{"content":"Anh"},"finish_reason":null}]}
+
+data: {"choices":[{"message":{"content":"Anh biết."},"delta":{"content":" biết."},"finish_reason":"stop"}]}
+
+data: {"choices":null}
+"#;
+        let whole = r#"data: {"choices":[{"message":{"content":"Anh biết."},"delta":null,"finish_reason":"stop"}]}"#;
+        for (body, count) in [(pieces, 2), (whole, 1)] {
+            fake.mock.reset().await;
+            fake.post_raw(PATH, body.as_bytes(), EVENTS).await;
+            let (text, shown) = watch(&translator(&fake, true, "m")).await;
+            assert_eq!(text.unwrap(), "Anh biết.", "{body}");
+            assert!((1..=count).contains(&shown.len()), "{shown:?}");
+        }
+        fake.mock.reset().await;
+        fake.post(PATH, r#"{"choices":[{"message":{"content":"Anh biết."},"delta":{"content":"."}}]}"#).await;
+        assert_eq!(translate(&fake, true, "m").await.unwrap(), "Anh biết.");
+    }
+
+    #[tokio::test]
+    async fn thoughts_that_nothing_marks_are_shown_once_at_most() {
+        let (listener, translator) = by_hand().await;
+        let server = tokio::spawn(async move {
+            let mut streams = vec![];
+            for _ in 0..2 {
+                let mut stream = begin(&listener).await;
+                for piece in ["Okay, the user", " wants this.</think>\\n\\nAnh", " biết."] {
+                    let event = format!("data: {{\"choices\":[{{\"delta\":{{\"content\":\"{piece}\"}}}}]}}\n\n");
+                    stream.write_all(event.as_bytes()).await.unwrap();
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+                stream.write_all(b"data: [DONE]\n\n").await.unwrap();
+                streams.push(stream);
+            }
+            streams
+        });
+        assert_eq!(watch(&translator).await.0.unwrap(), "Anh biết.");
+        let (text, shown) = watch(&translator).await;
+        assert_eq!(text.unwrap(), "Anh biết.");
+        assert!(!shown.is_empty() && shown.iter().all(|text| "Anh biết.".starts_with(text)), "{shown:?}");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn only_a_translation_that_is_shown_comes_in_pieces() {
+        let fake = Fake::start().await;
+        fake.post(PATH, GOOD).await;
+        let translator = translator(&fake, false, "gpt-6-luna");
+        translator.translate(&request(), &CancellationToken::new()).await.unwrap();
+        // This server ignores the wish.
+        let (text, shown) = watch(&translator).await;
+        assert_eq!((text.unwrap().as_str(), shown.len()), ("Anh biết.", 0));
+        let wishes: Vec<_> = fake.json_bodies().await.iter().map(|body| body.get("stream").cloned()).collect();
+        assert_eq!(wishes, [None, Some(json!(true))]);
+    }
+
+    #[tokio::test]
+    async fn an_account_that_may_not_stream_gets_whole_answers() {
+        let fake = Fake::start().await;
+        let refusal = r#"{"error":{"message":"Your organization must be verified to stream this model.","param":"stream","code":"unsupported_value"}}"#;
+        fake.post_times(PATH, 1, 400, refusal).await;
+        fake.post(PATH, GOOD).await;
+        let translator = translator(&fake, false, "gpt-6-luna");
+        for _ in 0..2 {
+            assert_eq!(watch(&translator).await.0.unwrap(), "Anh biết.");
+        }
+        let bodies = fake.json_bodies().await;
+        assert_eq!(bodies.len(), 3, "the second line must not pay again");
+        assert!(bodies[1..].iter().all(|body| body.get("stream").is_none() && body["store"] == false));
+    }
+
+    #[tokio::test]
+    async fn half_an_answer_is_an_error() {
+        let piece = r#"data: {"choices":[{"delta":{"content":"Anh"}}]}"#;
+        for (rest, code, hint) in [
+            ("", ErrorCode::InvalidResponse, None),
+            (r#"data: {"error":{"message":"Overloaded","code":502}}"#, ErrorCode::InvalidResponse, Some("Overloaded")),
+            ("data: {", ErrorCode::InvalidResponse, None),
+            (
+                r#"data: {"choices":[{"delta":{},"finish_reason":"length"}]}"#,
+                ErrorCode::InvalidResponse,
+                Some("Choose a model that answers without long reasoning."),
+            ),
+            (
+                r#"data: {"choices":[{"delta":{"refusal":"No."},"finish_reason":"stop"}]}"#,
+                ErrorCode::ProviderFailed,
+                Some("Choose another translation model if this happens often."),
+            ),
+        ] {
+            let fake = Fake::start().await;
+            fake.post_raw(PATH, format!("{piece}\n\n{rest}").as_bytes(), EVENTS).await;
+            let (result, shown) = watch(&translator(&fake, true, "m")).await;
+            let error = result.unwrap_err();
+            assert_eq!((error.code, error.hint.as_deref()), (code, hint), "{rest}");
+            assert_eq!((shown.len(), fake.bodies().await.len()), (1, 1), "{rest}");
         }
     }
 

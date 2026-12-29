@@ -257,10 +257,36 @@ impl Wav {
     }
 }
 
-/// Server-sent events of a chat answer with audio.
+/// Cuts the pieces of an answer into server-sent events.
+#[derive(Default)]
+pub struct EventReader {
+    line: Vec<u8>,
+}
+
+impl EventReader {
+    /// What comes instead of an event at the end of an answer.
+    pub const DONE: &[u8] = b"[DONE]";
+
+    /// Hands over the data of every event that is complete.
+    pub fn feed(&mut self, bytes: &[u8], mut take: impl FnMut(&[u8]) -> AppResult<()>) -> AppResult<()> {
+        for byte in bytes {
+            if *byte != b'\n' {
+                self.line.push(*byte);
+                continue;
+            }
+            let line = std::mem::take(&mut self.line);
+            if let Some(data) = line.strip_prefix(b"data:") {
+                take(data.trim_ascii())?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The events of a chat answer with audio.
 #[derive(Default)]
 pub struct Events {
-    line: Vec<u8>,
+    reader: EventReader,
     pcm: Pcm,
 }
 
@@ -288,20 +314,12 @@ struct AudioDelta {
 
 impl Events {
     fn feed(&mut self, bytes: &[u8], out: &mut Vec<f32>) -> AppResult<()> {
-        for byte in bytes {
-            if *byte == b'\n' {
-                let line = std::mem::take(&mut self.line);
-                self.event(&line, out)?;
-            } else {
-                self.line.push(*byte);
-            }
-        }
-        Ok(())
+        let Self { reader, pcm } = self;
+        reader.feed(bytes, |data| Self::event(data, pcm, out))
     }
 
-    fn event(&mut self, line: &[u8], out: &mut Vec<f32>) -> AppResult<()> {
-        let Some(data) = line.strip_prefix(b"data:").map(<[u8]>::trim_ascii) else { return Ok(()) };
-        if data == b"[DONE]" {
+    fn event(data: &[u8], pcm: &mut Pcm, out: &mut Vec<f32>) -> AppResult<()> {
+        if data == EventReader::DONE {
             return Ok(());
         }
         let event: Event = serde_json::from_slice(data).map_err(|_| unusable("an event is damaged"))?;
@@ -314,7 +332,7 @@ impl Events {
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(piece.trim())
                 .map_err(|_| unusable("the audio is damaged"))?;
-            self.pcm.feed(&bytes, out);
+            pcm.feed(&bytes, out);
         }
         Ok(())
     }
