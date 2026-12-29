@@ -19,10 +19,13 @@ if (!changes) throw new Error(`CHANGELOG.md has no part for ${version}.`);
 
 const { GITHUB_REPOSITORY = "Nhat12072002/LINGUA-real-time-AI-video-translator" } = process.env;
 const file = (path) => `https://github.com/${GITHUB_REPOSITORY}/blob/v${version}/${path}`;
+const film = `https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/v${version}/docs/images/live-subtitles.webp`;
 
 console.log(`**Live translation of everything your computer plays.** Subtitles above any video, in your language, while it plays, and an AI voice if you like. It runs on Windows 10 and 11, 64 bit.
 
 [User guide](${file("README.md")}) · [Hướng dẫn tiếng Việt](${file("docs/HUONG_DAN.md")})
+
+<img src="${film}" alt="English speech becomes Vietnamese subtitles while somebody is still speaking" width="860">
 
 | File | For whom |
 | --- | --- |
