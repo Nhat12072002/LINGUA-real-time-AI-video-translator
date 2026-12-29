@@ -135,6 +135,13 @@ impl Scheduler {
         Some(Decision::Play { sequence, speed: self.speed_for(lag) })
     }
 
+    /// How fast the line that is being spoken should go on. When the next one is ready, it can only wait for
+    /// the end of this one, so the voice hurries before that line is late.
+    pub fn speed_for_the_rest(&self, now_ms: i64) -> f32 {
+        let next = self.waiting.values().next().filter(|line| line.voice == Voice::Ready);
+        next.map_or(1.0, |line| self.speed_for(now_ms - line.original_end_ms + RELAXED_LAG_MS as i64))
+    }
+
     /// Speed that lets a voice recover from the given lag.
     pub fn speed_for(&self, lag_ms: i64) -> f32 {
         if !self.config.catch_up {
@@ -240,6 +247,24 @@ mod tests {
         assert_eq!(s.speed_for(60_000), MAX_CATCH_UP);
         s.config.catch_up = false;
         assert_eq!(s.speed_for(60_000), 1.0);
+    }
+
+    #[test]
+    fn a_line_hurries_when_the_next_one_waits_for_it() {
+        let mut s = scheduler();
+        add(&mut s, 1, 0);
+        assert_eq!(played(s.next(500)), 1);
+        assert_eq!(s.speed_for_the_rest(9_000), 1.0, "nobody waits");
+        s.expect(2, 3_000);
+        assert_eq!(s.speed_for_the_rest(4_000), 1.0, "the next voice is not there yet");
+        s.ready(2);
+        let soon = s.speed_for_the_rest(4_000);
+        assert!(soon > 1.05 && soon < MAX_CATCH_UP, "{soon}");
+        assert_eq!(s.speed_for_the_rest(7_000), MAX_CATCH_UP);
+        s.config.delay_ms = 4_000;
+        assert_eq!(s.speed_for_the_rest(7_000), 1.0, "the user wants the next line at this time");
+        s.config.catch_up = false;
+        assert_eq!(s.speed_for_the_rest(20_000), 1.0);
     }
 
     #[test]

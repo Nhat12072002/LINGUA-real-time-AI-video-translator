@@ -47,6 +47,7 @@ pub enum PlayerEvent {
 
 enum Command {
     Play(VoiceLine),
+    Speed(f32),
     Stop,
     Device(Option<String>),
 }
@@ -74,6 +75,11 @@ impl Player {
 
     pub fn play(&self, line: VoiceLine) {
         self.send(Command::Play(line));
+    }
+
+    /// The current line goes on at this speed.
+    pub fn set_speed(&self, speed: f32) {
+        self.send(Command::Speed(speed));
     }
 
     /// Ends the current line and forgets the waiting ones.
@@ -174,6 +180,7 @@ fn run(
         loop {
             match commands.try_recv() {
                 Ok(Command::Play(line)) => queue.push(line),
+                Ok(Command::Speed(speed)) => queue.set_speed(speed),
                 Ok(Command::Stop) => queue.stop(&mut on_event),
                 // Comes with every change of a sound setting, mostly with the same device.
                 Ok(Command::Device(id)) => {
@@ -213,8 +220,12 @@ fn fade_out(queue: &mut Queue, output: Option<&Output>, bytes: &mut Vec<u8>, on_
 
 struct Active {
     line: VoiceLine,
+    /// Played at a higher rate, speech gets higher and shorter. The stretcher makes up for the length.
+    shift: f32,
     stretcher: Stretcher,
     resampler: Resampler,
+    /// Audio that has arrived. It is made ready bit by bit, so that a new speed is heard at once.
+    received: VecDeque<f32>,
     /// Samples at the output rate that are ready to play.
     ready: VecDeque<f32>,
     complete: bool,
@@ -225,12 +236,12 @@ struct Active {
 
 impl Active {
     fn new(line: VoiceLine) -> Self {
-        // Played at a higher rate, speech gets higher and shorter. The stretcher
-        // makes up for the length.
         let shift = 2f32.powf(line.pitch / 12.0);
         Self {
+            shift,
             stretcher: Stretcher::new(line.rate, line.speed / shift),
             resampler: Resampler::new(shifted_rate(line.rate, shift), RATE),
+            received: VecDeque::new(),
             ready: VecDeque::new(),
             complete: false,
             has_started: false,
@@ -239,21 +250,29 @@ impl Active {
         }
     }
 
+    fn set_speed(&mut self, speed: f32) {
+        self.stretcher.set_speed(speed / self.shift);
+    }
+
     fn receive(&mut self, wanted: usize) {
+        let piece = self.line.rate as usize / 50;
         while !self.complete && self.ready.len() < wanted + FADE {
+            if self.received.is_empty() {
+                match self.line.audio.try_recv() {
+                    Ok(chunk) => self.received = chunk.into(),
+                    Err(TryRecvError::Empty) => return,
+                    Err(TryRecvError::Disconnected) => self.complete = true,
+                }
+            }
             let (mut stretched, mut out) = (vec![], vec![]);
-            match self.line.audio.try_recv() {
-                Ok(chunk) => {
-                    self.stretcher.push(&chunk, &mut stretched);
-                    self.resampler.process(&stretched, &mut out);
-                }
-                Err(TryRecvError::Empty) => return,
-                Err(TryRecvError::Disconnected) => {
-                    self.stretcher.finish(&mut stretched);
-                    self.resampler.process(&stretched, &mut out);
-                    self.resampler.finish(&mut out);
-                    self.complete = true;
-                }
+            let next: Vec<f32> = self.received.drain(..piece.min(self.received.len())).collect();
+            self.stretcher.push(&next, &mut stretched);
+            if self.complete {
+                self.stretcher.finish(&mut stretched);
+            }
+            self.resampler.process(&stretched, &mut out);
+            if self.complete {
+                self.resampler.finish(&mut out);
             }
             self.ready.extend(out);
         }
@@ -285,6 +304,15 @@ struct Queue {
 impl Queue {
     fn push(&mut self, line: VoiceLine) {
         self.waiting.push_back(line);
+    }
+
+    /// For the line that is being spoken, or is spoken next.
+    fn set_speed(&mut self, speed: f32) {
+        match (&mut self.active, self.waiting.front_mut()) {
+            (Some(active), _) => active.set_speed(speed),
+            (None, Some(line)) => line.speed = speed,
+            (None, None) => {}
+        }
     }
 
     fn is_idle(&self) -> bool {
@@ -455,6 +483,33 @@ mod tests {
         };
         assert!((seconds(1.0) - 1.0).abs() < 0.03);
         assert!((seconds(1.35) - 1.0 / 1.35).abs() < 0.05);
+    }
+
+    #[test]
+    fn a_line_gets_faster_while_it_is_spoken() {
+        // The whole line has arrived at once, as from a voice on this computer.
+        let voice = sine(200.0, 0.5, 24_000, 3.0);
+        let mut q = Queue::default();
+        let (tx, l) = line(1, 24_000, 1.0);
+        tx.send(voice.clone()).unwrap();
+        drop(tx);
+        q.push(l);
+        let mut out = play(&mut q, RATE as usize).0;
+        q.set_speed(1.35);
+        out.extend(play(&mut q, 3 * RATE as usize).0);
+        let seconds = out.iter().rposition(|s| s.abs() > 0.01).unwrap() as f32 / RATE as f32;
+        assert!((seconds - (1.0 + 2.0 / 1.35)).abs() < 0.06, "{seconds} s");
+        assert!(roughness(&out) < 1.3 * roughness(&sine(200.0, 0.5, RATE, 0.1)), "the voice clicks");
+
+        // A speed that comes before the first sound counts from the beginning.
+        let (tx, l) = line(2, 24_000, 1.0);
+        tx.send(voice).unwrap();
+        drop(tx);
+        q.push(l);
+        q.set_speed(1.5);
+        let out = play(&mut q, 3 * RATE as usize).0;
+        let seconds = out.iter().rposition(|s| s.abs() > 0.01).unwrap() as f32 / RATE as f32;
+        assert!((seconds - 2.0).abs() < 0.06, "{seconds} s");
     }
 
     #[test]
