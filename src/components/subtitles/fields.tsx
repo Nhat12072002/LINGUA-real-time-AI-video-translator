@@ -6,6 +6,8 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Select } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { interfaceLanguage, type Message, msg, t, tr } from "@/i18n";
+import { formatNumber } from "@/lib/format";
 import { useSection } from "@/stores/settings";
 import type { SubtitleAlign, SubtitleSettings } from "@/types";
 import { drawnWeight, FONT_SIZE, FONTS, WEIGHT_NAMES, weightsOf } from "./appearance";
@@ -51,23 +53,26 @@ function LiveSlider({ name, label, description, compact, unit = 1, ...slider }: 
   );
 }
 
-const pixels = (value: number) => `${value} px`;
-const percent = (value: number) => `${value}%`;
-const seconds = (value: number) => (value === 0 ? "None" : `${value.toFixed(1)} s`);
+const pixels = (value: number) => t("{pixels} px", { pixels: formatNumber(value) });
+const percent = (value: number) => t("{percent}%", { percent: value });
+const seconds = (value: number) =>
+  value === 0
+    ? t("None")
+    : t("{seconds} s", { seconds: value.toLocaleString(interfaceLanguage(), { minimumFractionDigits: 1 }) });
 
 export const FontSizeSetting = ({ compact }: CompactProps) => (
-  <LiveSlider compact={compact} name="fontSize" label="Text size" {...FONT_SIZE} format={pixels} />
+  <LiveSlider compact={compact} name="fontSize" label={t("Text size")} {...FONT_SIZE} format={pixels} />
 );
 
 export const OutlineWidthSetting = () => (
   <LiveSlider
     name="outlineWidth"
-    label="Outline"
-    description="Keeps the letters readable on a bright picture."
+    label={t("Outline")}
+    description={t("Keeps the letters readable on a bright picture.")}
     min={0}
     max={6}
     step={0.5}
-    format={(value) => (value === 0 ? "None" : pixels(value))}
+    format={(value) => (value === 0 ? t("None") : pixels(value))}
   />
 );
 
@@ -75,21 +80,21 @@ export const BackgroundOpacitySetting = ({ compact }: CompactProps) => (
   <LiveSlider
     compact={compact}
     name="backgroundOpacity"
-    label="Background"
-    description="How much the box behind the text covers the video."
+    label={t("Background")}
+    description={t("How much the box behind the text covers the video.")}
     min={0}
     max={100}
     step={5}
     unit={0.01}
-    format={(value) => (value === 0 ? "None" : percent(value))}
+    format={(value) => (value === 0 ? t("None") : percent(value))}
   />
 );
 
 export const WidthSetting = () => (
   <LiveSlider
     name="maxWidth"
-    label="Longest line"
-    description="Part of the subtitle window that a line may fill."
+    label={t("Longest line")}
+    description={t("Part of the subtitle window that a line may fill.")}
     min={40}
     max={100}
     format={percent}
@@ -100,8 +105,8 @@ export const DelaySetting = ({ compact }: CompactProps) => (
   <LiveSlider
     compact={compact}
     name="delayMs"
-    label="Delay"
-    description="Waits before a subtitle appears. Helps when the video is behind its sound."
+    label={t("Delay")}
+    description={t("Waits before a subtitle appears. Helps when the video is behind its sound.")}
     min={0}
     max={5}
     step={0.1}
@@ -113,8 +118,8 @@ export const DelaySetting = ({ compact }: CompactProps) => (
 export const HoldSetting = () => (
   <LiveSlider
     name="holdMs"
-    label="Stay on screen"
-    description="How long the last subtitle stays when nobody speaks."
+    label={t("Stay on screen")}
+    description={t("How long the last subtitle stays when nobody speaks.")}
     min={1}
     max={15}
     step={0.5}
@@ -127,15 +132,15 @@ const known = (family: string) => FONTS.some((font) => font.family === family);
 
 export function FontSetting() {
   const [{ fontFamily, fontWeight }, setSubtitles] = useSubtitles();
-  const fonts = known(fontFamily) ? FONTS : [...FONTS, { family: fontFamily, description: "Your own choice" }];
+  const fonts = known(fontFamily) ? FONTS : [...FONTS, { family: fontFamily, description: msg("Your own choice") }];
   return (
-    <Setting label="Font" description="All of them have every Vietnamese letter.">
+    <Setting label={t("Font")} description={t("All of them have every Vietnamese letter.")}>
       <Select
         value={fontFamily}
         options={fonts.map(({ family, description }) => ({
           value: family,
           label: family,
-          description,
+          description: tr(description),
           icon: (
             <span aria-hidden className="w-5 text-center text-md" style={{ fontFamily: `"${family}"` }}>
               Aa
@@ -152,10 +157,13 @@ export function FontSetting() {
 export function WeightSetting() {
   const [{ fontFamily, fontWeight }, setSubtitles] = useSubtitles();
   return (
-    <Setting label="Weight">
+    <Setting label={t("Weight")}>
       <Select
         value={drawnWeight(fontFamily, fontWeight)}
-        options={weightsOf(fontFamily).map((weight) => ({ value: weight, label: WEIGHT_NAMES[weight] ?? String(weight) }))}
+        options={weightsOf(fontFamily).map((weight) => {
+          const name = WEIGHT_NAMES[weight];
+          return { value: weight, label: name ? tr(name) : String(weight) };
+        })}
         onChange={(weight) => void setSubtitles({ fontWeight: weight })}
       />
     </Setting>
@@ -164,21 +172,21 @@ export function WeightSetting() {
 
 type ColorName = "textColor" | "originalColor" | "outlineColor" | "backgroundColor";
 
-const COLORS: Record<ColorName, { label: string; presets: readonly string[] }> = {
-  textColor: { label: "Translation colour", presets: ["#FFFFFF", "#FFE27A", "#A8F0E6", "#10131B"] },
-  originalColor: { label: "Original colour", presets: ["#C9CEDA", "#F1EDE2", "#FFE600", "#3B4355"] },
-  outlineColor: { label: "Outline colour", presets: ["#000000", "#1A1D26", "#FFFFFF"] },
-  backgroundColor: { label: "Background colour", presets: ["#0B0D12", "#000000", "#1D2440", "#EEF1F8"] },
+const COLORS: Record<ColorName, { label: Message; presets: readonly string[] }> = {
+  textColor: { label: msg("Translation colour"), presets: ["#FFFFFF", "#FFE27A", "#A8F0E6", "#10131B"] },
+  originalColor: { label: msg("Original colour"), presets: ["#C9CEDA", "#F1EDE2", "#FFE600", "#3B4355"] },
+  outlineColor: { label: msg("Outline colour"), presets: ["#000000", "#1A1D26", "#FFFFFF"] },
+  backgroundColor: { label: msg("Background colour"), presets: ["#0B0D12", "#000000", "#1D2440", "#EEF1F8"] },
 };
 
 export function ColorSetting({ name }: { name: ColorName }) {
   const [subtitles, setSubtitles] = useSubtitles();
   const { label, presets } = COLORS[name];
   const useless =
-    (name === "outlineColor" && subtitles.outlineWidth === 0 && "There is no outline right now.") ||
-    (name === "backgroundColor" && subtitles.backgroundOpacity === 0 && "There is no background right now.");
+    (name === "outlineColor" && subtitles.outlineWidth === 0 && t("There is no outline right now.")) ||
+    (name === "backgroundColor" && subtitles.backgroundOpacity === 0 && t("There is no background right now."));
   return (
-    <Setting label={label} note={useless}>
+    <Setting label={tr(label)} note={useless}>
       <ColorField
         value={subtitles[name]}
         presets={presets}
@@ -189,17 +197,21 @@ export function ColorSetting({ name }: { name: ColorName }) {
   );
 }
 
-const ALIGNMENTS: { value: SubtitleAlign; label: string }[] = [
-  { value: "left", label: "Left" },
-  { value: "center", label: "Centre" },
-  { value: "right", label: "Right" },
+const ALIGNMENTS: { value: SubtitleAlign; label: Message }[] = [
+  { value: "left", label: msg("Left") },
+  { value: "center", label: msg("Centre") },
+  { value: "right", label: msg("Right") },
 ];
 
 export function AlignSetting() {
   const [{ align }, setSubtitles] = useSubtitles();
   return (
-    <Setting label="Alignment">
-      <SegmentedControl value={align} options={ALIGNMENTS} onChange={(next) => void setSubtitles({ align: next })} />
+    <Setting label={t("Alignment")}>
+      <SegmentedControl
+        value={align}
+        options={ALIGNMENTS.map(({ value, label }) => ({ value, label: tr(label) }))}
+        onChange={(next) => void setSubtitles({ align: next })}
+      />
     </Setting>
   );
 }
@@ -210,8 +222,8 @@ export function LinesSetting() {
   const [{ maxLines }, setSubtitles] = useSubtitles();
   return (
     <Setting
-      label="Lines for each language"
-      description="A longer text gets a little smaller first. Then only its end is shown."
+      label={t("Lines for each language")}
+      description={t("A longer text gets a little smaller first. Then only its end is shown.")}
     >
       <SegmentedControl
         value={String(maxLines)}
@@ -225,12 +237,12 @@ export function LinesSetting() {
 export function OrderSetting({ compact }: CompactProps) {
   const [{ translationFirst }, setSubtitles] = useSubtitles();
   return (
-    <Setting compact={compact} label="On top" description="Which language comes first when both are shown.">
+    <Setting compact={compact} label={t("On top")} description={t("Which language comes first when both are shown.")}>
       <SegmentedControl
         value={translationFirst ? "translation" : "original"}
         options={[
-          { value: "translation", label: "Translation" },
-          { value: "original", label: "Original" },
+          { value: "translation", label: t("Translation##the translated text") },
+          { value: "original", label: t("Original") },
         ]}
         onChange={(first) => void setSubtitles({ translationFirst: first === "translation" })}
         size={compact ? "sm" : "md"}
@@ -246,8 +258,8 @@ export function SpeakerNamesSetting({ compact }: CompactProps) {
     <Setting
       compact={compact}
       inline
-      label="Speaker names"
-      description="Shows who is speaking above each subtitle, when LINGUA can tell."
+      label={t("Speaker names")}
+      description={t("Shows who is speaking above each subtitle, when LINGUA can tell.")}
     >
       <Switch checked={showSpeakers} onChange={(on) => void setSubtitles({ showSpeakers: on })} />
     </Setting>

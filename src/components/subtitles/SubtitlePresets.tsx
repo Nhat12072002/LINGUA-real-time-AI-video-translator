@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { ChoiceCards } from "@/components/controls/choice-cards";
+import { t, tr } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { showNotice } from "@/lib/notify";
 import { sampleLine } from "@/overlay/samples";
@@ -16,8 +17,8 @@ const CUSTOM = "custom";
 export function applyLook(before: Partial<SubtitleSettings>, change: Partial<SubtitleSettings>, title: string) {
   void updateSection("subtitles", change);
   showNotice(
-    { level: "info", title, message: "The look you had was replaced.", code: null },
-    { label: "Undo", onClick: () => void updateSection("subtitles", before) },
+    { level: "info", title, message: t("The look you had was replaced."), code: null },
+    { label: t("Undo"), onClick: () => void updateSection("subtitles", before) },
   );
 }
 
@@ -26,7 +27,7 @@ export function choosePreset(before: SubtitleSettings, id: string) {
   if (!preset) return;
   if (presetOf(before)) void updateSection("subtitles", preset.look);
   // A size that is changed later must survive the undo.
-  else applyLook(lookOf(before), preset.look, `${preset.name} is on`);
+  else applyLook(lookOf(before), preset.look, t("{preset} is on", { preset: tr(preset.name) }));
 }
 
 /** Finished looks as small pictures, drawn by the same component as the subtitle window. */
@@ -41,13 +42,13 @@ export function SubtitlePresets({ className }: { className?: string }) {
   const active = presetOf(shown);
   const pictures = PRESETS.map(({ id, name, look }) => ({
     value: id,
-    label: name,
+    label: tr(name),
     picture: <Picture line={line} settings={look} />,
   }));
-  const own = { value: CUSTOM, label: "Custom", picture: <Picture line={line} settings={shown} /> };
+  const own = { value: CUSTOM, label: t("Custom"), picture: <Picture line={line} settings={shown} /> };
   return (
     <ChoiceCards
-      label="Preset"
+      label={t("Preset")}
       value={active?.id ?? CUSTOM}
       onChange={(id) => choosePreset(settings.subtitles, id)}
       // "Custom" is a state and not a choice, so it exists only while no preset fits.

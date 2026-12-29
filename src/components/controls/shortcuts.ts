@@ -1,4 +1,5 @@
 /** Names, defaults and rules of the global shortcuts. */
+import { type Message, msg, t } from "@/i18n";
 import type { Shortcut, ShortcutAction } from "@/types";
 
 /** The same values as in the backend. A test compares them. */
@@ -10,17 +11,17 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, string> = {
   toggle_overlay_lock: "Ctrl+Shift+K",
 };
 
-export const SHORTCUT_TEXTS: Record<ShortcutAction, { label: string; description: string }> = {
-  toggle_listening: { label: "Start or stop listening", description: "The same as the start button." },
+export const SHORTCUT_TEXTS: Record<ShortcutAction, { label: Message; description: Message }> = {
+  toggle_listening: { label: msg("Start or stop listening"), description: msg("The same as the start button.") },
   toggle_dual_subtitles: {
-    label: "Original subtitles on or off",
-    description: "Changes between both languages and the translation alone.",
+    label: msg("Original subtitles on or off"),
+    description: msg("Changes between both languages and the translation alone."),
   },
-  toggle_overlay: { label: "Show or hide the subtitle window", description: "Listening goes on meanwhile." },
-  cycle_mode: { label: "Next mode", description: "Subtitles, then voice, then both." },
+  toggle_overlay: { label: msg("Show or hide the subtitle window"), description: msg("Listening goes on meanwhile.") },
+  cycle_mode: { label: msg("Next mode"), description: msg("Subtitles, then voice, then both.") },
   toggle_overlay_lock: {
-    label: "Lock or unlock the subtitle window",
-    description: "Also the way back when it lets clicks through.",
+    label: msg("Lock or unlock the subtitle window"),
+    description: msg("Also the way back when it lets clicks through."),
   },
 };
 
@@ -91,12 +92,12 @@ export type Reading =
 /** What a pressed key means while a shortcut is recorded. */
 export function readKeys(press: KeyPress): Reading {
   if (MODIFIERS.has(press.key)) return { type: "incomplete" };
-  if (press.metaKey) return refuse("Windows needs the Windows key for itself. Use Ctrl or Alt.");
+  if (press.metaKey) return refuse(t("Windows needs the Windows key for itself. Use Ctrl or Alt."));
   const name = KEY_NAMES.get(press.keyCode);
-  if (!name) return refuse("This key cannot be used. Try a letter, a digit or F1 to F24.");
+  if (!name) return refuse(t("This key cannot be used. Try a letter, a digit or F1 to F24."));
   // A global shortcut takes the key away from every other program, so typing has to stay possible.
   if (!press.ctrlKey && !press.altKey && !/^F\d/.test(name)) {
-    return refuse(`Hold Ctrl or Alt as well. ${name} alone would not work in other programs any more.`);
+    return refuse(t("Hold Ctrl or Alt as well. {key} alone would not work in other programs any more.", { key: name }));
   }
   return { type: "complete", keys: [...heldModifiers(press), name].join("+") };
 }

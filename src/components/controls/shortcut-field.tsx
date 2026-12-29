@@ -6,6 +6,8 @@ import { controlLook } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
 import { SettingRow } from "@/components/ui/panel";
 import { Spinner } from "@/components/ui/spinner";
+import { sentences, t, tr } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { cn } from "@/lib/cn";
 import { ipc, toAppError } from "@/lib/ipc";
 import { getBackend } from "@/stores/backend";
@@ -30,7 +32,7 @@ async function saveKeys(action: ShortcutAction, keys: string): Promise<string | 
     return null;
   } catch (problem) {
     const { message, hint } = toAppError(problem);
-    return hint ? `${message} ${hint}` : message;
+    return sentences(fromBackend(message), fromBackend(hint));
   }
 }
 
@@ -46,7 +48,8 @@ export function ShortcutRow({ action }: { action: ShortcutAction }) {
   const change = async (next: string): Promise<boolean> => {
     const other = next && usedBy(shortcuts, action, next);
     if (other) {
-      setError(`${next} already belongs to “${SHORTCUT_TEXTS[other].label}”.`);
+      const shortcut = tr(SHORTCUT_TEXTS[other].label);
+      setError(t("{keys} already belongs to “{shortcut}”.", { keys: next, shortcut }));
       return false;
     }
     setSaving(true);
@@ -57,20 +60,24 @@ export function ShortcutRow({ action }: { action: ShortcutAction }) {
   };
 
   return (
-    <SettingRow label={label} description={description} error={error}>
+    <SettingRow label={tr(label)} description={tr(description)} error={error}>
       <div className="flex items-center gap-1">
         <ShortcutField keys={keys} saving={saving} onChange={change} onProblem={setError} />
         <IconButton
           icon={RotateCcw}
           size="sm"
-          label={keys === DEFAULT_SHORTCUTS[action] ? "This is the default" : `Reset to ${DEFAULT_SHORTCUTS[action]}`}
+          label={
+            keys === DEFAULT_SHORTCUTS[action]
+              ? t("This is the default")
+              : t("Reset to {keys}", { keys: DEFAULT_SHORTCUTS[action] })
+          }
           disabled={saving || keys === DEFAULT_SHORTCUTS[action]}
           onClick={() => void change(DEFAULT_SHORTCUTS[action])}
         />
         <IconButton
           icon={X}
           size="sm"
-          label={keys ? "Switch this shortcut off" : "This shortcut is off"}
+          label={keys ? t("Switch this shortcut off") : t("This shortcut is off")}
           disabled={saving || !keys}
           onClick={() => void change("")}
         />
@@ -146,14 +153,14 @@ function ShortcutField({ keys, saving, onChange, onProblem }: FieldProps) {
         recording && "border-accent bg-accent/8 aria-invalid:border-accent",
       )}
     >
-      {saving && <Spinner label="Saving" />}
+      {saving && <Spinner label={t("Saving")} />}
       {!saving && recording && (
         <>
           {held.length > 0 && <Kbd keys={held.join("+")} />}
-          <span className="text-accent text-xs">{held.length > 0 ? "+ a key" : "Press the keys"}</span>
+          <span className="text-accent text-xs">{held.length > 0 ? t("+ a key") : t("Press the keys")}</span>
         </>
       )}
-      {!saving && !recording && (keys ? <Kbd keys={keys} /> : <span className="text-ink-3">Off</span>)}
+      {!saving && !recording && (keys ? <Kbd keys={keys} /> : <span className="text-ink-3">{t("Off")}</span>)}
     </button>
   );
 }

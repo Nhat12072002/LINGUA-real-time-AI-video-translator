@@ -1,6 +1,8 @@
 import { AudioLines, Captions, type LucideIcon, MessagesSquare } from "lucide-react";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
+import { type Message, msg, t, tr } from "@/i18n";
+import { inSentence } from "@/i18n/names";
 import { useLanguage } from "@/stores/hooks";
 import { useSection, useSettings } from "@/stores/settings";
 import type { OperatingMode, OutputFeatures } from "@/types";
@@ -8,24 +10,24 @@ import { ChoiceCards } from "./choice-cards";
 import { isLastOne, modeOf, withMode } from "./mode";
 import { type CompactProps, Setting } from "./setting";
 
-const MODES: { value: OperatingMode; label: string; icon: LucideIcon; description: string }[] = [
+const MODES: { value: OperatingMode; label: Message; icon: LucideIcon; description: Message }[] = [
   {
     value: "live_subtitles",
-    label: "Subtitles",
+    label: msg("Subtitles"),
     icon: Captions,
-    description: "Read along in a window above the video.",
+    description: msg("Read along in a window above the video."),
   },
   {
     value: "voice_dubbing",
-    label: "Voice",
+    label: msg("Voice"),
     icon: AudioLines,
-    description: "Hear the translation instead of reading it.",
+    description: msg("Hear the translation instead of reading it."),
   },
   {
     value: "subtitles_and_voice",
-    label: "Both",
+    label: msg("Both"),
     icon: MessagesSquare,
-    description: "Hear the translation and read along.",
+    description: msg("Hear the translation and read along."),
   },
 ];
 
@@ -38,12 +40,24 @@ export function ModeControl({ compact }: CompactProps) {
   const language = useLanguage(useSettings((settings) => settings.translation.targetLanguage));
   const mode = modeOf(features);
   const setMode = (next: OperatingMode) => void setFeatures(withMode(features, next));
-  const target = language?.name ?? "the target language";
+  const target = language ? inSentence(language.name) : t("the target language");
 
   const results: { name: keyof OutputFeatures; label: string; description: string }[] = [
-    { name: "originalSubtitles", label: "Original subtitles", description: "What is said, in the language of the video." },
-    { name: "translatedSubtitles", label: "Translated subtitles", description: `What is said, in ${target}.` },
-    { name: "voice", label: "Translated voice", description: `LINGUA speaks the translation in ${target}.` },
+    {
+      name: "originalSubtitles",
+      label: t("Original subtitles"),
+      description: t("What is said, in the language of the video."),
+    },
+    {
+      name: "translatedSubtitles",
+      label: t("Translated subtitles"),
+      description: t("What is said, in {language}.", { language: target }),
+    },
+    {
+      name: "voice",
+      label: t("Translated voice"),
+      description: t("LINGUA speaks the translation in {language}.", { language: target }),
+    },
   ];
   const switches = results.map(({ name, label, description }) => {
     const last = isLastOne(features, name);
@@ -54,7 +68,7 @@ export function ModeControl({ compact }: CompactProps) {
         inline
         label={label}
         description={description}
-        note={last && "The last one stays on. Switch on another one first."}
+        note={last && t("The last one stays on. Switch on another one first.")}
       >
         <Switch checked={features[name]} disabled={last} onChange={(on) => void setFeatures({ [name]: on })} />
       </Setting>
@@ -65,9 +79,9 @@ export function ModeControl({ compact }: CompactProps) {
     return (
       <div className="flex flex-col gap-3">
         <SegmentedControl
-          label="Mode"
+          label={t("Mode")}
           value={mode}
-          options={MODES.map(({ value, label }) => ({ value, label }))}
+          options={MODES.map(({ value, label }) => ({ value, label: tr(label) }))}
           onChange={setMode}
           size="sm"
           stretch
@@ -80,13 +94,13 @@ export function ModeControl({ compact }: CompactProps) {
     <>
       <div className="border-line border-b p-5">
         <ChoiceCards
-          label="Mode"
+          label={t("Mode")}
           value={mode}
           onChange={setMode}
           options={MODES.map(({ icon: Icon, value, label, description }) => ({
             value,
-            label,
-            description,
+            label: tr(label),
+            description: tr(description),
             picture: <Icon className="size-5" aria-hidden />,
           }))}
           className="grid-cols-3"

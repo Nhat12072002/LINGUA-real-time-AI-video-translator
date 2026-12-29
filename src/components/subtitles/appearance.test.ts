@@ -5,11 +5,11 @@ import { DEFAULT_SUBTITLES, drawnWeight, FONTS, isDefault, PRESETS, presetOf, WE
 it("has the defaults of the backend", () => {
   // Compared like in the application, because the backend keeps fractions with less precision.
   expect(isDefault(defaultSettings().subtitles)).toBe(true);
-  expect(presetOf(DEFAULT_SUBTITLES)?.name).toBe("Classic");
+  expect(presetOf(DEFAULT_SUBTITLES)?.id).toBe("classic");
 });
 
 describe("presets", () => {
-  it.each(PRESETS)("$name uses a font and a weight that exist", ({ look }) => {
+  it.each(PRESETS)("$id uses a font and a weight that exist", ({ look }) => {
     expect(FONTS.map((font) => font.family)).toContain(look.fontFamily);
     expect(drawnWeight(look.fontFamily, look.fontWeight)).toBe(look.fontWeight);
   });

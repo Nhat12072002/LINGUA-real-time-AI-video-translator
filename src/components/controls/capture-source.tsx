@@ -5,6 +5,8 @@ import { Badge } from "@/components/ui/badge";
 import { FieldBoundary, useFieldProps } from "@/components/ui/field";
 import { controlLook } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/progress";
+import { sentenceGap, t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { cn } from "@/lib/cn";
 import type { AsyncData } from "@/lib/useAsync";
 import { useBackend } from "@/stores/backend";
@@ -26,19 +28,19 @@ interface Choice {
   isDefault?: boolean;
 }
 
-const ALL: Choice = {
+const allApplications = (): Choice => ({
   key: "system",
   source: { type: "system" },
   icon: <LayoutGrid aria-hidden />,
-  label: "All applications",
-  detail: "Everything this computer plays",
-};
+  label: t("All applications"),
+  detail: t("Everything this computer plays"),
+});
 
 function describeApp({ peak, muted, volume, deviceName }: AudioApp): ReactNode {
   // Windows applies the volume of an application before LINGUA can hear it.
-  if (muted || volume === 0) return <Caution>Muted in Windows, so LINGUA cannot hear it</Caution>;
-  if (peak === 0) return "Silent right now";
-  return deviceName ? `Playing on ${deviceName}` : "Playing";
+  if (muted || volume === 0) return <Caution>{t("Muted in Windows, so LINGUA cannot hear it")}</Caution>;
+  if (peak === 0) return t("Silent right now");
+  return deviceName ? t("Playing on {device}", { device: deviceName }) : t("Playing");
 }
 
 const fromApp = (app: AudioApp): Choice => ({
@@ -54,7 +56,7 @@ function appChoices(apps: readonly AudioApp[], source: CaptureSource): Choice[] 
   if (source.type !== "application" || findApp(apps, source)) return choices;
   // The saved choice stays visible, also while the application is closed.
   const gone = { key: "app:gone", source, icon: <AppIcon icon={null} />, label: source.name };
-  return [{ ...gone, detail: "Not open, or it has not played anything yet" }, ...choices];
+  return [{ ...gone, detail: t("Not open, or it has not played anything yet") }, ...choices];
 }
 
 function deviceChoices(devices: readonly AudioDevice[], source: CaptureSource): Choice[] {
@@ -68,8 +70,8 @@ function deviceChoices(devices: readonly AudioDevice[], source: CaptureSource): 
       isDefault: device.isDefault,
     }));
   if (source.type !== "device" || choices.some(({ key }) => key === `device:${source.deviceId}`)) return choices;
-  const gone = { key: `device:${source.deviceId}`, source, icon: <Volume2 aria-hidden />, label: "Unknown device" };
-  return [{ ...gone, detail: "Not connected right now" }, ...choices];
+  const gone = { key: `device:${source.deviceId}`, source, icon: <Volume2 aria-hidden />, label: t("Unknown device") };
+  return [{ ...gone, detail: t("Not connected right now") }, ...choices];
 }
 
 function microphoneChoices(devices: readonly AudioDevice[], source: CaptureSource): Choice[] {
@@ -79,8 +81,8 @@ function microphoneChoices(devices: readonly AudioDevice[], source: CaptureSourc
     key: "microphone",
     source: { type: "microphone", deviceId: null },
     icon,
-    label: "Default microphone",
-    detail: microphones.find((device) => device.isDefault)?.name ?? "The one that is chosen in Windows",
+    label: t("Default microphone"),
+    detail: microphones.find((device) => device.isDefault)?.name ?? t("The one that is chosen in Windows"),
   };
   const choices = microphones.map(({ id, name }): Choice => ({
     key: `microphone:${id}`,
@@ -90,14 +92,14 @@ function microphoneChoices(devices: readonly AudioDevice[], source: CaptureSourc
   }));
   const saved = source.type === "microphone" ? source.deviceId : null;
   const known = saved === null || choices.some(({ key }) => key === `microphone:${saved}`);
-  const gone = { key: `microphone:${saved}`, source, icon, label: "Unknown microphone" };
-  return [standard, ...(known ? [] : [{ ...gone, detail: "Not connected right now" }]), ...choices];
+  const gone = { key: `microphone:${saved}`, source, icon, label: t("Unknown microphone") };
+  return [standard, ...(known ? [] : [{ ...gone, detail: t("Not connected right now") }]), ...choices];
 }
 
 function keyOf(source: CaptureSource, apps: readonly AudioApp[]): string {
   switch (source.type) {
     case "system":
-      return ALL.key;
+      return "system";
     case "application":
       return `app:${findApp(apps, source)?.processId ?? "gone"}`;
     case "device":
@@ -111,13 +113,13 @@ function keyOf(source: CaptureSource, apps: readonly AudioApp[]): string {
 function provisional(source: CaptureSource): Pick<Choice, "icon" | "label"> {
   switch (source.type) {
     case "system":
-      return ALL;
+      return allApplications();
     case "application":
       return { icon: <AppIcon icon={null} />, label: source.name };
     case "device":
-      return { icon: <Volume2 aria-hidden />, label: "One playback device" };
+      return { icon: <Volume2 aria-hidden />, label: t("One playback device") };
     case "microphone":
-      return { icon: <Mic className="text-warning" aria-hidden />, label: "Microphone" };
+      return { icon: <Mic className="text-warning" aria-hidden />, label: t("Microphone") };
   }
 }
 
@@ -125,7 +127,7 @@ function provisional(source: CaptureSource): Pick<Choice, "icon" | "label"> {
 const useCaptureWarning = () => {
   const { active } = useSession();
   const warning = useBackend((backend) => backend.status.capture?.warning ?? null);
-  return active ? warning : null;
+  return active ? fromBackend(warning) : null;
 };
 
 /**
@@ -145,7 +147,8 @@ export function CaptureSourcePicker({ label, className }: { label?: string; clas
     devices: devices.data && deviceChoices(devices.data, source),
     microphones: devices.data && microphoneChoices(devices.data, source),
   };
-  const choices = [ALL, ...(groups.apps ?? []), ...(groups.devices ?? []), ...(groups.microphones ?? [])];
+  const all = allApplications();
+  const choices = [all, ...(groups.apps ?? []), ...(groups.devices ?? []), ...(groups.microphones ?? [])];
   const selected = keyOf(source, apps.data ?? []);
   const shown = choices.find((choice) => choice.key === selected) ?? provisional(source);
   const name = field["aria-label"];
@@ -162,7 +165,7 @@ export function CaptureSourcePicker({ label, className }: { label?: string; clas
     >
       <Radix.Trigger
         {...field}
-        aria-label={name && `${name}: ${shown.label}`}
+        aria-label={name && t("{label}: {value}", { label: name, value: shown.label })}
         title={warning ?? undefined}
         className={cn(
           controlLook,
@@ -175,7 +178,7 @@ export function CaptureSourcePicker({ label, className }: { label?: string; clas
         {source.type === "microphone" && (
           // In a narrow place the name is more useful, and the icon says the same.
           <Badge tone="warning" className="hidden @xs:inline-flex">
-            Microphone
+            {t("Microphone")}
           </Badge>
         )}
         {warning && label && <TriangleAlert className="size-3.5 shrink-0 text-warning" aria-label={warning} />}
@@ -185,7 +188,7 @@ export function CaptureSourcePicker({ label, className }: { label?: string; clas
         <Radix.Content
           // The trigger has the id of its field, so Radix cannot name the list after it.
           aria-labelledby={undefined}
-          aria-label="Audio sources"
+          aria-label={t("Audio sources")}
           align="start"
           sideOffset={6}
           collisionPadding={8}
@@ -205,22 +208,22 @@ export function CaptureSourcePicker({ label, className }: { label?: string; clas
                 if (choice) void setAudio({ source: choice.source });
               }}
             >
-              <Row choice={ALL} />
+              <Row choice={all} />
               <Group
-                title="One application"
+                title={t("One application")}
                 choices={groups.apps}
                 request={apps}
-                empty="No application has played anything yet. Start the video, then open this list again."
+                empty={t("No application has played anything yet. Start the video, then open this list again.")}
               />
               <Group
-                title="One playback device"
+                title={t("One playback device")}
                 choices={groups.devices}
                 request={devices}
-                empty="Windows reports no playback device."
+                empty={t("Windows reports no playback device.")}
               />
               <Group
-                title="Microphone"
-                hint="Hears the room instead of the video"
+                title={t("Microphone")}
+                hint={t("Hears the room instead of the video")}
                 choices={groups.microphones}
                 request={devices}
               />
@@ -266,7 +269,9 @@ const Failure = ({ error, onRetry }: { error: AppError; onRetry: () => void }) =
     <p role="alert" className="flex gap-2.5 px-2.5 pt-0.5 pb-1 text-xs">
       <CircleAlert className="mt-px size-4 shrink-0 text-danger" aria-hidden />
       <span className="min-w-0">
-        {error.message} <span className="text-ink-2">{error.hint}</span>
+        {fromBackend(error.message)}
+        {sentenceGap()}
+        <span className="text-ink-2">{fromBackend(error.hint)}</span>
       </span>
     </p>
     <Radix.Item
@@ -277,7 +282,7 @@ const Failure = ({ error, onRetry }: { error: AppError; onRetry: () => void }) =
       className="flex min-h-8 select-none items-center gap-2.5 rounded-md px-2.5 text-sm outline-none data-highlighted:bg-hover"
     >
       <RotateCw className="size-4 text-ink-2" aria-hidden />
-      Try again
+      {t("Try again")}
     </Radix.Item>
   </>
 );
@@ -300,7 +305,7 @@ function Row({ choice: { key, icon, label, detail, isDefault } }: { choice: Choi
       <span className="min-w-0 flex-1">
         <span className="flex items-center gap-2">
           <span className="truncate">{label}</span>
-          {isDefault && <Badge>Default</Badge>}
+          {isDefault && <Badge>{t("Default")}</Badge>}
         </span>
         {detail && <span className="block truncate text-ink-3 text-xs">{detail}</span>}
       </span>
@@ -314,13 +319,15 @@ function Row({ choice: { key, icon, label, detail, isDefault } }: { choice: Choi
 function explain(source: CaptureSource): string {
   switch (source.type) {
     case "system":
-      return "Everything this computer plays, on every device. LINGUA leaves out its own voice.";
+      return t("Everything this computer plays, on every device. LINGUA leaves out its own voice.");
     case "application":
-      return `Only ${source.name}. Every other sound is ignored.`;
+      return t("Only {application}. Every other sound is ignored.", { application: source.name });
     case "device":
-      return "Everything that plays on this device. If LINGUA speaks on the same device, it listens to all applications instead, so that it does not hear itself.";
+      return t(
+        "Everything that plays on this device. If LINGUA speaks on the same device, it listens to all applications instead, so that it does not hear itself.",
+      );
     case "microphone":
-      return "Your voice and everything else in the room. LINGUA does not listen while it speaks itself.";
+      return t("Your voice and everything else in the room. LINGUA does not listen while it speaks itself.");
   }
 }
 
@@ -331,7 +338,7 @@ export function CaptureSourceSetting({ compact }: CompactProps) {
   return (
     <Setting
       compact={compact}
-      label="Listen to"
+      label={t("Listen to")}
       description={explain(source)}
       note={warning && <Caution>{warning}</Caution>}
       stacked
