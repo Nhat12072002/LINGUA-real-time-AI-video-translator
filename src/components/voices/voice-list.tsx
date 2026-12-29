@@ -1,10 +1,13 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Check, Search, WandSparkles } from "lucide-react";
 import { type KeyboardEvent, useEffect, useId, useMemo, useRef, useState } from "react";
+import { connectionName } from "@/components/providers/services";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Kbd } from "@/components/ui/kbd";
 import { Skeleton } from "@/components/ui/progress";
+import { t } from "@/i18n";
+import { inSentence } from "@/i18n/names";
 import { cn } from "@/lib/cn";
 import { fold } from "@/lib/text";
 import { useBackend } from "@/stores/backend";
@@ -66,8 +69,10 @@ function toItems(voices: readonly Voice[], connections: readonly Connection[], f
   const isFavorite = (voice: Voice) => favorites.has(voiceKey(voice));
   const others = voices.filter((voice) => !isFavorite(voice));
   return [
-    ...group("Favourites", voices.filter(isFavorite)),
-    ...connections.flatMap(({ id, name }) => group(name, others.filter((voice) => voice.connectionId === id))),
+    ...group(t("Favourites"), voices.filter(isFavorite)),
+    ...connections.flatMap((connection) =>
+      group(connectionName(connection), others.filter((voice) => voice.connectionId === connection.id)),
+    ),
   ];
 }
 
@@ -190,14 +195,14 @@ export function VoiceList({ language, value, onChoose, automatic, connectionId, 
         <Search className="size-4 shrink-0 text-ink-3" aria-hidden />
         <input
           role="combobox"
-          aria-label="Search voices"
+          aria-label={t("Search voices")}
           aria-expanded
           aria-controls={listId}
           aria-activedescendant={optionId(current)}
           aria-autocomplete="list"
           autoComplete="off"
           spellCheck={false}
-          placeholder="Search voices"
+          placeholder={t("Search voices")}
           value={query}
           onChange={(event) => {
             setQuery(event.target.value);
@@ -218,7 +223,7 @@ export function VoiceList({ language, value, onChoose, automatic, connectionId, 
         ref={scroller}
         id={listId}
         role="listbox"
-        aria-label="Voices"
+        aria-label={t("Voices")}
         aria-busy={loading}
         className={cn("min-h-0 flex-1 overflow-y-auto px-1", items.length === 0 && "hidden")}
       >
@@ -276,11 +281,11 @@ export function VoiceList({ language, value, onChoose, automatic, connectionId, 
         {voice ? (
           <>
             <span className="flex items-center gap-1.5">
-              <Kbd keys="Ctrl+Enter" /> {voice.installed ? (sample === "idle" ? "Listen" : "Stop") : "Download"}
+              <Kbd keys="Ctrl+Enter" /> {voice.installed ? (sample === "idle" ? t("Listen") : t("Stop")) : t("Download")}
             </span>
             {current?.type === "voice" && (
               <span className="flex items-center gap-1.5">
-                <Kbd keys="Ctrl+D" /> Favourite
+                <Kbd keys="Ctrl+D" /> {t("Favourite")}
               </span>
             )}
           </>
@@ -308,9 +313,12 @@ function AutomaticRow({ language, selected, meaning }: { language: string; selec
         <WandSparkles className="size-4" aria-hidden />
       </span>
       <div className="min-w-0 flex-1">
-        <p className="text-sm">Automatic</p>
+        <p className="text-sm">{t("Automatic")}</p>
         <p className="truncate text-2xs text-ink-3">
-          {meaning ?? (voice ? `LINGUA chooses, now ${voice.name}` : `LINGUA chooses a voice of ${provider}`)}
+          {meaning ??
+            (voice
+              ? t("LINGUA chooses, now {name}", { name: voice.name })
+              : t("LINGUA chooses a voice of {provider}", { provider }))}
         </p>
       </div>
       <SelectedMark visible={selected} />
@@ -321,14 +329,16 @@ function AutomaticRow({ language, selected, meaning }: { language: string; selec
 /** Says that an id can be typed. Nobody would try that without being told. */
 function TypedHint({ servers, connectionId }: { servers: readonly Connection[]; connectionId?: string }) {
   const [server, another] = servers.filter(({ id }) => connectionId === undefined || id === connectionId);
-  if (!server) return "Choose a voice, or let LINGUA choose";
-  return `For ${another ? "your servers" : server.name} you can also type the id of a voice`;
+  if (!server) return t("Choose a voice, or let LINGUA choose");
+  return another
+    ? t("For your servers you can also type the id of a voice")
+    : t("For {server} you can also type the id of a voice", { server: server.name });
 }
 
 function LoadingRows() {
   return (
     <div role="status" className="fade-in fill-mode-backwards animate-in space-y-3 p-3 delay-300">
-      <span className="sr-only">Loading the voices</span>
+      <span className="sr-only">{t("Loading the voices")}</span>
       {[40, 55, 35, 50].map((width) => (
         <div key={width} className="flex items-center gap-2.5">
           <Skeleton className="size-7 rounded-full" />
@@ -343,15 +353,19 @@ function LoadingRows() {
 }
 
 function NoVoices({ language, connectionId, query, loading }: { language: string; connectionId?: string; query: string; loading: boolean }) {
-  const name = useLanguage(language)?.name ?? language;
+  const name = inSentence(useLanguage(language)?.name ?? language);
   const provider = useProviderName(connectionId ?? "");
-  if (query) return <p className="px-6 py-8 text-center text-ink-2">No voice matches “{query}”</p>;
+  if (query) return <p className="px-6 py-8 text-center text-ink-2">{t("No voice matches “{query}”", { query })}</p>;
   if (loading) return <LoadingRows />;
   return (
     <div className="flex flex-col items-center gap-3 px-6 py-7 text-center text-ink-2">
-      <p className="text-balance">{connectionId === undefined ? `No provider has a voice for ${name} yet.` : `${provider} has no voice for ${name}.`}</p>
+      <p className="text-balance">
+        {connectionId === undefined
+          ? t("No provider has a voice for {language} yet.", { language: name })
+          : t("{provider} has no voice for {language}.", { provider, language: name })}
+      </p>
       <Button size="sm" onClick={() => navigate({ page: "settings", section: "speech" })}>
-        Open voice providers
+        {t("Open voice providers")}
       </Button>
     </div>
   );

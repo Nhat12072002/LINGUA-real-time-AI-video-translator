@@ -1,5 +1,6 @@
 import { Star } from "lucide-react";
 import { IconButton } from "@/components/ui/button";
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { setFavoriteVoice } from "@/stores/voices";
 import type { Voice } from "@/types";
@@ -15,7 +16,7 @@ export function FavoriteButton({ voice, tabIndex, className }: FavoriteButtonPro
   return (
     <IconButton
       icon={Star}
-      label={favorite ? `Remove ${name} from favourites` : `Add ${name} to favourites`}
+      label={favorite ? t("Remove {name} from favourites", { name }) : t("Add {name} to favourites", { name })}
       pressed={favorite}
       size="sm"
       tabIndex={tabIndex}

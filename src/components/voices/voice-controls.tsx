@@ -5,6 +5,8 @@ import { FieldProvider, useFieldIds } from "@/components/ui/field";
 import { SettingRow } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
+import { interfaceLanguage, t } from "@/i18n";
+import { formatNumber } from "@/lib/format";
 import { useSection, useSettings } from "@/stores/settings";
 import type { DubbingSettings, VoiceTuning } from "@/types";
 import { toWords, useCurrentVoice, useSpeechService } from "./describe";
@@ -21,8 +23,11 @@ export const DEFAULT_TUNING: VoiceTuning = {
 };
 export const DEFAULT_PAUSE_MS = 120;
 
-const percent = (value: number) => `${Math.round(value * 100)}%`;
-const signed = (value: number) => (value > 0 ? `+${value}` : value < 0 ? `−${-value}` : "0");
+const percent = (value: number) => t("{percent}%", { percent: Math.round(value * 100) });
+const times = (value: number) =>
+  `${value.toLocaleString(interfaceLanguage(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×`;
+const signed = (value: number) =>
+  value > 0 ? `+${formatNumber(value)}` : value < 0 ? `−${formatNumber(-value)}` : "0";
 
 interface Control {
   name: string;
@@ -40,48 +45,56 @@ function useControls(language: string): Control[] {
 
   const controls: (Control | false | undefined)[] = [
     {
-      name: "Speed",
-      description: "How fast the voice speaks. Languages with long sentences may need a little more.",
-      control: (
-        <Slider value={tuning.speed} min={0.5} max={2} step={0.05} format={(v) => `${v.toFixed(2)}×`} onChange={(speed) => set({ speed })} />
-      ),
+      name: t("Speed"),
+      description: t("How fast the voice speaks. Languages with long sentences may need a little more."),
+      control: <Slider value={tuning.speed} min={0.5} max={2} step={0.05} format={times} onChange={(speed) => set({ speed })} />,
     },
     {
-      name: "Pitch",
-      description: "Makes the voice lower or higher, in semitones.",
+      name: t("Pitch"),
+      description: t("Makes the voice lower or higher, in semitones."),
       control: <Slider value={tuning.pitch} min={-6} max={6} step={0.5} format={signed} onChange={(pitch) => set({ pitch })} />,
     },
     {
-      name: "Volume",
-      description: "The volume of the voice, compared with the original sound.",
+      name: t("Volume"),
+      description: t("The volume of the voice, compared with the original sound."),
       control: <Slider value={tuning.volume} min={0} max={1.5} step={0.05} format={percent} onChange={(volume) => set({ volume })} />,
     },
     {
-      name: "Pause",
-      description: "Silence between two spoken lines. Long pauses make the voice fall behind the video.",
+      name: t("Pause"),
+      description: t("Silence between two spoken lines. Long pauses make the voice fall behind the video."),
       control: (
-        <Slider value={pauseMs} min={0} max={1500} step={20} format={(v) => `${v} ms`} onChange={(next) => void setDubbing({ pauseMs: next })} />
+        <Slider
+          value={pauseMs}
+          min={0}
+          max={1500}
+          step={20}
+          format={(milliseconds) => t("{milliseconds} ms", { milliseconds })}
+          onChange={(next) => void setDubbing({ pauseMs: next })}
+        />
       ),
     },
     capabilities?.stability && {
-      name: "Stability",
-      description: "Low sounds livelier and changes from line to line. High sounds more even.",
+      name: t("Stability"),
+      description: t("Low sounds livelier and changes from line to line. High sounds more even."),
       control: <Slider value={tuning.stability} min={0} max={1} step={0.05} format={percent} onChange={(stability) => set({ stability })} />,
     },
     capabilities?.similarity && {
-      name: "Similarity",
-      description: "How closely the result follows the original recording of the voice.",
+      name: t("Similarity"),
+      description: t("How closely the result follows the original recording of the voice."),
       control: <Slider value={tuning.similarity} min={0} max={1} step={0.05} format={percent} onChange={(similarity) => set({ similarity })} />,
     },
     // The provider fills the list only for a voice and a model that know styles.
     styles.length > 0 && {
-      name: "Style",
-      description: "The way of speaking, as far as this voice knows it.",
+      name: t("Style##how a voice speaks"),
+      description: t("The way of speaking, as far as this voice knows it."),
       control: (
         <Select
           value={tuning.style !== null && styles.includes(tuning.style) ? tuning.style : null}
           onChange={(style) => set({ style })}
-          options={[{ value: null, label: "Natural" }, ...styles.map((style) => ({ value: style, label: toWords(style) }))]}
+          options={[
+            { value: null, label: t("Natural") },
+            ...styles.map((style) => ({ value: style, label: toWords(style) })),
+          ]}
         />
       ),
     },
@@ -129,7 +142,14 @@ export function VoiceControls({ compact, language: wanted }: VoiceControlsProps)
         <div className="mt-1 flex min-w-0 items-center gap-2">
           {voice?.installed && <VoicePreviewButton voice={voice} language={language} />}
           <p className="min-w-0 flex-1 truncate text-ink-2 text-xs">{voice?.installed ? voice.name : ""}</p>
-          <IconButton icon={RotateCcw} label="Reset the voice controls" size="sm" disabled={unchanged} onClick={reset} className="-mr-1.5" />
+          <IconButton
+            icon={RotateCcw}
+            label={t("Reset the voice controls")}
+            size="sm"
+            disabled={unchanged}
+            onClick={reset}
+            className="-mr-1.5"
+          />
         </div>
       </div>
     );
@@ -146,13 +166,17 @@ export function VoiceControls({ compact, language: wanted }: VoiceControlsProps)
         {voice?.installed ? (
           <>
             <VoicePreviewButton voice={voice} language={language} size="md" />
-            <p className="min-w-0 flex-1 truncate text-ink-2 text-xs">Hear the result with {voice.name}</p>
+            <p className="min-w-0 flex-1 truncate text-ink-2 text-xs">
+              {t("Hear the result with {name}", { name: voice.name })}
+            </p>
           </>
         ) : (
-          <p className="min-w-0 flex-1 text-ink-3 text-xs">Choose a voice that is ready to use to hear the result.</p>
+          <p className="min-w-0 flex-1 text-ink-3 text-xs">
+            {t("Choose a voice that is ready to use to hear the result.")}
+          </p>
         )}
         <Button size="sm" variant="ghost" icon={RotateCcw} disabled={unchanged} onClick={reset}>
-          Reset
+          {t("Reset")}
         </Button>
       </div>
     </>

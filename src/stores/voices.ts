@@ -1,6 +1,8 @@
 /** The voices of all providers. Loaded when the first component needs them, then shared by all. */
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
+import { onLanguage, t, tr } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { ipc, toAppError } from "@/lib/ipc";
 import { RULES_IN_SHORT, rulesOf } from "@/lib/model-rules";
 import { showError, showNotice } from "@/lib/notify";
@@ -49,6 +51,10 @@ const withStar = (voice: Voice): Voice => {
   return favorite === undefined ? voice : { ...voice, favorite };
 };
 
+/** The voices of this computer are called after their sound: "Calm (F1)". All others have a name of their own. */
+const named = (voice: Voice): Voice =>
+  voice.connectionId === "local" ? { ...voice, name: fromBackend(voice.name) } : voice;
+
 async function load(refresh: boolean): Promise<void> {
   latest += 1;
   const run = latest;
@@ -58,7 +64,7 @@ async function load(refresh: boolean): Promise<void> {
     await settingsSaved();
     const [voices, models] = await Promise.all([ipc.listVoices(refresh), ipc.listLocalModels()]);
     if (run !== latest) return;
-    voicesStore.setState({ voices: voices.map(withStar), models, loading: false, error: null });
+    voicesStore.setState({ voices: voices.map(withStar).map(named), models, loading: false, error: null });
     // Only now the backend knows whether one of them speaks the language.
     void refreshSetup();
   } catch (error) {
@@ -85,6 +91,7 @@ function areWanted(): boolean {
 export async function reloadVoices(): Promise<void> {
   if (areWanted()) await load(false);
 }
+onLanguage(() => void reloadVoices());
 
 function loadOnce() {
   if (!areWanted()) void load(false);
@@ -287,9 +294,10 @@ export function downloadModel(id: string) {
   const model = voicesStore.getState().models.find((known) => known.id === id);
   const rules = model && rulesOf(model);
   if (!rules) return;
+  const title = t("With this download you accept the rules of use of {name}.", { name: fromBackend(model.name) });
   showNotice(
-    { level: "info", title: `With this download you accept the rules of use of ${model.name}.`, message: RULES_IN_SHORT, code: null },
-    { label: "Read the rules", onClick: () => void ipc.openUrl(rules).catch(showError) },
+    { level: "info", title, message: tr(RULES_IN_SHORT), code: null },
+    { label: t("Read the rules"), onClick: () => void ipc.openUrl(rules).catch(showError) },
   );
 }
 export const cancelDownload = (id: string) => void ipc.cancelDownload(id).catch(showError);

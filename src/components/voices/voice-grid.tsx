@@ -1,6 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Skeleton } from "@/components/ui/progress";
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { sameVoice, voiceKey } from "@/stores/voices";
 import type { Voice, VoiceRef } from "@/types";
@@ -53,7 +54,7 @@ export function VoiceGrid({ voices, language, onCompare, comparison, automatic, 
   });
   return (
     <div ref={scroller} className={cn("h-full min-h-0 overflow-y-auto", className)}>
-      <div ref={inner} role="list" aria-label="Voices" className="relative" style={{ height: rows.getTotalSize() }}>
+      <div ref={inner} role="list" aria-label={t("Voices")} className="relative" style={{ height: rows.getTotalSize() }}>
         {rows.getVirtualItems().map((row) => (
           <div
             key={row.key}
@@ -92,7 +93,7 @@ export function VoiceGrid({ voices, language, onCompare, comparison, automatic, 
 export function VoiceGridSkeleton() {
   return (
     <div role="status" className="fade-in fill-mode-backwards grid animate-in grid-cols-[repeat(auto-fill,minmax(262px,1fr))] gap-3 overflow-hidden delay-300">
-      <span className="sr-only">Loading the voices</span>
+      <span className="sr-only">{t("Loading the voices")}</span>
       {Array.from({ length: 6 }, (_, index) => (
         <div key={index} className="flex h-52 flex-col rounded-lg border border-line bg-surface p-4">
           <div className="flex items-center gap-3">

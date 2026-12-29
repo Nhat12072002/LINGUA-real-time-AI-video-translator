@@ -2,6 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
+import { t } from "@/i18n";
 import { ipc } from "@/lib/ipc";
 import { showError } from "@/lib/notify";
 import { reloadVoices } from "@/stores/voices";
@@ -27,9 +28,12 @@ export function WindowsVoices() {
   }
 
   return (
-    <Panel title="More free voices" description="Windows has voices for many languages. Add them in its settings, and they appear here.">
+    <Panel
+      title={t("More free voices")}
+      description={t("Windows has voices for many languages. Add them in its settings, and they appear here.")}
+    >
       <Button icon={ExternalLink} busy={opening} onClick={() => void open()} className="w-full">
-        Open Windows settings
+        {t("Open Windows settings")}
       </Button>
     </Panel>
   );

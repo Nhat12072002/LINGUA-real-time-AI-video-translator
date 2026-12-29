@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Flag } from "@/components/flag";
 import { isLastOne } from "@/components/controls/mode";
 import { Setting } from "@/components/controls/setting";
-import { chooseService, describeService, isLocal } from "@/components/providers/services";
+import { chooseService, connectionName, describeService, isLocal } from "@/components/providers/services";
 import { SetupNeed } from "@/components/providers/setup-need";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
@@ -16,6 +16,8 @@ import { filterVoices } from "@/components/voices/filter";
 import { VoicePreviewButton } from "@/components/voices/preview-button";
 import { VoiceComparisonDialog } from "@/components/voices/voice-comparison";
 import { LanguageVoicePicker, useVoiceProblem, VoicePicker } from "@/components/voices/voice-picker";
+import { t } from "@/i18n";
+import { inSentence } from "@/i18n/names";
 import { useBackend } from "@/stores/backend";
 import { useLanguage, useProviderName } from "@/stores/hooks";
 import { navigate } from "@/stores/router";
@@ -35,12 +37,15 @@ export interface CurrentVoiceProps {
 /** Who speaks a language, and everything that decides about it. */
 export function CurrentVoice({ language, onShowLanguage, speakersShown }: CurrentVoiceProps) {
   const target = useSettings((settings) => settings.translation.targetLanguage);
-  const targetName = useLanguage(target)?.name ?? target;
+  const targetName = inSentence(useLanguage(target)?.name ?? target);
   const shown = useLanguage(language);
   const { chosen, voice } = useCurrentVoice(language);
   const problem = useVoiceProblem(chosen, language);
   return (
-    <Panel title={`Voice for ${shown?.name ?? language}`} actions={<Flag country={shown?.flag} />}>
+    <Panel
+      title={t("Voice for {language}", { language: inSentence(shown?.name ?? language) })}
+      actions={<Flag country={shown?.flag} />}
+    >
       <div className="flex flex-col gap-3.5">
         {!problem && <WhoSpeaks language={language} />}
         <Choice language={language} />
@@ -48,9 +53,9 @@ export function CurrentVoice({ language, onShowLanguage, speakersShown }: Curren
         {voice && !problem && <Compare voice={voice} language={language} />}
         {language !== target && (
           <div className="text-ink-2 text-xs">
-            <p>You translate into {targetName} at the moment.</p>
+            <p>{t("You translate into {language} at the moment.", { language: targetName })}</p>
             <Button size="sm" variant="ghost" className="-ml-2.5 text-accent hover:text-accent" onClick={() => onShowLanguage(target)}>
-              Show the voice for {targetName}
+              {t("Show the voice for {language}", { language: targetName })}
             </Button>
           </div>
         )}
@@ -105,7 +110,7 @@ function Compare({ voice, language }: { voice: Voice; language: string }) {
   return (
     <>
       <Button icon={Scale} onClick={start}>
-        Compare with other voices
+        {t("Compare with other voices")}
       </Button>
       <VoiceComparisonDialog open={open} onOpenChange={setOpen} voices={compared} onChange={setCompared} language={language} />
     </>
@@ -135,20 +140,28 @@ function Choice({ language }: { language: string }) {
   if (answer && !answer.ready && answer.missingModels.length === 0 && !problem?.modelId) {
     return (
       <>
-        <VoicePicker automatic label="Voice" language={language} value={chosen} onChange={(next) => void chooseVoice(language, next)} />
+        <VoicePicker
+          automatic
+          label={t("Voice")}
+          language={language}
+          value={chosen}
+          onChange={(next) => void chooseVoice(language, next)}
+        />
         <SetupNeed state={answer} />
       </>
     );
   }
   return (
     <div>
-      <LanguageVoicePicker language={language} label="Voice" preview={false} />
+      <LanguageVoicePicker language={language} label={t("Voice")} preview={false} />
       {problem && substitute && state?.ready !== false && (
-        <p className="mt-1.5 text-pretty text-ink-2 text-xs">Until then, {substitute.name} speaks.</p>
+        <p className="mt-1.5 text-pretty text-ink-2 text-xs">
+          {t("Until then, {name} speaks.", { name: substitute.name })}
+        </p>
       )}
       {problem && !problem.modelId && (
         <Button size="sm" className="mt-2" onClick={() => navigate({ page: "settings", section: "speech" })}>
-          Open voice providers
+          {t("Open voice providers")}
         </Button>
       )}
     </div>
@@ -166,16 +179,20 @@ function ProviderOfAutomaticVoice() {
     if (!describeService(provider, "speech")) return [];
     const local = isLocal(connection, provider);
     const blocked = localOnly && !local;
-    const place = local ? "On this computer" : "Cloud";
-    const description = blocked ? "Not allowed by your privacy settings" : connection.status === "needs_setup" ? "Not set up yet" : place;
-    return [{ value: connection.id, label: connection.name, description, disabled: blocked }];
+    const place = local ? t("On this computer") : t("Cloud");
+    const description = blocked
+      ? t("Not allowed by your privacy settings")
+      : connection.status === "needs_setup"
+        ? t("Not set up yet")
+        : place;
+    return [{ value: connection.id, label: connectionName(connection), description, disabled: blocked }];
   });
   return (
-    <Field label="Automatic takes a voice of" help="Your favourites come first.">
+    <Field label={t("Automatic takes a voice of")} help={t("Your favourites come first.")}>
       <Select
         value={selected}
         options={options}
-        placeholder="Choose a provider"
+        placeholder={t("Choose a provider")}
         onChange={(connectionId) => void chooseService("speech", { connectionId, model: null })}
       />
     </Field>
@@ -186,12 +203,12 @@ function SpeakSwitch() {
   const [features, setFeatures] = useSection("features");
   const last = isLastOne(features, "voice");
   const note = last
-    ? "Stays on, because the subtitles are switched off."
+    ? t("Stays on, because the subtitles are switched off.")
     : features.voice
-      ? "LINGUA speaks the translation."
-      : "Off. LINGUA shows only subtitles.";
+      ? t("LINGUA speaks the translation.")
+      : t("Off. LINGUA shows only subtitles.");
   return (
-    <Setting compact inline label="Translated voice" note={note}>
+    <Setting compact inline label={t("Translated voice")} note={note}>
       <Switch checked={features.voice} disabled={last} onChange={(voice) => void setFeatures({ voice })} />
     </Setting>
   );
@@ -206,10 +223,10 @@ function SpeakersSwitch() {
   // Speakers that nobody tells apart all get the same voice.
   if (!identify || needsModel) return null;
   const note = autoAssign
-    ? "LINGUA gives every speaker a voice that fits. The one above comes first."
-    : "Off. The voice above speaks for everybody.";
+    ? t("LINGUA gives every speaker a voice that fits. The one above comes first.")
+    : t("Off. The voice above speaks for everybody.");
   return (
-    <Setting compact inline label="A voice for every speaker" note={note}>
+    <Setting compact inline label={t("A voice for every speaker")} note={note}>
       <Switch checked={autoAssign} onChange={(next) => void setDubbing({ autoAssign: next })} />
     </Setting>
   );

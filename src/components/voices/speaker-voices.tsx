@@ -3,6 +3,7 @@ import { type KeyboardEvent, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Switch } from "@/components/ui/switch";
+import { type Message, msg, t, tr } from "@/i18n";
 import { formatDuration } from "@/lib/format";
 import { ipc } from "@/lib/ipc";
 import { showError } from "@/lib/notify";
@@ -18,12 +19,12 @@ import { VoicePreviewButton } from "./preview-button";
 import { SpeakerMark } from "./speaker-mark";
 import { VoicePicker } from "./voice-picker";
 
-const SAME_FOR_ALL = "Same voice for all";
+const SAME_FOR_ALL = msg("Same voice for all");
 
-const ESTIMATES: Record<Gender, string | null> = {
-  female: "sounds female",
-  male: "sounds male",
-  neutral: "sounds neutral",
+const ESTIMATES: Record<Gender, Message | null> = {
+  female: msg("sounds female"),
+  male: msg("sounds male"),
+  neutral: msg("sounds neutral"),
   unknown: null,
 };
 
@@ -53,9 +54,13 @@ export function SpeakerVoices() {
     return (
       <EmptyState
         icon={Users}
-        title="Speakers are not told apart"
-        description="All lines get the same voice. LINGUA can recognise who is speaking, on this computer."
-        action={<Button onClick={() => void updateSection("recognition", { identifySpeakers: true })}>Tell speakers apart</Button>}
+        title={t("Speakers are not told apart")}
+        description={t("All lines get the same voice. LINGUA can recognise who is speaking, on this computer.")}
+        action={
+          <Button onClick={() => void updateSection("recognition", { identifySpeakers: true })}>
+            {t("Tell speakers apart")}
+          </Button>
+        }
         className="px-2 py-8"
       />
     );
@@ -65,15 +70,19 @@ export function SpeakerVoices() {
       {!voiceOn && <VoiceIsOff />}
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0" aria-hidden>
-          <p className="font-medium">A voice for every speaker</p>
+          <p className="font-medium">{t("A voice for every speaker")}</p>
           <p className="text-pretty text-ink-2 text-xs">
-            LINGUA picks one that fits the original. Voices you choose yourself stay.
+            {t("LINGUA picks one that fits the original. Voices you choose yourself stay.")}
           </p>
         </div>
-        <Switch label="A voice for every speaker" checked={autoAssign} onChange={(next) => void setDubbing({ autoAssign: next })} />
+        <Switch
+          label={t("A voice for every speaker")}
+          checked={autoAssign}
+          onChange={(next) => void setDubbing({ autoAssign: next })}
+        />
       </div>
       {speakers.length > 0 ? (
-        <ul aria-label="Speakers" className="flex flex-col">
+        <ul aria-label={t("Speakers")} className="flex flex-col">
           {speakers.map((speaker) => (
             <SpeakerRow key={speaker.id} speaker={speaker} autoAssign={autoAssign} />
           ))}
@@ -89,9 +98,11 @@ function VoiceIsOff() {
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-hover/60 px-3 py-2.5">
       <VolumeOff className="size-4 shrink-0 text-ink-2" aria-hidden />
-      <p className="min-w-40 flex-1 text-pretty text-xs">The translated voice is switched off, so nobody is dubbed.</p>
+      <p className="min-w-40 flex-1 text-pretty text-xs">
+        {t("The translated voice is switched off, so nobody is dubbed.")}
+      </p>
       <Button size="sm" onClick={() => void updateSection("features", { voice: true })}>
-        Switch voice on
+        {t("Switch voice on")}
       </Button>
     </div>
   );
@@ -104,13 +115,13 @@ function NobodyYet() {
   const missing = models.find(({ kind, installed }) => kind === "speaker_identification" && !installed);
   return (
     <div className="rounded-md border border-line border-dashed px-4 py-5 text-center">
-      <p className="font-medium">No speaker recognised yet</p>
+      <p className="font-medium">{t("No speaker recognised yet")}</p>
       <p className="mx-auto mt-0.5 max-w-xs text-balance text-ink-2 text-xs">
         {missing
-          ? "Telling speakers apart needs a small model. It works as soon as the model is downloaded."
+          ? t("Telling speakers apart needs a small model. It works as soon as the model is downloaded.")
           : running
-            ? "Somebody appears here after the first sentence that is long enough to know the voice."
-            : "Start a session, and everybody who speaks appears here."}
+            ? t("Somebody appears here after the first sentence that is long enough to know the voice.")
+            : t("Start a session, and everybody who speaks appears here.")}
       </p>
       {missing && <ModelDownload modelId={missing.id} className="mx-auto mt-3 max-w-60" />}
     </div>
@@ -124,15 +135,18 @@ function SpeakerRow({ speaker, autoAssign }: { speaker: SpeakerProfile; autoAssi
   const connectionId = useBackend(({ status }) => status.speech?.connectionId) ?? chosenConnection;
   const ownVoice = autoAssign || speaker.voiceLocked ? speaker.voice : null;
   // While nobody gets a voice automatically, there is a way back only for a speaker with a chosen one.
-  const automatic = autoAssign ? "LINGUA chooses one that fits this speaker" : ownVoice !== null && SAME_FOR_ALL;
+  const automatic = autoAssign
+    ? t("LINGUA chooses one that fits this speaker")
+    : ownVoice !== null && tr(SAME_FOR_ALL);
   const listed = useVoice(ownVoice);
   // A compatible server speaks with voices that it does not list.
   const isServer = useConnection(ownVoice?.connectionId)?.kind === "open_ai_compatible";
   const voice = listed ?? (ownVoice && isServer ? typedVoice(ownVoice) : undefined);
+  const estimate = ESTIMATES[speaker.voiceType];
   const details = [
-    speaker.speechMs > 0 ? `Spoke for ${formatDuration(speaker.speechMs)}` : null,
-    ESTIMATES[speaker.voiceType],
-    speaker.voiceLocked ? "voice chosen by you" : null,
+    speaker.speechMs > 0 ? t("Spoke for {duration}", { duration: formatDuration(speaker.speechMs) }) : null,
+    estimate && tr(estimate),
+    speaker.voiceLocked ? t("voice chosen by you") : null,
   ].filter((detail) => detail !== null);
   return (
     <li className="flex min-w-0 items-start gap-3 border-line border-t py-3 last:pb-0">
@@ -144,8 +158,8 @@ function SpeakerRow({ speaker, autoAssign }: { speaker: SpeakerProfile; autoAssi
         </div>
         <div className="flex min-w-0 flex-1 basis-48 items-center gap-1.5 self-start">
           <VoicePicker
-            label={`Voice of ${speakerName(speaker)}`}
-            placeholder={SAME_FOR_ALL}
+            label={t("Voice of {name}", { name: speakerName(speaker) })}
+            placeholder={tr(SAME_FOR_ALL)}
             automatic={automatic}
             language={language}
             connectionId={connectionId}
@@ -179,9 +193,9 @@ function SpeakerName({ speaker }: { speaker: SpeakerProfile }) {
   };
   return (
     <input
-      aria-label={`Name of speaker ${speaker.number}`}
+      aria-label={t("Name of speaker {number}", { number: speaker.number })}
       value={draft ?? saved}
-      placeholder={`Speaker ${speaker.number}`}
+      placeholder={t("Speaker {number}", { number: speaker.number })}
       maxLength={60}
       autoComplete="off"
       spellCheck={false}

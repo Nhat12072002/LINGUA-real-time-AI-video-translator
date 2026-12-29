@@ -1,9 +1,11 @@
 import { Scale, MicVocal, RotateCw, SearchX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { joinWords } from "@/components/providers/services";
 import { Button, IconButton } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { formatNumber } from "@/lib/format";
+import { plural, t } from "@/i18n";
+import { inSentence } from "@/i18n/names";
 import { useBackend } from "@/stores/backend";
 import { useLanguage } from "@/stores/hooks";
 import { navigate } from "@/stores/router";
@@ -53,12 +55,13 @@ export function VoiceLibrary({ shownLanguage, onShownLanguageChange }: VoiceLibr
     setOwn(next);
     if (next.language !== filter.language) onShownLanguageChange?.(next.language);
   };
-  const languageName = useLanguage(language)?.name ?? language;
+  const languageName = inSentence(useLanguage(language)?.name ?? language);
   const comparison = (voice: Voice) => {
     if (compared.some((other) => sameVoice(other, voice))) return { compared: true };
-    if (!voice.installed) return { compareProblem: "Download this voice to compare it" };
-    if (!speaks(voice, language)) return { compareProblem: `It does not speak ${languageName}` };
-    return { compareProblem: compared.length < COMPARISON_LIMIT ? null : `You can compare up to ${COMPARISON_LIMIT} voices` };
+    if (!voice.installed) return { compareProblem: t("Download this voice to compare it") };
+    if (!speaks(voice, language)) return { compareProblem: t("It does not speak {language}", { language: languageName }) };
+    if (compared.length < COMPARISON_LIMIT) return { compareProblem: null };
+    return { compareProblem: t("You can compare up to {limit} voices", { limit: COMPARISON_LIMIT }) };
   };
 
   if (!voices) {
@@ -69,12 +72,12 @@ export function VoiceLibrary({ shownLanguage, onShownLanguageChange }: VoiceLibr
     return (
       <EmptyState
         icon={MicVocal}
-        title="No voices yet"
-        description="Connect a provider that can speak, or download the voices that run on this computer."
+        title={t("No voices yet")}
+        description={t("Connect a provider that can speak, or download the voices that run on this computer.")}
         action={
           <div className="flex gap-2">
             <Button variant="ghost" busy={loading} onClick={() => void refreshVoices()}>
-              Look again
+              {t("Look again")}
             </Button>
             <OpenProviders />
           </div>
@@ -88,10 +91,16 @@ export function VoiceLibrary({ shownLanguage, onShownLanguageChange }: VoiceLibr
       <VoiceFilters voices={voices} value={filter} onChange={setFilter} />
       <div className="flex min-h-7 shrink-0 items-center gap-3">
         <p role="status" className="shrink-0 text-ink-2 text-xs tabular-nums">
-          {found.length === 1 ? "1 voice" : `${formatNumber(found.length)} voices`}
+          {plural(found.length, "{count} voice", "{count} voices")}
         </p>
         <AiVoiceNote className="min-w-0 flex-1" />
-        <IconButton icon={RotateCw} label="Ask the providers for new voices" size="sm" busy={loading} onClick={() => void refreshVoices()} />
+        <IconButton
+          icon={RotateCw}
+          label={t("Ask the providers for new voices")}
+          size="sm"
+          busy={loading}
+          onClick={() => void refreshVoices()}
+        />
       </div>
       {found.length > 0 ? (
         <VoiceGrid
@@ -109,14 +118,14 @@ export function VoiceLibrary({ shownLanguage, onShownLanguageChange }: VoiceLibr
         <div className="flex shrink-0 items-center gap-3 rounded-lg border border-line bg-raised py-2 pr-2 pl-4 shadow-raised">
           <Scale className="size-4 shrink-0 text-accent" aria-hidden />
           <p role="status" className="min-w-0 flex-1 truncate">
-            {compared.map((ref) => findVoice(voices, ref)?.name ?? ref.voiceId).join(", ")}
-            {compared.length === 1 && <span className="text-ink-2"> – choose one more voice to compare</span>}
+            {joinWords(compared.map((ref) => findVoice(voices, ref)?.name ?? ref.voiceId), "plain")}
+            {compared.length === 1 && <span className="text-ink-2"> – {t("choose one more voice to compare")}</span>}
           </p>
           <Button size="sm" variant="ghost" onClick={() => setCompared([])}>
-            Clear
+            {t("Clear")}
           </Button>
           <Button size="sm" variant="primary" disabled={compared.length < 2} onClick={() => setComparing(true)}>
-            Compare
+            {t("Compare")}
           </Button>
         </div>
       )}
@@ -132,7 +141,7 @@ export function VoiceLibrary({ shownLanguage, onShownLanguageChange }: VoiceLibr
 }
 
 const OpenProviders = () => (
-  <Button onClick={() => navigate({ page: "settings", section: "speech" })}>Open voice providers</Button>
+  <Button onClick={() => navigate({ page: "settings", section: "speech" })}>{t("Open voice providers")}</Button>
 );
 
 interface NothingFoundProps {
@@ -150,12 +159,16 @@ function NothingFound({ voices, filter, languageName, onChange }: NothingFoundPr
     return (
       <EmptyState
         icon={MicVocal}
-        title={`No voice speaks ${languageName}`}
-        description={`${hasModels ? "Another model for the voice or another" : "Another"} provider may have one.`}
+        title={t("No voice speaks {language}", { language: languageName })}
+        description={
+          hasModels
+            ? t("Another model for the voice or another provider may have one.")
+            : t("Another provider may have one.")
+        }
         action={
           <div className="flex gap-2">
             <Button variant="ghost" onClick={() => onChange({ ...filter, language: null })}>
-              Show all languages
+              {t("Show all languages")}
             </Button>
             <OpenProviders />
           </div>
@@ -168,9 +181,15 @@ function NothingFound({ voices, filter, languageName, onChange }: NothingFoundPr
   return (
     <EmptyState
       icon={SearchX}
-      title={onlyFavorites ? "No favourites yet" : "No voice fits these filters"}
-      description={onlyFavorites ? "Mark a voice with the star, and you find it here." : "Try fewer filters or another word."}
-      action={<Button onClick={() => onChange({ ...NO_FILTER, language })}>{onlyFavorites ? "Show all voices" : "Clear filters"}</Button>}
+      title={onlyFavorites ? t("No favourites yet") : t("No voice fits these filters")}
+      description={
+        onlyFavorites ? t("Mark a voice with the star, and you find it here.") : t("Try fewer filters or another word.")
+      }
+      action={
+        <Button onClick={() => onChange({ ...NO_FILTER, language })}>
+          {onlyFavorites ? t("Show all voices") : t("Clear filters")}
+        </Button>
+      }
       className="flex-1"
     />
   );

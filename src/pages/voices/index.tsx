@@ -6,6 +6,7 @@ import { Panel } from "@/components/ui/panel";
 import { SpeakerVoices } from "@/components/voices/speaker-voices";
 import { VoiceControls } from "@/components/voices/voice-controls";
 import { VoiceLibrary } from "@/components/voices/voice-library";
+import { t } from "@/i18n";
 import { navigate } from "@/stores/router";
 import { useSession } from "@/stores/session";
 import { useSettings } from "@/stores/settings";
@@ -24,12 +25,12 @@ export default function VoicesPage() {
   const hasChoice = voices ? voices.length > 0 : !error;
   return (
     <Page
-      title="Voice Library"
-      description="Listen to voices, compare them and choose who speaks your translation."
+      title={t("Voice Library")}
+      description={t("Listen to voices, compare them and choose who speaks your translation.")}
       actions={
         hasChoice && (
           <Button icon={Blocks} onClick={() => navigate({ page: "settings", section: "speech" })}>
-            Voice providers
+            {t("Voice providers")}
           </Button>
         )
       }
@@ -60,16 +61,16 @@ function Sidebar({ language, onShowLanguage }: { language: string; onShowLanguag
     <aside
       ref={aside}
       tabIndex={-1}
-      aria-label="Your voices"
+      aria-label={t("Your voices")}
       className="-mr-3 flex w-71 shrink-0 flex-col gap-4 overflow-y-auto rounded-lg pr-3 min-[1120px]:w-78 *:shrink-0"
     >
       <CurrentVoice language={language} onShowLanguage={show} speakersShown={showSpeakers} />
       {showSpeakers && (
-        <Panel title="Speakers of this session">
+        <Panel title={t("Speakers of this session")}>
           <SpeakerVoices />
         </Panel>
       )}
-      <Panel title="Voice controls" description="They count for every voice.">
+      <Panel title={t("Voice controls")} description={t("They count for every voice.")}>
         <VoiceControls compact language={language} />
       </Panel>
       <ChosenVoices shown={language} onShowLanguage={show} />

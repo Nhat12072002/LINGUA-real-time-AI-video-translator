@@ -1,5 +1,6 @@
 import { Flag } from "@/components/flag";
 import { Panel } from "@/components/ui/panel";
+import { t } from "@/i18n";
 import { useBackend } from "@/stores/backend";
 import { useSettings } from "@/stores/settings";
 import { findVoice, useVoices } from "@/stores/voices";
@@ -15,7 +16,7 @@ export function ChosenVoices({ shown, onShowLanguage }: { shown: string; onShowL
   });
   if (others.length === 0) return null;
   return (
-    <Panel title="Other languages" padded={false}>
+    <Panel title={t("Other languages")} padded={false}>
       <ul className="p-1.5">
         {others.map(({ language, name }) => (
           <li key={language.code}>
