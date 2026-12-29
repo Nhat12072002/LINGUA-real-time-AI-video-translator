@@ -135,6 +135,8 @@ export const VoiceCard = memo(function VoiceCard({
 /** What the user can do with the voice right now, or why nothing. */
 function Action({ voice, language, inUse }: { voice: Voice; language: string; inUse: boolean }) {
   const name = useLanguage(language)?.name ?? language;
+  // Also for the chosen voice, because another one speaks until it is there.
+  if (!voice.installed && voice.modelId) return <ModelDownload modelId={voice.modelId} />;
   if (inUse) {
     return (
       <div className="flex min-w-0 items-center gap-1">
@@ -148,7 +150,6 @@ function Action({ voice, language, inUse }: { voice: Voice; language: string; in
       </div>
     );
   }
-  if (!voice.installed && voice.modelId) return <ModelDownload modelId={voice.modelId} />;
   if (!speaks(voice, language)) return <p className="truncate text-ink-3 text-xs">Does not speak {name}</p>;
   return (
     <Button size="sm" onClick={() => void chooseVoice(language, voice)} className="max-w-full">
