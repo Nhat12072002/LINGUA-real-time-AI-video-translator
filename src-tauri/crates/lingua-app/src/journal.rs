@@ -170,7 +170,7 @@ impl Writer {
                     self.add(Change::Session(session));
                 }
             }
-            // After the end only the user changes something. When the session is in the history, his
+            // After the end only the user changes something. When the session is in the history, these
             // corrections belong there too, and otherwise the database refuses them.
             Entry::Changed(change) => {
                 if self.privacy.save_history || !self.running {

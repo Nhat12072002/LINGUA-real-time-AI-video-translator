@@ -2527,7 +2527,7 @@ dependencies = [
 
 [[package]]
 name = "lingua"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "lingua-app",
  "lingua-types",
@@ -2547,7 +2547,7 @@ dependencies = [
 
 [[package]]
 name = "lingua-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "lingua-audio",
@@ -2568,7 +2568,7 @@ dependencies = [
 
 [[package]]
 name = "lingua-audio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "lingua-types",
@@ -2581,7 +2581,7 @@ dependencies = [
 
 [[package]]
 name = "lingua-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "lingua-audio",
@@ -2597,7 +2597,7 @@ dependencies = [
 
 [[package]]
 name = "lingua-local"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "flate2",
@@ -2622,7 +2622,7 @@ dependencies = [
 
 [[package]]
 name = "lingua-providers"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2642,7 +2642,7 @@ dependencies = [
 
 [[package]]
 name = "lingua-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "lingua-types",
  "rusqlite",
@@ -2655,7 +2655,7 @@ dependencies = [
 
 [[package]]
 name = "lingua-types"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",

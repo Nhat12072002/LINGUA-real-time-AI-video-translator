@@ -12,7 +12,7 @@ export const allLanguages = () => structuredClone(defaults.languages) as Languag
 
 export function emptyBootstrap(change: Partial<Bootstrap> = {}): Bootstrap {
   return {
-    version: "0.1.0",
+    version: "0.2.0",
     settings: defaultSettings(),
     languages: allLanguages(),
     providers: [],
