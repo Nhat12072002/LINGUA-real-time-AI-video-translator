@@ -191,6 +191,7 @@ async fn a_translation_that_began_in_the_pause_is_used() {
     fakes.sound.go_on();
     let is_spoken = |l: &TranscriptSegment| l.voice_status == VoiceStatus::Played;
     eventually("both lines are spoken", || engine.segments().iter().filter(|l| is_spoken(l)).count() == 2).await;
+    assert_eq!(translations(&engine), 2, "each line counts once");
     engine.stop().await;
     let lines = engine.segments();
     assert_eq!((lines.len(), &lines[0].id), (2, &line.id));
@@ -290,6 +291,11 @@ fn shows(engine: &Engine, text: &str) -> bool {
     engine.segments().first().is_some_and(|l| l.translated_text.as_deref() == Some(text))
 }
 
+/// Number of measured translations.
+fn translations(engine: &Engine) -> u32 {
+    engine.session().unwrap().stats().translation.snapshot().samples
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn words_are_translated_while_they_are_spoken() {
     let dialogue = vec![vec![(200, " Where"), (900, " are"), (2_000, " you?")]];
@@ -329,6 +335,26 @@ async fn a_quick_translator_can_be_the_chosen_one() {
     assert!(lines.iter().all(|l| l.latency.subtitle_delay_ms.is_some()));
     let requests = fakes.script.translated.lock().unwrap();
     assert!(requests.iter().all(|r| r.text != "Where have you been?"), "the line was translated twice");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_time_of_a_quick_translation_counts_once_for_each_line() {
+    // The first line has a draft while it is spoken. The second one is written only at its end.
+    let dialogue = vec![vec![(200, " Where"), (700, " are you?")], vec![(2_150, " Here.")]];
+    let (engine, fakes) = sketched(&[&LINE[..], &[Gate], &LINE[..]].concat(), dialogue, "Tongue");
+    engine.start().await.unwrap();
+    eventually("the first line", || translations(&engine) == 1).await;
+    let requests = || fakes.script.translated.lock().unwrap().len();
+    let before = requests();
+    fakes.script.hold_translation.store(true, Ordering::Relaxed);
+    engine.retranslate(&engine.segments()[0].id).unwrap();
+    eventually("the chosen translator is busy", || requests() > before).await;
+    fakes.sound.go_on();
+    eventually("the second line", || done(&engine, 1) && translations(&engine) == 2).await;
+    let line = engine.segments().remove(1);
+    assert_eq!(line.translated_text.as_deref(), Some("quick: Here."));
+    let states = fakes.recorder.segments().into_iter().filter(|l| l.id == line.id);
+    assert!(states.map(|l| l.transcription_status).all(|status| status == TranscriptionStatus::Final));
 }
 
 #[tokio::test(flavor = "multi_thread")]

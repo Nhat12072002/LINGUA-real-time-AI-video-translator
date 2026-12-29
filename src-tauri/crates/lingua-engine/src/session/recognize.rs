@@ -532,6 +532,7 @@ impl Desk {
             book.conversation.add(line.sequence, piece.end_ms, name, &piece.text);
             line
         };
+        let is_sketched = guess.is_none();
         if let Some(guess) = guess {
             guess.disarm();
         }
@@ -539,6 +540,10 @@ impl Desk {
             translate::spawn(&session, line.sequence, true);
         } else if guessed && line.translation_status == TranslationStatus::Done {
             session.stats().subtitle_delay.record(line.latency.subtitle_delay_ms.unwrap_or_default());
+            // The chosen translator has recorded its work itself. Of the quick one, only the last draft counts.
+            if let Some(translation_ms) = line.latency.translation_ms.filter(|_| is_sketched) {
+                session.stats().translation.record(translation_ms);
+            }
             translate::complete(&session, &line);
         }
     }
