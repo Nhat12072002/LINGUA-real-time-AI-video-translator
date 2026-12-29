@@ -18,6 +18,8 @@ pub enum Theme {
 #[ts(export)]
 pub struct GeneralSettings {
     pub theme: Theme,
+    /// Code of the language in which LINGUA itself is shown. `None` is the language of Windows.
+    pub interface_language: Option<String>,
     /// Set once the first-run setup is finished or skipped.
     pub setup_done: bool,
     pub close_to_tray: bool,
