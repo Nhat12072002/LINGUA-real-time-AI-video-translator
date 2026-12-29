@@ -12,7 +12,21 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "installerIcon": "icons/icon.ico"
+        "installerIcon": "icons/icon.ico",
+        "languages": [
+          "English",
+          "Vietnamese",
+          "SimpChinese",
+          "TradChinese",
+          "Japanese",
+          "Korean",
+          "French",
+          "German",
+          "SpanishInternational",
+          "PortugueseBR",
+          "Italian",
+          "Russian"
+        ]
       }
     }
   }
