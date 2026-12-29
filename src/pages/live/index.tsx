@@ -13,6 +13,7 @@ import { useSession } from "@/stores/session";
 import { useSettings } from "@/stores/settings";
 import { useSetup } from "@/stores/setup";
 import { Dialogue } from "./dialogue";
+import { HiddenSubtitles } from "./hidden-subtitles";
 import { Needs } from "./needs";
 import { Performance } from "./performance";
 import { Problems } from "./problems";
@@ -57,6 +58,7 @@ export default function LivePage() {
           <Toolbar showMode={!isOpen} />
           <Stage sound={sound} />
           <Problems sound={sound} showNeeds={!showsNeeds} />
+          <HiddenSubtitles />
           {!active && <SpeedOffer className="shrink-0" />}
           {showsNeeds ? <Needs /> : <Dialogue sound={sound} transcript={transcript} />}
           <Timeline onGoTo={(id) => transcript.current?.goTo(id)} />

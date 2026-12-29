@@ -300,3 +300,11 @@ it("notices silence and lost sound, and that the sound is back", async () => {
   expect(screen.queryByText("No sound data arrives from Windows.")).not.toBeInTheDocument();
   expect(session()).not.toHaveTextContent("No sound right now");
 });
+
+it("shows the way back to a hidden subtitle window", async () => {
+  const settings = defaultSettings();
+  settings.overlay.visible = false;
+  await openPage({ state: { settings, status: exampleStatus("listening") } });
+  expect(screen.getByText("The subtitle window is hidden.")).toBeVisible();
+  expect(button("Show it")).toBeEnabled();
+});
