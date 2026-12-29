@@ -1,6 +1,7 @@
 import { CircleAlert, CircleCheck, Info, TriangleAlert, X } from "lucide-react";
 import type { CSSProperties } from "react";
 import { Toaster as Sonner } from "sonner";
+import { t } from "@/i18n";
 import { useTheme } from "@/lib/theme";
 import { useRoute } from "@/stores/router";
 
@@ -31,6 +32,7 @@ export function Toaster() {
       offset={{ bottom, right: EDGE }}
       gap={10}
       closeButton
+      containerAriaLabel={t("Notifications")}
       style={colors}
       icons={{
         info: <Info className="size-4 text-accent" />,
@@ -40,6 +42,7 @@ export function Toaster() {
         close: <X className="size-3" />,
       }}
       toastOptions={{
+        closeButtonAriaLabel: t("Close toast"),
         classNames: {
           toast: "pointer-events-auto! items-start! gap-2.5! p-3.5! font-sans! shadow-popup! border-0!",
           icon: "mt-0.5! m-0!",

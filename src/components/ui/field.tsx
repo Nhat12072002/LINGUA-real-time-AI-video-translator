@@ -1,5 +1,6 @@
 import { CircleAlert } from "lucide-react";
 import { createContext, type ReactNode, useContext, useId } from "react";
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
 
 interface FieldIds {
@@ -68,7 +69,7 @@ export function Field({ label, help, error, optional, className, children }: Fie
         <label id={ids.labelId} htmlFor={ids.id} className="font-medium text-ink">
           {label}
         </label>
-        {optional && <span className="text-ink-3 text-xs">Optional</span>}
+        {optional && <span className="text-ink-3 text-xs">{t("Optional")}</span>}
       </div>
       <FieldProvider ids={ids}>{children}</FieldProvider>
       {error && (

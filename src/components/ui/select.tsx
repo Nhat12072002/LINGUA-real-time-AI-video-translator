@@ -1,6 +1,7 @@
 import { Check, ChevronDown } from "lucide-react";
 import { Select as Radix } from "radix-ui";
 import type { ReactNode } from "react";
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { FieldBoundary, useFieldProps } from "./field";
 import { controlLook } from "./input";
@@ -33,7 +34,7 @@ export function Select<T extends string | number | null>({
   value,
   options,
   onChange,
-  placeholder = "Choose…",
+  placeholder = t("Choose…"),
   label,
   disabled,
   className,

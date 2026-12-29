@@ -6,11 +6,13 @@ import { ExternalLink } from "@/components/ui/external-link";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
+import { type Message, msg, plural, t, tr } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import type { ProviderDescriptor, ServiceDescriptor } from "@/types";
-import { jobsWithoutModel, MAX_RETRIES, PRESETS, type StoredKey, TIMEOUT_S } from "./connection-form";
+import { errorText, jobsWithoutModel, MAX_RETRIES, PRESETS, type StoredKey, TIMEOUT_S } from "./connection-form";
 import { ModelInput } from "./model-field";
 import { PlaceBadge } from "./provider-mark";
-import { hasModels, isThisComputer, nameJobs, SERVICE_WORDS, SERVICES } from "./services";
+import { hasModels, isThisComputer, JOB_WORDS, nameJobs, SERVICES } from "./services";
 import type { ConnectionForm } from "./use-connection-form";
 import { useServiceModels } from "./use-service-models";
 
@@ -19,13 +21,13 @@ interface PartProps {
   provider: ProviderDescriptor;
 }
 
-const KEPT = "Kept in the Windows Credential Manager. LINGUA never shows it again.";
+const KEPT = msg("Kept in the Windows Credential Manager. LINGUA never shows it again.");
 
-const KEY_HELP: Record<StoredKey, string> = {
+const KEY_HELP: Record<StoredKey, Message> = {
   none: KEPT,
   kept: KEPT,
-  removed: "The key is removed as soon as you save. LINGUA then uses this server without one.",
-  foreign: "The stored key belongs to another address. LINGUA does not send it to this one, and removes it as soon as you save.",
+  removed: msg("The key is removed as soon as you save. LINGUA then uses this server without one."),
+  foreign: msg("The stored key belongs to another address. LINGUA does not send it to this one, and removes it as soon as you save."),
 };
 
 function KeyField({ form, provider }: PartProps) {
@@ -34,13 +36,13 @@ function KeyField({ form, provider }: PartProps) {
   const help = KEY_HELP[draft.apiKey ? "none" : storedKey];
   return (
     <Field
-      label="API key"
+      label={t("API key")}
       optional={!provider.needsKey}
       error={form.errors.apiKey}
       help={
         <span className="flex flex-wrap gap-x-3">
-          <span className={cn(help !== KEPT && "text-warning")}>{help}</span>
-          {provider.keyUrl && <ExternalLink href={provider.keyUrl}>Create a key</ExternalLink>}
+          <span className={cn(help !== KEPT && "text-warning")}>{tr(help)}</span>
+          {provider.keyUrl && <ExternalLink href={provider.keyUrl}>{t("Create a key")}</ExternalLink>}
         </span>
       }
     >
@@ -49,13 +51,13 @@ function KeyField({ form, provider }: PartProps) {
           type={visible ? "text" : "password"}
           value={draft.apiKey}
           onChange={(apiKey) => change({ apiKey })}
-          placeholder={storedKey === "kept" ? "A key is stored. Enter a new one to replace it" : "Paste your key"}
+          placeholder={storedKey === "kept" ? t("A key is stored. Enter a new one to replace it") : t("Paste your key")}
           end={
             draft.apiKey && (
               <IconButton
                 icon={visible ? EyeOff : Eye}
                 size="sm"
-                label={visible ? "Hide the key" : "Show the key"}
+                label={visible ? t("Hide the key") : t("Show the key")}
                 onClick={() => setVisible(!visible)}
               />
             )
@@ -63,7 +65,7 @@ function KeyField({ form, provider }: PartProps) {
         />
         {!provider.needsKey && (storedKey === "kept" || storedKey === "removed") && (
           <Button className="shrink-0" onClick={() => change({ apiKey: "", removesKey: storedKey === "kept" })}>
-            {storedKey === "kept" ? "Remove the key" : "Keep the key"}
+            {storedKey === "kept" ? t("Remove the key") : t("Keep the key")}
           </Button>
         )}
       </div>
@@ -71,18 +73,19 @@ function KeyField({ form, provider }: PartProps) {
   );
 }
 
-function ServerAddress({ form }: { form: ConnectionForm }) {
+function ServerAddress({ form, provider }: PartProps) {
   const { endpoint } = form.draft;
   const preset = PRESETS.find((known) => known.endpoint === endpoint.trim());
   const choose = (next: (typeof PRESETS)[number]) => {
     const { name } = form.draft;
     // A name that the user has written stays.
-    const replace = form.saved === null && (PRESETS.some((known) => known.name === name) || name.startsWith("OpenAI-compatible"));
+    const isOurs = PRESETS.some((known) => known.name === name) || name.startsWith(fromBackend(provider.name));
+    const replace = form.saved === null && isOurs;
     form.change({ endpoint: next.endpoint, ...(replace && { name: next.name }) });
   };
   return (
     <>
-      <div role="group" aria-label="Known servers" className="flex flex-wrap items-center gap-2">
+      <div role="group" aria-label={t("Known servers")} className="flex flex-wrap items-center gap-2">
         {PRESETS.map((known) => (
           <Button
             key={known.name}
@@ -96,12 +99,12 @@ function ServerAddress({ form }: { form: ConnectionForm }) {
         ))}
       </div>
       <Field
-        label="Address of the server"
+        label={t("Address of the server")}
         error={form.errors.endpoint}
         help={
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
             {endpoint.trim() !== "" && <PlaceBadge kind="open_ai_compatible" local={isThisComputer(endpoint)} />}
-            <span>{preset?.hint ?? "The part before /models, mostly ending in /v1."}</span>
+            <span>{preset ? tr(preset.hint) : t("The part before /models, mostly ending in /v1.")}</span>
           </span>
         }
       >
@@ -127,17 +130,17 @@ function ModelRow({ form, provider, descriptor }: PartProps & { descriptor: Serv
   const known = descriptor.models.find((model) => model.id === descriptor.defaultModel);
   return (
     <Field
-      label={SERVICE_WORDS[service].label}
+      label={tr(JOB_WORDS[service].label)}
       help={
         error ? (
           <span className="flex flex-wrap items-center gap-x-2">
-            The list of the account could not be loaded. {error.message} {error.hint}
+            {t("The list of the account could not be loaded.")} {errorText(error)}
             <Button variant="ghost" size="sm" icon={RotateCw} busy={loading} onClick={reload}>
-              Try again
+              {t("Try again")}
             </Button>
           </span>
         ) : loading ? (
-          "Loading the models of the account"
+          t("Loading the models of the account")
         ) : undefined
       }
     >
@@ -145,7 +148,7 @@ function ModelRow({ form, provider, descriptor }: PartProps & { descriptor: Serv
         value={form.draft.models[service]}
         onChange={(model) => form.change({ models: { ...form.draft.models, [service]: model } })}
         options={options}
-        defaultName={descriptor.defaultModel ? (known?.name ?? descriptor.defaultModel) : undefined}
+        defaultName={fromBackend(known?.name) ?? descriptor.defaultModel ?? undefined}
       />
     </Field>
   );
@@ -159,19 +162,19 @@ function Models({ form, provider }: PartProps) {
   const ownServer = provider.kind === "open_ai_compatible";
   const without = jobsWithoutModel(form.draft.models, services.map((s) => s.service));
   return (
-    <section aria-label="Models" className="flex flex-col gap-4 border-line border-t pt-5">
+    <section aria-label={t("Models")} className="flex flex-col gap-4 border-line border-t pt-5">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h3 className="font-semibold text-md">Models</h3>
+          <h3 className="font-semibold text-md">{t("Models")}</h3>
           <p className="text-pretty text-ink-2 text-xs">
             {ownServer
-              ? "This server has no default. Choose a model for every job it should do, and leave the others empty."
-              : "The default is a good choice for live use."}
+              ? t("This server has no default. Choose a model for every job it should do, and leave the others empty.")
+              : t("The default is a good choice for live use.")}
           </p>
         </div>
         {ownServer && form.accessChanged && (
           <Button size="sm" busy={form.busy === "saving"} onClick={() => void form.save()}>
-            Save and load models
+            {t("Save and load models")}
           </Button>
         )}
       </div>
@@ -179,10 +182,10 @@ function Models({ form, provider }: PartProps) {
         <ModelRow key={descriptor.service} form={form} provider={provider} descriptor={descriptor} />
       ))}
       {ownServer && without.length === services.length && (
-        <p className="text-warning text-xs">Without a model, this server cannot do any job yet.</p>
+        <p className="text-warning text-xs">{t("Without a model, this server cannot do any job yet.")}</p>
       )}
       {ownServer && without.length > 0 && without.length < services.length && (
-        <p className="text-ink-2 text-xs">Not available with this server: {nameJobs(without)}.</p>
+        <p className="text-ink-2 text-xs">{t("Not available with this server: {jobs}.", { jobs: nameJobs(without) })}</p>
       )}
     </section>
   );
@@ -203,7 +206,7 @@ function Advanced({ open: openFromOutside, children }: { open: boolean; children
         className="-ml-1 flex items-center gap-1.5 rounded-sm px-1 py-0.5 font-medium text-ink-2 transition-colors duration-150 hover:text-ink"
       >
         <ChevronRight className={cn("size-4 transition-transform duration-150", open && "rotate-90")} aria-hidden />
-        Advanced
+        {t("Advanced")}
       </button>
       {open && (
         <div id={id} className="mt-4 flex flex-col gap-4">
@@ -214,8 +217,8 @@ function Advanced({ open: openFromOutside, children }: { open: boolean; children
   );
 }
 
-const seconds = (value: number) => `${value} s`;
-const attempts = (value: number) => (value === 0 ? "Never" : value === 1 ? "Once" : `${value} times`);
+const seconds = (value: number) => t("{seconds} s", { seconds: value });
+const attempts = (value: number) => (value === 0 ? t("Never") : plural(value, "Once", "{count} times"));
 
 /** All fields of a connection. Which ones there are depends on the provider. */
 export function ConnectionFields({ form, provider }: PartProps) {
@@ -223,28 +226,30 @@ export function ConnectionFields({ form, provider }: PartProps) {
   const ownServer = provider.kind === "open_ai_compatible";
   return (
     <div className="flex flex-col gap-5">
-      {ownServer && <ServerAddress form={form} />}
+      {ownServer && <ServerAddress form={form} provider={provider} />}
       <KeyField form={form} provider={provider} />
       {provider.needsRegion && (
         <Field
-          label="Region"
+          label={t("Region")}
           error={errors.region}
-          help="The region of your resource. Not needed when you enter an address of your own under Advanced."
+          help={t("The region of your resource. Not needed when you enter an address of your own under {section}.", {
+            section: t("Advanced"),
+          })}
         >
           <Input value={draft.region} onChange={(region) => change({ region })} placeholder="westeurope" />
         </Field>
       )}
-      <Field label="Name" error={errors.name} help="Helps you to tell several accounts apart.">
+      <Field label={t("Name")} error={errors.name} help={t("Helps you to tell several accounts apart.")}>
         <Input value={draft.name} onChange={(name) => change({ name })} />
       </Field>
       <Models form={form} provider={provider} />
       <Advanced open={!ownServer && errors.endpoint !== undefined}>
         {provider.customEndpoint && !ownServer && (
           <Field
-            label="Address"
+            label={t("Address")}
             optional
             error={errors.endpoint}
-            help="Only for a regional address or a server between LINGUA and the provider."
+            help={t("Only for a regional address or a server between LINGUA and the provider.")}
           >
             <Input
               value={draft.endpoint}
@@ -254,7 +259,7 @@ export function ConnectionFields({ form, provider }: PartProps) {
             />
           </Field>
         )}
-        <Field label="Give up after" help="How long LINGUA waits for an answer before it reports an error.">
+        <Field label={t("Give up after")} help={t("How long LINGUA waits for an answer before it reports an error.")}>
           <Slider
             {...TIMEOUT_S}
             value={Math.round(draft.timeoutMs / 1000)}
@@ -262,7 +267,10 @@ export function ConnectionFields({ form, provider }: PartProps) {
             format={seconds}
           />
         </Field>
-        <Field label="Try again" help="After a short disturbance. A wrong key or an empty account is reported at once.">
+        <Field
+          label={t("Try again")}
+          help={t("After a short disturbance. A wrong key or an empty account is reported at once.")}
+        >
           <Slider
             value={draft.maxRetries}
             min={0}

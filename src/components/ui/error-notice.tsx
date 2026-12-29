@@ -1,4 +1,6 @@
 import { CircleAlert, RotateCw } from "lucide-react";
+import { t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { type NoticeAction, solutionFor } from "@/lib/notify";
@@ -6,6 +8,7 @@ import type { AppError } from "@/types";
 import { Button } from "./button";
 
 export interface ErrorNoticeProps {
+  /** With the texts of the backend, which are translated here. */
   error: AppError;
   /** Adds "Try again". */
   onRetry?: () => void;
@@ -38,13 +41,13 @@ export function ErrorNotice({
     >
       <CircleAlert className="mt-0.5 size-4 shrink-0 text-danger" aria-hidden />
       <div className="min-w-0 flex-1">
-        <p className="wrap-anywhere select-text font-medium">{error.message}</p>
-        {error.hint && <p className="wrap-anywhere mt-0.5 select-text text-ink-2">{error.hint}</p>}
+        <p className="wrap-anywhere select-text font-medium">{fromBackend(error.message)}</p>
+        {error.hint && <p className="wrap-anywhere mt-0.5 select-text text-ink-2">{fromBackend(error.hint)}</p>}
         {(onRetry || action) && (
           <div className="mt-3 flex flex-wrap gap-2">
             {onRetry && (
               <Button size="sm" icon={RotateCw} onClick={onFirstClick(onRetry)}>
-                Try again
+                {t("Try again")}
               </Button>
             )}
             {action && (

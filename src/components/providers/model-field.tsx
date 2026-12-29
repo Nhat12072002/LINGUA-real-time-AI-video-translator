@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Button, IconButton } from "@/components/ui/button";
 import { Combobox, type ComboboxOption } from "@/components/ui/combobox";
 import { Input, type InputProps } from "@/components/ui/input";
+import { t } from "@/i18n";
 import type { ModelOption } from "@/types";
 
 /** Cannot be the name of a model. */
@@ -49,14 +50,14 @@ export function ModelInput({ value, onChange, options, defaultName, label, disab
         label={label}
         value={value ?? ""}
         onChange={(text) => onChange(text.trim() || null)}
-        placeholder={defaultName ? `Default (${defaultName})` : "Name of the model"}
+        placeholder={defaultName ? t("Default ({name})", { name: defaultName }) : t("Name of the model")}
         disabled={disabled}
         autoFocus={typing}
         // The list can arrive while somebody is typing, and must not take the field away.
         onFocus={() => setTyping(true)}
         end={
           typing && options.length > 0 ? (
-            <IconButton icon={List} size="sm" label="Choose from the list" onClick={() => setTyping(false)} />
+            <IconButton icon={List} size="sm" label={t("Choose from the list")} onClick={() => setTyping(false)} />
           ) : undefined
         }
       />
@@ -68,9 +69,9 @@ export function ModelInput({ value, onChange, options, defaultName, label, disab
     label: name,
     detail: description || (name === id ? undefined : id),
   }));
-  if (defaultName !== undefined) rows.unshift({ value: DEFAULT, label: `Default (${defaultName})` });
+  if (defaultName !== undefined) rows.unshift({ value: DEFAULT, label: t("Default ({name})", { name: defaultName }) });
   if (value !== null && !options.some((option) => option.id === value)) {
-    rows.push({ value, label: value, detail: "Not in the list" });
+    rows.push({ value, label: value, detail: t("Not in the list") });
   }
   return (
     <Combobox
@@ -78,13 +79,13 @@ export function ModelInput({ value, onChange, options, defaultName, label, disab
       value={value ?? (defaultName === undefined ? null : DEFAULT)}
       options={rows}
       onChange={(next) => onChange(next === DEFAULT ? null : next)}
-      placeholder="Choose a model"
-      searchLabel="Search models"
-      emptyText="No model in the list has this name"
+      placeholder={t("Choose a model")}
+      searchLabel={t("Search models")}
+      emptyText={t("No model in the list has this name")}
       disabled={disabled}
       footer={
         <Button variant="ghost" size="sm" icon={PenLine} className="-mx-2" onClick={() => setTyping(true)}>
-          Type a name
+          {t("Type a name")}
         </Button>
       }
     />

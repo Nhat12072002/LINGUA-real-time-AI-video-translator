@@ -16,10 +16,12 @@ in the preview.
 
 | Hook or function (`services`) | Result |
 | --- | --- |
-| `SERVICES`, `SERVICE_WORDS[service]` | The three jobs in the order of the pipeline, and their `label`, `icon` and settings `section` |
+| `SERVICES`, `JOB_WORDS[service]` | The three jobs in the order of the pipeline, and their `label`, `name` inside a sentence, `icon` and settings `section`. `tr` shows the words |
+| `nameJobs(services)`, `joinWords(names)` | "recognition, translation and voice", in the language of LINGUA. `"or"` and `"plain"` make other lists |
 | `chosenService(settings, service)` | The `ServiceChoice` of a job |
 | `chooseService(service, { connectionId, model })` | Selects a connection for a job and saves it. `model: null` is the default |
 | `useConnection(id)`, `useProvider(kind)` | The connection, or the description of its provider |
+| `connectionName(connection)` | Its name on screen. The user has named most of them, and the built-in ones have a translated name |
 | `isLocal(connection, provider)` | True when nothing leaves this computer, also for a server on `localhost` |
 | `canDo(connection, provider, service)` | True when the connection can do a job right away. A server can do only the jobs for which the user has chosen a model |
 

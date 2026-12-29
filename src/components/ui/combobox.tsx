@@ -2,6 +2,7 @@ import { Command } from "cmdk";
 import { Check, ChevronDown, Search } from "lucide-react";
 import { Popover as Radix } from "radix-ui";
 import { type KeyboardEvent, type ReactNode, useMemo, useState } from "react";
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { fold, matches } from "@/lib/text";
 import { FieldBoundary, useFieldProps } from "./field";
@@ -61,9 +62,9 @@ export function Combobox({
   value,
   options,
   onChange,
-  placeholder = "Choose…",
-  searchLabel = "Search",
-  emptyText = "Nothing found",
+  placeholder = t("Choose…"),
+  searchLabel = t("Search"),
+  emptyText = t("Nothing found"),
   label,
   disabled,
   className,
@@ -136,7 +137,10 @@ export function Combobox({
                   className="h-10 w-full bg-transparent text-sm focus-visible:outline-none"
                 />
               </div>
-              <Command.List className="max-h-[min(320px,calc(var(--radix-popover-content-available-height)-84px))] scroll-py-1 overflow-y-auto p-1">
+              <Command.List
+                label={t("Suggestions")}
+                className="max-h-[min(320px,calc(var(--radix-popover-content-available-height)-84px))] scroll-py-1 overflow-y-auto p-1"
+              >
                 <Command.Empty className="px-3 py-6 text-center text-ink-2">{emptyText}</Command.Empty>
                 {groups.map((group) => (
                   <Command.Group
@@ -159,7 +163,7 @@ export function Combobox({
                         <span className="min-w-0 truncate">{option.label}</span>
                         {option.detail && <span className="min-w-0 truncate text-ink-3 text-xs">{option.detail}</span>}
                         <span className="ml-auto flex shrink-0 items-center gap-1">
-                          {option.value === value && <Check className="size-4 text-accent" aria-label="Selected" />}
+                          {option.value === value && <Check className="size-4 text-accent" aria-label={t("Selected")} />}
                           {renderEnd?.(option)}
                         </span>
                       </Command.Item>

@@ -2,6 +2,7 @@ import { Plus } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
+import { t } from "@/i18n";
 import { useBackend } from "@/stores/backend";
 import { ConnectionDialog } from "./connection-dialog";
 import { ConnectionRow } from "./connection-row";
@@ -12,12 +13,12 @@ export function ConnectionList() {
   const [adding, setAdding] = useState(false);
   return (
     <Panel
-      title="Providers"
-      description="You enter a key once, and it works for every job."
+      title={t("Providers")}
+      description={t("You enter a key once, and it works for every job.")}
       padded={false}
       actions={
         <Button icon={Plus} onClick={() => setAdding(true)}>
-          Add provider
+          {t("Add provider")}
         </Button>
       }
     >

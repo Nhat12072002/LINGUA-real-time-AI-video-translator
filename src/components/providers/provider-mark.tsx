@@ -1,6 +1,7 @@
 import { AppWindow, Cloud, Laptop, Server, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Badge } from "@/components/ui/badge";
+import { t } from "@/i18n";
 import type { ProviderKind } from "@/types";
 
 const ICONS = { local: Laptop, windows: AppWindow, open_ai_compatible: Server };
@@ -25,7 +26,7 @@ export function ProviderMark({ kind, name, className }: { kind: ProviderKind; na
 /** Whether lines and sound leave this computer. The connection "This computer" says it with its name. */
 export function PlaceBadge({ kind, local }: { kind: ProviderKind; local: boolean }) {
   if (kind === "local") return null;
-  return local ? <Badge icon={Laptop}>On this computer</Badge> : <Badge icon={Cloud}>Cloud</Badge>;
+  return local ? <Badge icon={Laptop}>{t("On this computer")}</Badge> : <Badge icon={Cloud}>{t("Cloud")}</Badge>;
 }
 
 /** The sentence of the provider about what is sent where. */

@@ -1,4 +1,6 @@
 /** The rules of the form for a connection, without any drawing. */
+import { type Message, msg, sentences, t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import type {
   AppError,
   Connection,
@@ -36,14 +38,14 @@ export interface Preset {
   name: string;
   endpoint: string;
   /** What this kind of server is good for. */
-  hint: string;
+  hint: Message;
 }
 
 export const PRESETS: readonly Preset[] = [
-  { name: "Ollama", endpoint: "http://localhost:11434/v1", hint: "Runs language models on this computer. They can translate." },
-  { name: "LM Studio", endpoint: "http://localhost:1234/v1", hint: "Runs language models on this computer. They can translate. Switch its server on first." },
-  { name: "faster-whisper", endpoint: "http://localhost:8000/v1", hint: "Recognises speech on this computer, for example with speaches. Change the port if your server uses another one." },
-  { name: "Groq", endpoint: "https://api.groq.com/openai/v1", hint: "A cloud service for recognition and translation. It needs a key from your Groq account." },
+  { name: "Ollama", endpoint: "http://localhost:11434/v1", hint: msg("Runs language models on this computer. They can translate.") },
+  { name: "LM Studio", endpoint: "http://localhost:1234/v1", hint: msg("Runs language models on this computer. They can translate. Switch its server on first.") },
+  { name: "faster-whisper", endpoint: "http://localhost:8000/v1", hint: msg("Recognises speech on this computer, for example with speaches. Change the port if your server uses another one.") },
+  { name: "Groq", endpoint: "https://api.groq.com/openai/v1", hint: msg("A cloud service for recognition and translation. It needs a key from your Groq account.") },
 ];
 
 const NO_MODELS: ServiceModels = { recognition: null, translation: null, speech: null };
@@ -59,7 +61,7 @@ export function freeName(name: string, connections: readonly Pick<Connection, "n
 export const newDraft = (provider: ProviderDescriptor, connections: readonly Connection[]): Draft => ({
   id: null,
   kind: provider.kind,
-  name: freeName(provider.name, connections),
+  name: freeName(fromBackend(provider.name), connections),
   apiKey: "",
   removesKey: false,
   endpoint: "",
@@ -113,19 +115,19 @@ export function validate(draft: Draft, provider: ProviderDescriptor, hasKey: boo
   const errors: DraftErrors = {};
   const endpoint = draft.endpoint.trim();
   const region = draft.region.trim();
-  if (!draft.name.trim()) errors.name = "Enter a name, so that you recognise it later.";
-  if (provider.needsKey && !hasKey && !draft.apiKey.trim()) errors.apiKey = "Enter the key of your account.";
+  if (!draft.name.trim()) errors.name = t("Enter a name, so that you recognise it later.");
+  if (provider.needsKey && !hasKey && !draft.apiKey.trim()) errors.apiKey = t("Enter the key of your account.");
   if (endpoint === "") {
-    if (provider.kind === "open_ai_compatible") errors.endpoint = "Enter the address of the server.";
-    if (provider.needsRegion && region === "") errors.region = "Enter the region, for example westeurope.";
+    if (provider.kind === "open_ai_compatible") errors.endpoint = t("Enter the address of the server.");
+    if (provider.needsRegion && region === "") errors.region = t("Enter the region, for example westeurope.");
     else if (provider.needsRegion && !/^[a-z0-9 ]+$/i.test(region)) {
-      errors.region = "A region has only letters and digits, for example westeurope.";
+      errors.region = t("A region has only letters and digits, for example westeurope.");
     }
   } else {
     const url = parseAddress(endpoint);
-    if (!url) errors.endpoint = "The address must start with http:// or https://.";
+    if (!url) errors.endpoint = t("The address must start with http:// or https://.");
     else if (url.protocol === "http:" && provider.needsKey && !isThisComputer(endpoint)) {
-      errors.endpoint = "Use an address that starts with https://, so that nobody can read the key.";
+      errors.endpoint = t("Use an address that starts with https://, so that nobody can read the key.");
     }
   }
   return errors;
@@ -154,7 +156,8 @@ export function fieldOf({ code }: AppError, draft: Draft, provider: ProviderDesc
 }
 
 /** Message and hint of the backend in one text, for the place below a field. */
-export const errorText = ({ message, hint }: AppError) => (hint ? `${message} ${hint}` : message);
+export const errorText = ({ message, hint }: Pick<AppError, "message" | "hint">) =>
+  sentences(fromBackend(message), fromBackend(hint));
 
 /** The jobs that cannot work yet, because this server has no default model. */
 export const jobsWithoutModel = (models: ServiceModels, services: readonly ServiceKind[]) =>

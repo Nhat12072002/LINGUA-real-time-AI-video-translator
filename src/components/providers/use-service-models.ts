@@ -1,3 +1,4 @@
+import { fromBackend } from "@/i18n/backend";
 import { ipc } from "@/lib/ipc";
 import { useAsync } from "@/lib/useAsync";
 import type { AppError, Connection, ModelOption, ServiceKind } from "@/types";
@@ -28,6 +29,11 @@ export function useServiceModels(
     async () => (id === null ? null : ipc.listServiceModels(id, service)),
     [id, service],
   );
-  const known = descriptor?.models ?? [];
-  return { options: data && data.length > 0 ? data : known, loading: id !== null && loading, error, reload };
+  const models = data && data.length > 0 ? data : (descriptor?.models ?? []);
+  const options = models.map((model) => ({
+    ...model,
+    name: model.name === model.id ? model.name : fromBackend(model.name),
+    description: fromBackend(model.description),
+  }));
+  return { options, loading: id !== null && loading, error, reload };
 }
