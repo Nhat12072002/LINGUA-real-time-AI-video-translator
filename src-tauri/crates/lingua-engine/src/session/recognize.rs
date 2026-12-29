@@ -606,8 +606,11 @@ pub(super) fn needs_translation(language: Option<&str>, settings: &Settings) -> 
 
 async fn voice_print(session: &Session, heard: &Heard) -> Option<Vec<f32>> {
     let identifier = session.identifier()?;
-    // Without a voice print the line simply has no speaker.
-    identifier.voice_print(heard.samples.clone()).await.ok().flatten()
+    identifier.voice_print(heard.samples.clone()).await.unwrap_or_else(|error| {
+        // The line simply has no speaker then.
+        session.board.problem("Speakers cannot be told apart", &error);
+        None
+    })
 }
 
 /// Moves word times from the start of the audio to the start of the session.

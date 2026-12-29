@@ -1395,6 +1395,18 @@ async fn a_start_does_not_depend_on_who_tells_speakers_apart() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_line_without_a_speaker_says_why() {
+    let (engine, fakes) = engine(&[&[Gate], &LINE[..]].concat(), settings(false));
+    engine.start().await.unwrap();
+    *fakes.script.refuse_identifier.lock().unwrap() = Some(problem(ErrorCode::Internal));
+    fakes.sound.go_on();
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert_eq!(engine.segments()[0].speaker_id, None);
+    let titles: Vec<_> = fakes.recorder.notices().into_iter().map(|n| n.title).collect();
+    assert_eq!(titles, ["Speakers cannot be told apart"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn starting_twice_and_stopping_twice_is_harmless() {
     let (engine, fakes) = engine(&LINE, settings(true));
     let (a, b) = tokio::join!(engine.start(), engine.start());

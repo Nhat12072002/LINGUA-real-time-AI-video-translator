@@ -71,11 +71,13 @@ impl Volumes {
     /// Restores at once what an earlier run could not restore.
     pub fn new(journal: PathBuf) -> Self {
         let (controls, wanted) = channel();
-        // Without the thread the volumes stay as they are.
-        let _ = std::thread::Builder::new().name("lingua-volume".into()).spawn(move || {
+        let thread = std::thread::Builder::new().name("lingua-volume".into()).spawn(move || {
             let _com = ComGuard::new();
             look_after(Keeper::new(WindowsMixer::default(), Ledger::load(journal)), &wanted, LOOK_AGAIN);
         });
+        if let Err(error) = thread {
+            tracing::error!(%error, "nobody controls the volumes, so they stay as they are");
+        }
         Self { controls }
     }
 
@@ -218,6 +220,8 @@ trait Mixer {
 #[derive(Default)]
 struct WindowsMixer {
     sessions: BTreeMap<String, WindowsSession>,
+    /// Windows did not say which sessions there are.
+    is_blind: bool,
 }
 
 struct WindowsSession {
@@ -228,7 +232,17 @@ struct WindowsSession {
 
 impl Mixer for WindowsMixer {
     fn refresh(&mut self, target: Option<&VolumeTarget>) {
-        let Ok((sessions, devices)) = sessions::all() else { return };
+        let (sessions, devices) = match sessions::all() {
+            Ok(found) => found,
+            Err(error) => {
+                // LINGUA looks again soon, so this is said once.
+                if !std::mem::replace(&mut self.is_blind, true) {
+                    tracing::warn!(%error, "the volumes of other programs stay as they are");
+                }
+                return;
+            }
+        };
+        self.is_blind = false;
         let devices: Vec<_> = devices.iter().map(sessions::device_id).collect();
         let table = ProcessTable::snapshot();
         let own = std::process::id();
@@ -311,6 +325,8 @@ struct Ledger {
     changes: Vec<Change>,
     /// Content of the file.
     written: Vec<u8>,
+    /// The file could not be written the last time.
+    is_stuck: bool,
 }
 
 /// A [`Change`] in the file.
@@ -319,7 +335,7 @@ type Entry = (Option<Session>, String, f32, Option<f32>);
 impl Ledger {
     fn load(path: PathBuf) -> Self {
         let written = std::fs::read(&path).unwrap_or_default();
-        Self { path, changes: Self::parse(&written), written }
+        Self { path, changes: Self::parse(&written), written, is_stuck: false }
     }
 
     fn parse(json: &[u8]) -> Vec<Change> {
@@ -343,10 +359,18 @@ impl Ledger {
     fn save(&mut self) {
         self.changes.retain(|c| c.ours != Some(c.original));
         let json = self.json();
+        if json == self.written {
+            return;
+        }
         // Without the file a crash could leave an application quiet, but refusing
         // to duck because of a full disk would help nobody.
-        if json != self.written && self.write(&json).is_ok() {
-            self.written = json;
+        let result = self.write(&json);
+        let was_stuck = std::mem::replace(&mut self.is_stuck, result.is_err());
+        match result {
+            Ok(()) => self.written = json,
+            Err(error) if !was_stuck => tracing::warn!(%error, "a crash could leave other programs quiet now"),
+            // Every step of a fade tries it again.
+            Err(_) => {}
         }
     }
 
@@ -947,7 +971,12 @@ mod tests {
             let worlds = [FakeMixer::default(), FakeMixer::default()];
             worlds.iter().for_each(|w| w.world().ends_with_playing = life % 2 == 0);
             let start = |journal: Vec<u8>| {
-                let ledger = Ledger { path: PathBuf::new(), changes: Ledger::parse(&journal), written: journal };
+                let ledger = Ledger {
+                    path: PathBuf::new(),
+                    changes: Ledger::parse(&journal),
+                    written: journal,
+                    is_stuck: false,
+                };
                 Keeper::new(worlds[0].clone(), ledger)
             };
             let mut dice = Dice(life);

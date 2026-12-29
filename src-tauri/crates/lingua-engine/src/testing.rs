@@ -604,6 +604,9 @@ impl SpeakerIdentifier for Worker {
     }
     /// Two people who take turns.
     async fn voice_print(&self, _: Arc<[f32]>) -> AppResult<Option<Vec<f32>>> {
+        if let Some(error) = lock(&self.0.refuse_identifier).take() {
+            return Err(error);
+        }
         let speaker = self.0.prints.fetch_add(1, Ordering::Relaxed) % 2;
         Ok(Some((0..4).map(|i| if i == speaker { 1.0 } else { 0.0 }).collect()))
     }

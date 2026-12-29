@@ -2574,6 +2574,7 @@ dependencies = [
  "lingua-types",
  "png",
  "serde_json",
+ "tracing",
  "wasapi",
  "windows",
 ]
