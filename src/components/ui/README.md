@@ -1,5 +1,7 @@
 # Building blocks
 
+They are made in the way of shadcn/ui: files of the project instead of a package, with the behaviour of Radix and the look of Tailwind. All of them share one interface, which shadcn/ui does not have.
+
 See them all with `npm run preview:ui` under "Building blocks" (`?gallery`).
 Take pictures with `node scripts/screenshots.mjs --scenario running --page live --out <folder>`; the first lines of the script list all options.
 

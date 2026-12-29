@@ -30,32 +30,34 @@ This document describes how LINGUA is built and why. [DEVELOPMENT_PROGRESS.md](D
 
 Rules that hold everywhere:
 
-- Every queue has a limit. When the computer or a provider is too slow, LINGUA gives up the least useful work first and counts what it dropped.
+- Every queue in the pipeline has a limit, in number or in time. Only the messages to the windows and to the history wait without one. When the computer or a provider is too slow, LINGUA gives up the least useful work first and counts what it dropped.
 - Every line has a `sequence`. Results can arrive in any order, but they are shown at their place, stored and spoken by sequence.
 - Every change of a line raises its `revision`. A receiver ignores an older revision.
-- The user can correct a line at every moment, also while a machine works on it (`session/correct.rs` says what a correction means then). No machine changes what the user has typed. A result does not count, and neither does an error, when the line has other words by now.
+- The user can correct a line as soon as it is complete, also while a machine still works on it (`session/correct.rs` says what a correction means then). No machine changes what the user has typed. A result does not count, and neither does an error, when the line has other words by now.
 - A voice line is kept in memory so that it can be played again. It is kept only when it is complete, and only as long as its line has the same translation and the same voice.
-- Long work takes a `CancellationToken`. STOP cancels everything that belongs to the session.
+- Long work takes a `CancellationToken`. STOP ends the listening and the voice at once. Lines that were already heard get up to four seconds to be finished as text, and then everything that belongs to the session is cancelled.
 - A stage that fails marks its line and reports the error. The stages before it keep working. The subtitles never depend on the voice, not even at the start. A voice or a translation that could not be reached is opened again every few seconds.
-- A provider that needs the user (wrong key, no credit, missing model) is not asked again for 30 seconds, so a long film does not produce hundreds of errors. This counts for each voice separately.
-- Changed settings take effect while the session runs. A new recogniser or translator is loaded beside the old one, which works until the new one is ready (`session/reconfigure.rs`). What the user forbids does not wait for that, not even during the start: `Session::apply` silences a voice that is not wanted any more, `Voice::open` gives up one that is still loading, and `Session::patiently`, through which every line goes to its service, gives up every request to an online service as soon as only this computer is allowed.
+- A provider that needs the user (wrong key, no credit, missing model) is not asked again for 30 seconds, so a long film does not produce hundreds of errors. This counts for each voice separately. When the recognition has such an error, the session ends, because without recognition there is nothing left to do.
+- Changed settings take effect while the session runs. A new recogniser or translator is loaded beside the old one, which works until the new one is ready (`session/reconfigure.rs`). The old recogniser still finishes its last lines, and only then are its models freed. A line that needs them would load them again. What the user forbids does not wait for that, not even during the start: `Session::apply` silences a voice that is not wanted any more, `Voice::open` gives up one that is still loading, and `Session::patiently`, through which every line goes to its service, gives up every request to an online service as soon as only this computer is allowed.
 - The text of a line that is still being spoken is only shown when recognition runs on this computer and has time to spare. A cloud service would charge for every attempt.
 - A line ends with a pause, and a pause has to last for a while before it counts. LINGUA uses that time: with local models it recognises and translates the line as soon as the pause begins, and keeps the result when nobody says another word.
 - Somebody who speaks without a pause must not keep everybody waiting. From a certain age on, a line therefore also ends where the voice dips for 160 ms, as it does between two parts of a sentence (`Segmenter`). How deep the dip has to be depends on the loudness of the line itself, because with music in the background no moment is silent. The older the line, the less is enough. Only a line without any dip is cut at its quietest moment when it reaches the longest age, perhaps inside a word. Its unfinished sentence moves to the next line then.
-- A recogniser that takes the sound as it comes (`SpeechRecognizer::listen`) writes along on a thread of its own. Its text shows where a sentence ends, so the line is finished although the speaker goes on. A long sentence ends at a comma, and without one at the longest pause between two words. How long LINGUA waits for a better place depends on the latency mode. 
+- A recogniser that takes the sound as it comes (`SpeechRecognizer::listen`) writes along on a thread of its own. Its text shows where a sentence ends, so the line is finished although the speaker goes on. A long sentence ends at a comma, and without one at the longest pause between two words. How long LINGUA waits for a better place depends on the latency mode.
 - The text that is written along can also be a draft (`Live::is_draft`). Then the writing thread stands beside the pipeline and not in it: the segmenter finishes the lines, the more careful recogniser writes them, and nobody waits for the draft. A draft that falls two seconds behind gives up the rest of its line.
-- A quick translator (`Services::quick_translator`) needs only a few milliseconds for a line, so it translates the open line again with every new word. Its text has the status `draft`: it follows the words, and the chosen translator replaces it when the line is complete. When the chosen translator fails, the draft stays and is spoken. When both are the same, the draft of the complete line is its translation, and nobody waits at all.
+- A quick translator (`Services::quick_translator`) needs only a few hundredths of a second for a line, so it translates the open line again with every new word. Its text has the status `draft`: it follows the words, and the chosen translator replaces it when the line is complete. When the chosen translator fails, the draft stays and is spoken. When both are the same, the draft of the complete line is its translation, and nobody waits at all.
+- OpenAI, compatible servers and the large local model send their text while they write it (`Translator::translate_live`), and `Growing` shows it up to ten times per second. A draft of the whole line and an earlier translation are worth more than half a sentence, so they stay until the new text is complete. What may still be a thought or an introduction of the model is held back (`lingua-providers/src/prompt.rs`). The time limit of the connection counts until the answer begins, and from there once more until its last word. What a server sends in between does not make it longer.
 
 ## Crates
 
 ```
 lingua (Tauri shell)
-  └─ lingua-app ─ lingua-engine ─ lingua-audio
-        │              │
-        ├─ lingua-local ┤
-        ├─ lingua-providers
+  └─ lingua-app
+        ├─ lingua-engine ──── uses lingua-providers and lingua-audio
+        ├─ lingua-local ───── uses lingua-providers and lingua-audio
+        ├─ lingua-providers ─ uses lingua-audio
         ├─ lingua-store
-        └─ lingua-types   used by all of them
+        ├─ lingua-audio
+        └─ lingua-types       used by all of them
 ```
 
 | Crate | Responsibility | Knows nothing about |
@@ -69,7 +71,7 @@ lingua (Tauri shell)
 | `lingua-app` | Connects all parts and offers one method per user action. Runs without a window. | Tauri |
 | `lingua` | Windows, tray, shortcuts, IPC. A thin layer over `lingua-app`. | everything below `lingua-app` |
 
-A new provider is one file in `lingua-providers` that implements `Provider`, plus one line in the registry. The engine, the database and the interface do not change.
+A new provider is one file in `lingua-providers` that implements `Provider`, plus its name in `ProviderKind` (`lingua-types`) and one line in the registry. The engine, the database and the interface do not change.
 
 ## Contracts
 
@@ -119,6 +121,7 @@ Everything runs inside the LINGUA process. There is no server, no Python and no 
 | Recognition, 30 languages | Qwen3-ASR 0.6B | sherpa-onnx |
 | Recognition, 24 European languages with word times | Parakeet TDT 0.6B v3 | sherpa-onnx |
 | Recognition, 47 languages | Whisper small | sherpa-onnx |
+| Text while somebody speaks, 28 languages | Nemotron 3.5 Streaming | ONNX Runtime |
 | Translation, with context and glossary | Hy-MT3 1.8B | ONNX Runtime |
 | Quick translation, 15 languages from and to English | "Student" models that Mozilla has trained for Firefox | Own Rust code |
 | Voices, 31 languages | Supertonic 3 | ONNX Runtime |
@@ -128,8 +131,6 @@ Everything runs inside the LINGUA process. There is no server, no Python and no 
 
 sherpa-onnx and the `ort` crate share one `onnxruntime.dll`. Files are downloaded from a pinned revision and verified with SHA-256 before they are used.
 
-While the language is detected, the best model that tells languages apart takes every line. When it is not sure about two whole lines in a row, a second installed model that knows more languages is loaded in the background (`recognition/opinion.rs`), and nobody waits for it. It is asked for the language of the next doubtful line, which costs less than writing its text. When that is a language that the first model does not know, the second one writes the lines until it hears a language of the first one again. Cohere Transcribe hears Polish in Russian and is almost sure of it, so Polish needs a higher confidence than the other languages.
-
 Cohere Transcribe writes a text token by token, and in every run its decoder copies the whole cache. The file declares a cache for 1024 tokens. While the model is loaded, LINGUA makes this length free (`recognition/cohere/graph.rs`), so that the cache is only as long as the line can become. The change is made in memory, and the downloaded file stays as it is.
 
 A line comes again and again while somebody speaks, so Cohere keeps the last text as a draft (`recognition/cohere/writer.rs`). The decoder checks up to 24 of its tokens in one run instead of writing each one in a run of its own. Only what the decoder chooses itself gets into the text. The quantised decoder would round differently with a draft than without, so the change in `graph.rs` also gives each token its own scale. That way a draft never changes the text. A streaming recogniser can hand over its words as a draft as well, in `RecognitionRequest::draft`.
@@ -138,9 +139,9 @@ A short line says little about itself, and somebody who speaks without a pause i
 
 The large translation model keeps the last lines of the dialogue in its cache. Context therefore costs almost no time: only the new line has to be read. The same holds for a line that is still growing: only its new words are read, and its last translation is the draft of the next one. The model checks several words of a draft in one run, which is much quicker than writing them one by one, and it keeps only the words that it would have written itself.
 
-The quick voices know nothing about spelling. `lingua-local/src/speech/sounds` turns the text into the phonetic letters that each voice was trained with: words come from a pronunciation list, and rules cover what the list lacks. Spanish needs only rules. The German and French lists are a part of the program, the others belong to the download of the voice. For English names a small recurrent network guesses the sounds. Chinese is cut into words first, because the tones of a word change each other, and traditional letters become simplified ones. It uses no espeak-ng, whose licence (GPL) does not fit this program.
+The quick voices know nothing about spelling. `lingua-local/src/speech/sounds` turns the text into the phonetic letters that each voice was trained with: words come from a pronunciation list, and rules cover what the list lacks. Spanish needs only rules. The German and French lists are a part of the program, the others belong to the download of the voice. For English words that neither the list nor the rules know, such as many names, a small recurrent network guesses the sounds. Chinese is cut into words first, because the tones of a word change each other, and traditional characters become simplified ones. It uses no espeak-ng, whose licence (GPL) does not fit this program.
 
-The quick translation (`lingua-local/src/translation/quick`) reads the files of Marian NMT directly: a SentencePiece vocabulary, a short list with the likely words for each word, and 8-bit weights. A network of 13 to 30 MB is small enough for plain Rust with AVX2 on one thread, so it needs no runtime, starts at once, and answers in milliseconds. It sees one sentence at a time.
+The quick translation (`lingua-local/src/translation/quick`) reads the files of Marian NMT directly: a SentencePiece vocabulary, a short list with the likely words for each word, and 8-bit weights. A network of 13 to 44 MB is small enough for plain Rust with AVX2 on one thread, so it needs no runtime, starts at once, and answers in milliseconds. It sees one sentence at a time.
 
 `AutomaticTranslator` chooses for every line. The quick models translate where they are good enough for the latency mode, and the large model translates the rest and every line with a term of the glossary. It is loaded in the background when such a line may come, so that nobody waits for it at the start.
 
@@ -156,12 +157,27 @@ Small voices of the families Piper and Paradee carry the trait `fast`: they need
 
 A local voice speaks a line piece by piece, and the first piece is played while the others are calculated. Pieces are sentences. Because the listener waits for the first one, it already ends at its first comma, if enough text stands on both sides of it.
 
+A translation can take longer to say than the original, so the voice falls behind when nobody pauses. The scheduler (`lingua-audio/src/playback/schedule.rs`) then makes it up to a third faster, without another pitch. A line that starts late is faster from its beginning. A line that is being spoken gets faster as soon as the next one is ready, because that one can only wait for its end. The player prepares the sound in steps of 20 ms, so that the new speed is heard at once. A voice that is still arriving keeps its speed, because otherwise it would break into pieces.
+
+## The spoken language
+
+When the user has not chosen the spoken language, LINGUA finds it out line by line (`lingua-engine/src/language.rs`). One wrong guess ruins both the text and its translation, so a guess counts only when somebody is sure of it. Everything else belongs to the language before.
+
+- Cohere Transcribe has learned to write its whole prompt, the name of the language included. What it expects in that place says which language it hears, and this costs nothing. Of 112 recordings in all its languages, one to three seconds long, it was sure of 99 and wrong about 3 of these. Each of the 3 lasted one second.
+- A line shorter than 1.6 s is requested in the known language, because an "Oh!" sounds the same everywhere.
+- A certain guess about a line of 4 s or more is believed at once. After a shorter line a second one has to confirm the new language, because a film can have one line in another language.
+- Without a certain guess the text has to tell (`detect.rs`): first its script, then its frequent words (`words.txt`, 32 languages), then the statistics of its letters. Lines that say too little are judged together, up to 160 characters of them.
+- Recognisers do not tell the two kinds of Chinese apart, but the characters do. When the user has chosen the traditional kind, LINGUA turns the simplified characters of the local models into traditional ones.
+- Two models listen when a second installed one knows more languages (`lingua-local/src/recognition/opinion.rs`). The better one takes every line. When it is not sure about two whole lines in a row, the other one is loaded in the background, and nobody waits for it. It is asked for the language of the next doubtful line, which costs less than writing its text. When that is a language that the first model does not know, the second one writes the lines until it hears a language of the first one again. Cohere Transcribe hears Polish in Russian and is almost sure of it, so a guess of Polish counts only when it is surer than that.
+- When the recogniser is unsure about three long lines in a row, it probably does not know the language. Then the user is asked to choose it.
+
 ## Storage
 
 - `%APPDATA%\app.lingua.desktop\lingua.db`: SQLite with migrations. Settings, connections without keys, favourite voices, glossary, sessions, lines, speakers.
 - Windows Credential Manager, `LINGUA/connection/<id>`: API keys. They are never written anywhere else and never sent to a window.
 - `%LOCALAPPDATA%\app.lingua.desktop\models`: downloaded models.
 - `%LOCALAPPDATA%\app.lingua.desktop\logs`: technical logs, without keys and without transcript text.
+- `%LOCALAPPDATA%\app.lingua.desktop\volumes.json`: the volumes of other applications that LINGUA has changed, until they are restored.
 
 Audio is never written to disk.
 
@@ -175,7 +191,7 @@ The voices of an online provider are remembered for a week. Another model has ot
 
 ## Windows and IPC
 
-There are two windows. `main` is the application. `overlay` shows the subtitles: transparent, always on top, without a taskbar entry, and it never takes the keyboard focus. Position and size are remembered. While the overlay is locked it can let the mouse through to the video.
+There are two windows. `main` is the application. `overlay` shows the subtitles: transparent, always on top, without a taskbar entry, and it never takes the keyboard focus. Position and size are remembered. The window takes the mouse only on its text, and as a whole while the user moves or resizes it. While it is locked, it can let the mouse through everywhere.
 
 The pages run in processes of the web view. When one of them crashes, the shell loads the page again or puts a new window in the place of the old one, and a running session goes on meanwhile. When this happens again within ten seconds, a repair would only make the window flicker. The main window then stays as it is. The subtitle window is taken away, because an error page must not cover the video, and is tried again when the state of the session changes, when the next one starts, or when the user asks for the window.
 
@@ -183,11 +199,11 @@ Each window gets a capability file that lists the commands it may call. The cont
 
 ### Events
 
-The backend sends `lingua:event` with an `AppEvent`, and `lingua:levels` with `AudioLevels` about 20 times per second. Windows never poll.
+The backend sends `lingua:event` with an `AppEvent`, and `lingua:levels` with `AudioLevels` about 20 times per second. The windows never poll.
 
 ### Commands
 
-Arguments use camelCase in TypeScript and snake_case in Rust. Every command returns `Result<T, AppError>`.
+Arguments use camelCase in TypeScript and snake_case in Rust. Every command returns `Result<T, AppError>`, except `pause_shortcuts`, which reports no errors.
 
 | Command | Arguments | Result |
 | --- | --- | --- |
@@ -240,7 +256,7 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 - A stored key goes only to the address it was entered for: the same scheme, host and port. When `save_connection` gets another address and no key, the old key is deleted. An empty `apiKey` deletes it too.
 - `preview_voice` and `speak_segment` play through their own small player. While a session runs, its voice waits until the sample is over.
 - `pause_shortcuts` is for the field that records new keys: known ones would do their work instead of reaching the page.
-- `open_url` accepts only the addresses that LINGUA itself shows: pages of the providers and the models. Explorer opens them. A browser that LINGUA starts would be one of its child processes, and LINGUA does not listen to those.
+- `open_url` accepts only the addresses that LINGUA itself shows: pages of the providers and the models, and the speech settings of Windows. Explorer opens them. A browser that LINGUA starts would be one of its child processes, and LINGUA does not listen to those.
 - `hide_overlay` switches the subtitles off while a session runs. Without a session it only closes the window, so the next session shows subtitles again. The shortcut for the window follows the same rule. Without a session it shows the window for a few seconds, or closes it again.
 - `set_overlay_mouse_area` names the part of the subtitle window that needs the mouse. Everywhere else the mouse reaches the video below.
 - The overlay window may call only `bootstrap`, `update_settings` (only the section `subtitles`), `set_overlay_locked`, `hide_overlay` and `set_overlay_mouse_area`.
@@ -249,12 +265,12 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 
 ```
 src/
-  app/            start, router, window frame
+  app/            start screen, window frame, sidebar, loading of the pages
   overlay/        the subtitle window, a separate small page
   pages/          one folder per page
   components/ui/  building blocks: button, dialog, select, slider
   components/     parts shared by several pages
-  stores/         Zustand stores, filled by events
+  stores/         Zustand stores filled by events, the start and the router
   lib/            IPC client, formatting
   types/bindings/ generated from Rust, never edited by hand
 ```
@@ -269,6 +285,7 @@ src/
 | --- | --- |
 | Models run in the LINGUA process | No helper programs to install, start, secure or clean up. |
 | Voice prints decide who speaks, for every recogniser | Speaker labels of cloud services start again with every request. |
+| WASAPI directly, without CPAL | Leaving out LINGUA itself or hearing one application needs the process loopback of Windows, and one way to the sound card is easier to maintain than two. |
 | One HTTP client for all providers | Timeouts, retries, cancellation and error texts behave the same everywhere. |
 | The proxy is looked up for every new connection, and never used for this computer | A proxy that is switched on or off counts at once, and what belongs to this computer does not leave it. |
 | Settings are JSON per section | A new field needs no migration, and an old file still loads. |
