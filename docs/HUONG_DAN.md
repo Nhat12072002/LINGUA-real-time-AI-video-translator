@@ -153,10 +153,12 @@ Các phím này dùng được trong mọi chương trình. Bạn có thể đ�
 | Hiện tượng | Nguyên nhân và cách xử lý |
 | --- | --- |
 | Video đang phát mà không có phụ đề | Xem dải sóng âm ở phần trên của trang *Live Translator*. Nếu dải này đứng yên hoặc có dòng *No sound right now*, hãy xem trình phát có đang tắt tiếng không. Nếu không, chương trình phát video có thể đang chặn ghi âm. Hãy thử trình duyệt hoặc trình phát khác. LINGUA không vượt qua các biện pháp bảo vệ bản quyền |
+| Lỡ ẩn phụ đề, hoặc phụ đề tự nhiên biến mất | Nhấn `Ctrl+Shift+H` để hiện lại. Cách khác: trong trang *Live Translator*, mở mục *Subtitle window* ở cột bên phải và bật *Show the subtitle window*, hoặc bấm chuột phải vào biểu tượng LINGUA cạnh đồng hồ của Windows và chọn *Show subtitles*. Các phiên bản sau 0.2.0 còn nhắc phím tắt trong vài giây khi bạn bấm **Hide subtitles**, kèm nút **Undo**, và trang *Live Translator* cũng gợi ý hiện lại cửa sổ |
+| Có phụ đề nhưng không có bản dịch | Có lẽ video đang nói chính ngôn ngữ của bạn, nên không có gì để dịch. Khi đó trang *Live Translator* ghi "Already in Vietnamese". Nếu muốn đọc một ngôn ngữ khác, hãy chọn nó làm ngôn ngữ của bạn ở trang này |
 | Phụ đề đến chậm | Làm theo [Để có độ trễ thấp nhất](#để-có-độ-trễ-thấp-nhất) |
 | Giọng đọc tụt lại phía sau | Kiểm tra xem *Catch up* trong *Settings › Voice providers* có đang bật không (mặc định là bật), hoặc chọn một giọng có nhãn *Fast* trong *Voice Library* |
 | Sai ngôn ngữ | Tự chọn ngôn ngữ đang nói thay vì *Auto detect* |
-| Mất cửa sổ phụ đề | `Ctrl+Shift+H`, hoặc *Settings › Subtitle appearance › Position* |
+| Cửa sổ phụ đề nằm ở màn hình khác, hoặc ra ngoài tầm nhìn | *Settings › Subtitle appearance › Position* đưa nó về cuối màn hình đang có cửa sổ LINGUA |
 | Không kéo được cửa sổ phụ đề | Cửa sổ đang khóa. Nhấn `Ctrl+Shift+K` |
 | Nhạc bị nhận nhầm thành lời nói | Giảm *Voice sensitivity* trong *Settings › Advanced* |
 | Phím tắt không có tác dụng | Chương trình khác đang dùng phím đó. Chọn phím khác trong *Settings › Keyboard shortcuts* |

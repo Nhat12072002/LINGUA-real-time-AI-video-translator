@@ -349,9 +349,11 @@ Seventeen languages are the guaranteed core: Vietnamese, English, Chinese (Simpl
 | Problem | Reason and solution |
 | --- | --- |
 | No subtitles although a video plays | Look at the level meter on the live page. When it does not move, check that the player is not muted and that *Listen to* names the right source. To hear only the translation, choose *Mute* under *Original sound* instead of muting the player. If the meter still does not move, the program may protect its sound from capture, and LINGUA receives silence. Another program can help, for example a browser instead of a store app. |
+| The subtitles are gone, or were hidden by accident | Press `Ctrl+Shift+H`. Or switch on *Live Translator › Subtitle window › Show the subtitle window* in the column on the right. Or right-click the LINGUA icon beside the clock and choose *Show subtitles*. Versions after 0.2.0 also name the keys for a few seconds when you press **Hide subtitles**, with an **Undo** button, and the live page offers to show the window again. |
+| There are subtitles, but no translation | The video probably speaks your language already, so there is nothing to translate. The live page then says "Already in Vietnamese", for example. To read another language, choose it as your language on the live page. |
 | Subtitles come late | Choose *Fast* in *Settings › Performance*. In *Settings › Advanced*, install the quick translation for your language, and for the spoken one if that is not English. With 16 GB of memory or more, install Nemotron 3.5 Streaming as well. Close programs that need the whole processor. |
 | The voice falls behind | Speech in one language can take longer than in another. Leave *Catch up* on, or choose a faster voice in the voice library. |
-| The subtitle window is gone | `Ctrl+Shift+H` shows it. *Settings › Subtitle appearance › Position* brings it back to the screen that shows the LINGUA window. |
+| The subtitle window is on the wrong screen, or out of sight | *Settings › Subtitle appearance › Position* brings it back to the bottom of the screen that shows the LINGUA window. |
 | I cannot move the subtitle window | It is locked. `Ctrl+Shift+K` unlocks it. |
 | Music is recognised as speech | Lower *Voice sensitivity* in *Settings › Advanced*. |
 | A shortcut does nothing | Another program uses the same keys. Choose others in *Settings › Keyboard shortcuts*. |
