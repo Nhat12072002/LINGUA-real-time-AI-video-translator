@@ -36,7 +36,7 @@ export function RunningCard() {
       label="Running translation"
       title={
         <>
-          {running ? <StatusDot tone={paused ? "warning" : "teal"} pulse={!paused} /> : <Spinner className="text-ink-2" />}
+          {running ? <StatusDot tone={paused ? "warning" : "teal"} active={!paused} /> : <Spinner className="text-ink-2" />}
           {title}
           {running && <SessionClock className="font-normal text-ink-2 text-lg" />}
         </>

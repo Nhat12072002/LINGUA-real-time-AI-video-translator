@@ -12,6 +12,9 @@ const SMOOTH_MS = 110;
 /** Without a message for this long there is no sound to show, and the bars sink to zero. */
 const SILENCE_MS = 350;
 const SINK_MS = 110;
+/** Every picture costs about 10 ms of the processor that recognition needs as well, so this makes 30 to 40 of them
+ * in a second, also on a fast screen. */
+const PICTURE_MS = 24;
 
 interface Bar {
   level: number;
@@ -99,7 +102,11 @@ class WaveformPainter {
   }
 
   private readonly tick = (now: number) => {
-    const elapsed = Math.min(100, Math.max(0, now - this.lastFrame));
+    if (now - this.lastFrame < PICTURE_MS) {
+      this.frame = requestAnimationFrame(this.tick);
+      return;
+    }
+    const elapsed = Math.min(100, now - this.lastFrame);
     this.lastFrame = now;
     this.offset += this.smooth ? (this.incoming.length - this.offset) * (elapsed / SMOOTH_MS) : this.incoming.length;
     while (this.offset >= 1) {

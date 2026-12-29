@@ -26,7 +26,7 @@ function Waiting({ mark, children }: { mark: ReactNode; children: ReactNode }) {
 function SpeakingState() {
   const transcribing = useBackend(({ activity }) => activity.transcribing > 0 && !activity.hearingSpeech);
   if (transcribing) return <Waiting mark={<Spinner />}>Transcribing</Waiting>;
-  return <Waiting mark={<StatusDot tone="teal" pulse />}>Still speaking</Waiting>;
+  return <Waiting mark={<StatusDot tone="teal" active />}>Still speaking</Waiting>;
 }
 
 function Problem({ text, reason, onRetry }: { text: string; reason: string | null; onRetry?: () => void }) {
@@ -87,7 +87,7 @@ function Mark({ icon: Icon, text, detail, tone = "quiet", iconOnly }: MarkProps)
       {Icon === "spinner" ? (
         <Spinner className="[&_svg]:size-3.5" />
       ) : Icon === "dot" ? (
-        <StatusDot tone="teal" pulse />
+        <StatusDot tone="teal" active />
       ) : (
         <Icon className="size-3.5" aria-hidden />
       )}

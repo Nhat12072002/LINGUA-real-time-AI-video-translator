@@ -176,7 +176,7 @@ function Buttons() {
           <Badge tone="warning">Needs a key</Badge>
           <Badge tone="danger">Failed</Badge>
           <StatusDot tone="success" label="Ready" />
-          <StatusDot tone="teal" pulse label="Listening" />
+          <StatusDot tone="teal" active label="Listening" />
           <StatusDot tone="danger" label="Failed" />
           <Spinner label="Loading" />
           <Kbd keys="Ctrl+Shift+S" />

@@ -47,17 +47,18 @@ const dotTones: Record<Tone, string> = {
 
 export interface StatusDotProps {
   tone: Tone;
-  /** A soft ring that moves, for something that goes on right now. */
-  pulse?: boolean;
+  /** A soft ring, for something that goes on right now. It does not move, because the browser would then draw the
+   * whole window again for every picture of the screen. */
+  active?: boolean;
   /** Needed when no text next to the dot says the same: colour alone is not enough. */
   label?: string;
   className?: string;
 }
 
-export function StatusDot({ tone, pulse, label, className }: StatusDotProps) {
+export function StatusDot({ tone, active, label, className }: StatusDotProps) {
   return (
     <span className={cn("relative inline-flex size-2 shrink-0", dotTones[tone], className)}>
-      {pulse && <span className="absolute inset-0 animate-ping rounded-full bg-current opacity-50 [animation-duration:1.8s]" />}
+      {active && <span className="absolute -inset-1 rounded-full bg-current opacity-25" />}
       <span className="relative size-full rounded-full bg-current" />
       {label && <span className="sr-only">{label}</span>}
     </span>
