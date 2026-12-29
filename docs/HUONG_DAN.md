@@ -29,6 +29,8 @@ Bạn không phải tải video lên và không cần cài tiện ích cho trìn
 
 Máy cần Windows 10 (phiên bản 2004 trở lên) hoặc Windows 11, bản 64 bit. Để chạy các mô hình AI ngay trên máy, nên có 16 GB RAM và khoảng 4 GB dung lượng trống trên ổ đĩa. Không cần card đồ họa rời.
 
+LINGUA được phát triển và thử nghiệm trên một chiếc laptop chạy Windows 11. Chưa có ai dùng thử trên Windows 10, với card âm thanh khác hoặc với bộ xử lý không có AVX2, nên có thể bạn sẽ là người đầu tiên. Từ phiên bản 2004, Windows 10 có đủ mọi chức năng mà LINGUA cần.
+
 | Cách dùng | Tệp | Ghi chú |
 | --- | --- | --- |
 | **Bản cài đặt** | `LINGUA_0.2.0_x64-setup.exe` | Cài cho tài khoản Windows của bạn, có mục trong Start |

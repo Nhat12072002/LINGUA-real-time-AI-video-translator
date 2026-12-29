@@ -67,6 +67,8 @@ There is no file to choose and no browser extension to install. If you can hear 
 | Graphics card | Not needed | Not needed |
 | Internet | For cloud services | Only for the first download |
 
+LINGUA was developed and tested on one laptop with Windows 11. Nobody has tried Windows 10, other sound cards or processors without AVX2 yet, so you may be the first. From version 2004 on, Windows 10 has every function that LINGUA needs.
+
 LINGUA uses the WebView2 runtime. It is part of Windows 11 and of every updated Windows 10.
 
 ### Get the application
@@ -422,13 +424,13 @@ npm run preview:ui
 | [ARCHITECTURE.md](ARCHITECTURE.md) | The parts, the contracts between them, and the reasons for the main decisions |
 | [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md) | State, measurements and known limits |
 | [CHANGELOG.md](CHANGELOG.md) | What is new in each version |
-| [docs/MANUAL_TESTS.md](docs/MANUAL_TESTS.md) | Ten tests by hand before every release |
+| [docs/MANUAL_TESTS.md](docs/MANUAL_TESTS.md) | Ten tests by hand for the finished program |
 
 Every change is made on a branch and merged into `main` after all checks have passed. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org).
 
 ## What has been tested
 
-This page calls something available only when it exists and has been tested. How it was tested differs:
+This page calls something available only when it exists and has been tested on one laptop with Windows 11. The last row names what nobody has tried yet. How the other parts were tested differs:
 
 | Part | Tested with |
 | --- | --- |
@@ -438,6 +440,7 @@ This page calls something available only when it exists and has been tested. How
 | Downloads | Every model of the catalogue, from the servers of its publisher |
 | Cloud providers | Simulated servers that follow the official documentation. No paid account was used yet |
 | Interface | Automated tests and pictures of every page |
+| Windows 10, other sound cards, processors without AVX2 | Nobody has tried them yet. From version 2004 on, Windows 10 has every function that LINGUA needs |
 
 ## Copyright and responsible use
 

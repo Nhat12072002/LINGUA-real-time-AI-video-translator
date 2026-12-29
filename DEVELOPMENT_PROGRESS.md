@@ -56,7 +56,18 @@ Nothing of the plan is open. These steps would help most:
 
 ## Next concrete action
 
-Go through [the tests by hand](docs/MANUAL_TESTS.md) with the [published version](https://github.com/Nhat12072002/LINGUA-real-time-AI-video-translator/releases/latest), and write down what went wrong. Then continue with the first remaining task.
+Version 0.2.0 is published. Its files were downloaded from GitHub, and their checksums were compared. The script that operates the finished program, which is not part of this repository, then repeated every step with the published one: 89 of 89 passed. A first user has installed it over 0.1.0 and used it with real videos.
+
+Real use has shown two things that are hard to find out: how hidden subtitles come back, and why a video in the user's own language gets no translation. Both guides explain them now.
+
+Nobody has tried these yet:
+
+1. One hour without a break ([scenario 10](docs/MANUAL_TESTS.md#10-a-long-session)).
+2. Several speakers in a real film ([scenario 6](docs/MANUAL_TESTS.md#6-several-speakers)).
+3. Another playback device during a session ([scenario 7](docs/MANUAL_TESTS.md#7-another-device)).
+4. Windows 10.
+
+Try them with the [published version](https://github.com/Nhat12072002/LINGUA-real-time-AI-video-translator/releases/latest), and write down what went wrong. Then continue with the first remaining task.
 
 ## Commands to run
 
