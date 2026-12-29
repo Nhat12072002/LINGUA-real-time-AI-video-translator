@@ -42,6 +42,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::{Notify, watch};
+use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 pub(crate) use translate::Translation;
@@ -254,8 +255,8 @@ async fn blocking<T: Send + 'static>(job: impl FnOnce() -> AppResult<T> + Send +
 }
 
 /// Lets go of a service. Freeing a large model takes a moment, so it does not happen on an async task.
-fn retire<T: Send + 'static>(service: T) {
-    tokio::task::spawn_blocking(move || drop(service));
+fn retire<T: Send + 'static>(service: T) -> JoinHandle<()> {
+    tokio::task::spawn_blocking(move || drop(service))
 }
 
 /// The source to open. A device that also plays LINGUA's voice cannot be used, because LINGUA would

@@ -682,6 +682,20 @@ async fn the_old_recogniser_works_until_the_new_one_has_its_place() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn models_are_freed_after_the_last_line_that_may_need_them() {
+    let (engine, fakes) = engine(&LINE, settings(false));
+    fakes.script.hold_recognition.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    eventually("a line is under way", || fakes.script.asked.load(Ordering::Relaxed) == 1).await;
+    hear(&engine, "ja").await;
+    let frees = || fakes.script.memory.lock().unwrap().iter().filter(|step| step.starts_with("only")).count();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(frees(), 1, "only at the start");
+    fakes.script.hold_recognition.store(false, Ordering::Relaxed);
+    eventually("the memory is freed", || frees() == 2).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn another_mode_keeps_the_recogniser() {
     let mut s = settings(false);
     let (engine, fakes) = engine(&[], s.clone());
