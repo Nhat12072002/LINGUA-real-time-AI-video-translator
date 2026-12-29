@@ -22,7 +22,7 @@ pub struct RecognitionRequest {
     pub language: Option<String>,
     /// Text of the previous lines. Helps with names and running sentences.
     pub prompt: Option<String>,
-    /// Ask for word times if the service has them.
+    /// Ask for word times if the service has them. They may also come unasked, where they cost nothing.
     pub words: bool,
     /// The line is still being spoken. Speed matters more than polish.
     pub preview: bool,

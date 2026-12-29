@@ -730,6 +730,40 @@ async fn a_sentence_that_was_cut_is_completed_by_the_next_line() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_sentence_in_two_parts_has_no_word_times() {
+    let (engine, fakes) = engine(&[Speech(6_000), Murmur(64), Speech(3_000), Silence(900)], settings(false));
+    fakes.say(&["I told you not to come here again. But you", "never listen to me."]);
+    fakes.script.has_word_times.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    eventually("two translated lines", || done(&engine, 2)).await;
+    let lines = engine.segments();
+    assert_eq!(texts(&engine), ["I told you not to come here again.", "But you never listen to me."]);
+    assert_eq!([lines[0].words.len(), lines[1].words.len()], [8, 0]);
+    assert!(lines[0].end_ms <= lines[1].start_ms && lines[1].start_ms < lines[1].end_ms, "{lines:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn word_times_that_nobody_asked_for_are_used_in_every_mode() {
+    for mode in [LatencyMode::LowLatency, LatencyMode::Balanced, LatencyMode::Accuracy] {
+        let mut s = settings(true);
+        s.recognition.latency_mode = mode;
+        s.recognition.service.connection_id = "cloud".into();
+        let (engine, fakes) = engine(&[LINE, LINE].concat(), s);
+        fakes.say(&["Where have you been?", "I missed the bus."]);
+        fakes.script.has_word_times.store(true, Ordering::Relaxed);
+        engine.start().await.unwrap();
+        eventually("two spoken lines", || fakes.sound.played.lock().unwrap().len() == 2).await;
+        assert!(fakes.script.hints.lock().unwrap().iter().all(|request| !request.words), "{mode:?}");
+        let lines = engine.segments();
+        assert_eq!(texts(&engine), ["Where have you been?", "I missed the bus."], "{mode:?}");
+        // The first line begins together with the session.
+        assert_eq!((lines[0].start_ms, lines[0].end_ms), (100, 1_200), "{mode:?}");
+        assert_eq!(lines[1].end_ms - lines[1].start_ms, 1_100, "{mode:?}");
+        assert!(lines.iter().all(|line| line.words.len() == 4), "{mode:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_line_that_ends_between_two_words_does_not_wait_for_the_next_one() {
     let (engine, fakes) = engine(&[Speech(4_000), Silence(96), Speech(1_600), Gate, Silence(900)], settings(false));
     fakes.say(&["I told you not to come here again. But you", "never listen to me."]);

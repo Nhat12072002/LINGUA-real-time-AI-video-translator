@@ -13,7 +13,7 @@ use lingua_providers::{
 use lingua_types::{
     ActiveService, AppError, AppEvent, AppResult, AudioLevels, Capabilities, CaptureInfo, CaptureSource, EngineMetrics,
     EngineStatus, Gender, LanguageGuess, Notice, PipelineActivity, Session, Settings, SpeakerProfile,
-    TranscriptSegment, Voice,
+    TranscriptSegment, Voice, Word,
 };
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -373,6 +373,8 @@ pub struct Script {
     pub texts: Mutex<VecDeque<AppResult<String>>>,
     /// What the recogniser says about the language of the finished lines. When it is empty, nothing.
     pub guesses: Mutex<VecDeque<LanguageGuess>>,
+    /// Finished lines come with their word times, although nobody asks for them.
+    pub has_word_times: AtomicBool,
     pub recognised: AtomicUsize,
     /// How often somebody has asked for a finished line, also when nobody waited for the answer.
     pub asked: AtomicUsize,
@@ -587,6 +589,15 @@ impl Services for FakeServices {
     }
 }
 
+/// Somebody says a word every 300 ms. The first one comes after 100 ms.
+fn timed(text: &str) -> Vec<Word> {
+    let word = |(i, text): (usize, &str)| {
+        let start_ms = 100 + i as i64 * 300;
+        Word { text: text.into(), start_ms, end_ms: start_ms + 200 }
+    };
+    text.split(' ').enumerate().map(word).collect()
+}
+
 async fn pause(ms: &AtomicU32) {
     tokio::time::sleep(Duration::from_millis(ms.load(Ordering::Relaxed) as u64)).await;
 }
@@ -620,7 +631,8 @@ impl SpeechRecognizer for Worker {
         lock(&self.0.hints).push(request);
         let number = self.0.recognised.fetch_add(1, Ordering::Relaxed) + 1;
         let text = lock(&self.0.texts).pop_front().unwrap_or_else(|| Ok(format!("This is line {number}.")))?;
-        Ok(Recognition { text, language: lock(&self.0.guesses).pop_front(), ..Default::default() })
+        let words = if self.0.has_word_times.load(Ordering::Relaxed) { timed(&text) } else { vec![] };
+        Ok(Recognition { text, language: lock(&self.0.guesses).pop_front(), words })
     }
     async fn listen(&self) -> AppResult<Listening> {
         if let Some(error) = lock(&self.0.refuse_listening).take() {
