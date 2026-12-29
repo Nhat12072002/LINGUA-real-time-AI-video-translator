@@ -191,9 +191,9 @@ async fn adopt(
         Slot::Broken(_) => general || !renewals.is_empty() || old.dubbing != new.dubbing,
         Slot::Off => new.features.voice,
     };
-    // Another voice stands in for a chosen one that is not installed.
+    // Another voice stands in for a chosen one that is not installed. Another language has a choice of its own.
     let has_stand_in = || session.voice().on().is_some_and(|voice| voice.misses_choice(new));
-    let had_stand_in = has_stand_in();
+    let had_stand_in = !target_changed && has_stand_in();
     if renewed || speech(old) != speech(new) {
         change_voice(session, new).await;
     } else if let Slot::On(voice) = session.voice() {
