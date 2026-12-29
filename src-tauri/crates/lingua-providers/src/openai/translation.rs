@@ -12,6 +12,7 @@ use reqwest::header::CONTENT_TYPE;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 const EFFORT: &str = "reasoning_effort";
@@ -169,6 +170,10 @@ impl ChatTranslator {
         if answer.finish_reason.is_none() {
             return Err(broken("broke off in the middle of the translation."));
         }
+        // Only an answer that was read to its very end leaves the connection open for the next line.
+        tokio::spawn(tokio::time::timeout(Duration::from_secs(1), async move {
+            while let Ok(Some(_)) = response.chunk().await {}
+        }));
         Ok(answer)
     }
 
@@ -291,7 +296,6 @@ mod tests {
     use crate::contract::ConnectionConfig;
     use lingua_types::TranslationStyle;
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::{TcpListener, TcpStream};
 
@@ -654,6 +658,28 @@ data: {"choices":null}
             stream
         });
         assert_eq!(watch(&translator).await.0.unwrap(), "Anh biết.");
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_next_line_uses_the_same_connection() {
+        let (listener, translator) = by_hand().await;
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            for _ in 0..2 {
+                read_request(&mut stream).await;
+                stream.write_all(CHUNKS.as_bytes()).await.unwrap();
+                let answer = "data: {\"choices\":[{\"delta\":{\"content\":\"Anh biết.\"}}]}\n\ndata: [DONE]\n\n";
+                stream.write_all(&chunk(answer)).await.unwrap();
+                // Many servers end the answer a moment after its last word.
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                stream.write_all(b"0\r\n\r\n").await.unwrap();
+            }
+        });
+        for _ in 0..2 {
+            assert_eq!(watch(&translator).await.0.unwrap(), "Anh biết.");
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        }
         server.await.unwrap();
     }
 
