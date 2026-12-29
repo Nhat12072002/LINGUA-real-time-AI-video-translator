@@ -1007,16 +1007,28 @@ async fn lines_are_spoken_in_order_and_the_original_is_turned_down() {
 async fn a_line_that_is_being_spoken_hurries_when_the_next_one_waits() {
     let mut s = settings(true);
     s.dubbing.tuning.speed = 1.2;
-    let (engine, fakes) = engine(&[LINE, LINE].concat(), s);
-    // The first line goes on and on. An online voice generates the second one meanwhile.
+    // The first line begins at the normal speed, however late it is.
+    s.dubbing.catch_up = false;
+    let (engine, fakes) = engine(&[LINE, LINE].concat(), s.clone());
+    // Two online voices arrive slowly and at the same time.
     fakes.script.is_cloud.store(true, Ordering::Relaxed);
     fakes.script.hold_voice.store(true, Ordering::Relaxed);
+    fakes.sound.goes_on.store(true, Ordering::Relaxed);
     engine.start().await.unwrap();
+    let voice = |at: usize| engine.segments().get(at).map(|line| line.voice_status);
+    let second_waits = || (voice(0), voice(1)) == (Some(VoiceStatus::Playing), Some(VoiceStatus::Ready));
+    eventually("the second line waits for the first one", second_waits).await;
+    s.dubbing.catch_up = true;
+    engine.apply(&s);
+    tokio::time::sleep(Duration::from_millis(300)).await;
     let speeds = || fakes.sound.speeds.lock().unwrap().clone();
+    assert!(speeds().is_empty(), "a voice that still arrives would break into pieces");
+
+    fakes.script.hold_voice.store(false, Ordering::Relaxed);
     eventually("a faster voice", || speeds().last().is_some_and(|speed| *speed > 1.2 * 1.15)).await;
     assert!(speeds().is_sorted() && speeds().iter().all(|speed| *speed <= 1.2 * 1.36), "{:?}", speeds());
     assert!(fakes.sound.played.lock().unwrap().is_empty(), "the first line is not over");
-    fakes.script.hold_voice.store(false, Ordering::Relaxed);
+    fakes.sound.goes_on.store(false, Ordering::Relaxed);
     eventually("both lines", || fakes.sound.played.lock().unwrap().len() == 2).await;
 }
 

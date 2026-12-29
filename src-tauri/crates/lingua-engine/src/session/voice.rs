@@ -81,6 +81,8 @@ enum Message {
 struct Audio {
     rate: u32,
     chunks: std::sync::mpsc::Receiver<Vec<f32>>,
+    /// Set when nothing more comes to the `chunks`.
+    has_arrived: Arc<AtomicBool>,
 }
 
 impl Voice {
@@ -148,6 +150,7 @@ impl Voice {
             playing: None,
             speed: 1.0,
             pace: 1.0,
+            has_arrived: Arc::default(),
             held: false,
             lowered: false,
             quiet_since_ms: 0,
@@ -324,6 +327,7 @@ impl Voice {
             .await?;
         let (sender, chunks) = std::sync::mpsc::channel();
         let mut chunks = Some(chunks);
+        let has_arrived = Arc::new(AtomicBool::new(false));
         let mut all: Vec<f32> = vec![];
         let is_whole = loop {
             let Some(chunk) = stream.chunks.recv().await else { break true };
@@ -344,13 +348,14 @@ impl Voice {
                 let voice_ms = started.elapsed().as_millis() as u32;
                 session.stats().voice.record(voice_ms);
                 session.change(sequence, |l| l.latency.voice_ms = Some(voice_ms));
-                let audio = Audio { rate: stream.rate, chunks };
+                let audio = Audio { rate: stream.rate, chunks, has_arrived: has_arrived.clone() };
                 self.send(Message::Ready { sequence, audio, cancel: cancel.clone() });
             }
             if all.len() > LONGEST_VOICE_S * stream.rate as usize {
                 break false;
             }
         };
+        has_arrived.store(true, Ordering::Relaxed);
         if all.is_empty() {
             return Err(AppError::new(ErrorCode::InvalidResponse, "The provider returned no audio."));
         }
@@ -406,6 +411,8 @@ struct Speaker {
     speed: f32,
     /// How much faster the current line is spoken to catch up.
     pace: f32,
+    /// Whether the current line is here as a whole.
+    has_arrived: Arc<AtomicBool>,
     /// The user listens to a voice sample, so this voice is silent.
     held: bool,
     /// The original sound is turned down for a spoken line.
@@ -603,7 +610,9 @@ impl Speaker {
     /// A line that waits makes the current one faster. That one never gets slower again, so the voice does not waver.
     fn hurry(&mut self, now_ms: i64) {
         let pace = self.schedule.speed_for_the_rest(now_ms);
-        if self.playing.is_some() && pace >= self.pace + PACE_STEP {
+        // An online voice that still arrives would only break into pieces.
+        let can_hurry = self.playing.is_some() && self.has_arrived.load(Ordering::Relaxed);
+        if can_hurry && pace >= self.pace + PACE_STEP {
             self.pace = pace;
             self.player.set_speed(self.speed * pace);
         }
@@ -617,6 +626,7 @@ impl Speaker {
         let tuning = self.session.settings().dubbing.tuning.clone();
         self.speed = if self.voice.service.worker.capabilities().speed { 1.0 } else { tuning.speed };
         self.pace = catch_up;
+        self.has_arrived = audio.has_arrived;
         self.playing = Some(sequence);
         self.lowered = true;
         self.set_volume();

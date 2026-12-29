@@ -144,6 +144,8 @@ pub struct FakeSound {
     pub played: Arc<Mutex<Vec<Played>>>,
     /// The speeds that lines got while they were spoken.
     pub speeds: Arc<Mutex<Vec<f32>>>,
+    /// No line comes to its end as long as this is set.
+    pub goes_on: Arc<AtomicBool>,
     pub volumes: Arc<Mutex<Vec<f32>>>,
     /// Whose volume is controlled.
     pub target: Mutex<Option<VolumeTarget>>,
@@ -283,6 +285,7 @@ impl Sound for FakeSound {
             on_event,
             played: self.played.clone(),
             speeds: self.speeds.clone(),
+            goes_on: self.goes_on.clone(),
             stops: self.silenced.clone(),
         }))
     }
@@ -299,6 +302,7 @@ struct FakePlayer {
     on_event: OnEvent,
     played: Arc<Mutex<Vec<Played>>>,
     speeds: Arc<Mutex<Vec<f32>>>,
+    goes_on: Arc<AtomicBool>,
     stops: Arc<AtomicUsize>,
 }
 
@@ -306,12 +310,14 @@ impl VoiceOutput for FakePlayer {
     /// "Plays" for a tenth of the real time, whatever the speed is.
     fn play(&self, line: VoiceLine) {
         let (on_event, played, stops) = (self.on_event.clone(), self.played.clone(), self.stops.clone());
+        let goes_on = self.goes_on.clone();
         let before = stops.load(Ordering::Relaxed);
         std::thread::spawn(move || {
             lock(&on_event)(PlayerEvent::Started { id: line.id });
             let samples: usize = line.audio.iter().map(|c| c.len()).sum();
             let end = Instant::now() + Duration::from_millis(samples as u64 * 100 / line.rate as u64);
-            while Instant::now() < end && stops.load(Ordering::Relaxed) == before {
+            let is_on = || Instant::now() < end || goes_on.load(Ordering::Relaxed);
+            while is_on() && stops.load(Ordering::Relaxed) == before {
                 std::thread::sleep(Duration::from_millis(1));
             }
             let completed = stops.load(Ordering::Relaxed) == before;
