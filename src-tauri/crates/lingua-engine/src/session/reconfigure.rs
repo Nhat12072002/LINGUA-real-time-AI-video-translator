@@ -47,6 +47,7 @@ pub(super) async fn run(session: Arc<Session>, mut active: Arc<Settings>) {
     let mut news = session.renewals.subscribe();
     let mut seen = 0;
     let mut tried = Instant::now();
+    let mut replaced = vec![];
     loop {
         let wanted = changes.borrow_and_update().clone();
         let mut renewals = vec![];
@@ -58,11 +59,12 @@ pub(super) async fn run(session: Arc<Session>, mut active: Arc<Settings>) {
         let misses_voice = wanted.features.voice && matches!(session.voice(), Slot::Off);
         let work = async {
             if wanted != active || !renewals.is_empty() || misses_voice {
-                adopt(&session, &active, &wanted, &renewals).await;
+                replaced.extend(adopt(&session, &active, &wanted, &renewals).await);
                 // The user expects to see the effect at once.
                 seen = STEADY;
             }
             follow_devices(&session, &wanted, &mut seen).await;
+            free_models(&session, &mut replaced).await;
         };
         tokio::select! {
             _ = session.hush.cancelled() => return,
@@ -99,7 +101,13 @@ async fn try_again(session: &Arc<Session>, settings: &Settings) {
 }
 
 /// Exchanges the services that the settings or `renewals` concern. All others go on with their work.
-async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, renewals: &[Renewal]) {
+/// Returns the old recogniser when there is another one now.
+async fn adopt(
+    session: &Arc<Session>,
+    old: &Settings,
+    new: &Settings,
+    renewals: &[Renewal],
+) -> Option<Arc<Recognition>> {
     let target_changed = old.translation.target_language != new.translation.target_language;
     if target_changed {
         let mut book = session.book();
@@ -125,8 +133,9 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, renewals:
     // Another recogniser goes on while the chosen one waits for its key, its model or the permission to go online.
     let has_arrived = renewals.iter().any(|r| r.concerns(chosen, &models));
     let is_affected = general && (has_other_threads || !running.is_local || running.connection_id != *chosen);
+    let mut replaced = None;
     if is_affected || has_arrived || is_stale(&running, &models) || recognition(old) != recognition(new) {
-        change_recognition(session, new).await;
+        replaced = change_recognition(session, new).await;
     }
     let listening = |s: &Settings| (s.recognition.latency_mode, s.recognition.voice_threshold.to_bits());
     if listening(old) != listening(new) {
@@ -200,9 +209,21 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, renewals:
     {
         session.board.problem("The audio source was not changed", &error);
     }
+    replaced
 }
 
-async fn change_recognition(session: &Session, settings: &Settings) {
+/// Frees the models that only the `replaced` recognisers needed. That has to wait for their last lines, which
+/// would load them again.
+async fn free_models(session: &Session, replaced: &mut Vec<Arc<Recognition>>) {
+    if replaced.is_empty() || replaced.iter().any(|old| Arc::strong_count(old) > 1) {
+        return;
+    }
+    let _ = retire(std::mem::take(replaced)).await;
+    session.recognition().service.worker.free_others().await;
+}
+
+/// Returns the old recogniser when there is another one now.
+async fn change_recognition(session: &Session, settings: &Settings) -> Option<Arc<Recognition>> {
     let opened = async {
         let service = session.ports.services.recognizer(settings)?;
         service.worker.prepare().await?;
@@ -218,11 +239,10 @@ async fn change_recognition(session: &Session, settings: &Settings) {
                 session.book().language = LanguageTracker::default();
                 session.board.update(|s| s.detected_language = None);
             }
-            let worker = service.worker.clone();
             let recognition = Arc::new(Recognition { service, breaker: Breaker::default(), language });
-            retire(std::mem::replace(&mut session.stages_mut().recognition, recognition));
+            let old = std::mem::replace(&mut session.stages_mut().recognition, recognition);
             session.tell_ears(listen::Command::Write(live));
-            worker.free_others().await;
+            return Some(old);
         }
         // The old provider may go on in the old language, unless the user has just forbidden it.
         Err(error) if settings.privacy.local_only && !session.recognition().service.info.is_local => {
@@ -230,6 +250,7 @@ async fn change_recognition(session: &Session, settings: &Settings) {
         }
         Err(error) => session.board.problem("The speech recognition was not changed", &error),
     }
+    None
 }
 
 fn tune(session: &Session, settings: &Settings) {
