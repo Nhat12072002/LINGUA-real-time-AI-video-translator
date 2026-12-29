@@ -131,6 +131,8 @@ Everything runs inside the LINGUA process. There is no server, no Python and no 
 
 sherpa-onnx and the `ort` crate share one `onnxruntime.dll`. Files are downloaded from a pinned revision and verified with SHA-256 before they are used.
 
+Word times cost nothing on this computer. An online recogniser answers later with them, so it is asked for them only in *Accurate*, apart from ElevenLabs, which sends them with every line.
+
 Cohere Transcribe writes a text token by token, and in every run its decoder copies the whole cache. The file declares a cache for 1024 tokens. While the model is loaded, LINGUA makes this length free (`recognition/cohere/graph.rs`), so that the cache is only as long as the line can become. The change is made in memory, and the downloaded file stays as it is.
 
 A line comes again and again while somebody speaks, so Cohere keeps the last text as a draft (`recognition/cohere/writer.rs`). The decoder checks up to 24 of its tokens in one run instead of writing each one in a run of its own. Only what the decoder chooses itself gets into the text. The quantised decoder would round differently with a draft than without, so the change in `graph.rs` also gives each token its own scale. That way a draft never changes the text. A streaming recogniser can hand over its words as a draft as well, in `RecognitionRequest::draft`.
