@@ -393,13 +393,7 @@ impl Session {
                     };
                 }
                 // The subtitles do not depend on it.
-                let opened = async {
-                    let service = service?;
-                    let limit = if service.info.is_local { Duration::MAX } else { VOICE_LIMIT };
-                    let message = format!("{} did not answer in time.", service.info.name);
-                    let late = AppError::new(ErrorCode::Timeout, message).with_hint("LINGUA tries again by itself.");
-                    tokio::time::timeout(limit, Voice::open(&session, service)).await.unwrap_or(Err(late))
-                };
+                let opened = async { Voice::open_in_time(&session, service?).await };
                 Ok(Some(opened.await))
             },
         )?;

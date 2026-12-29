@@ -256,7 +256,7 @@ async fn change_voice(session: &Arc<Session>, settings: &Settings) {
     if !settings.features.voice {
         return;
     }
-    let opened = async { Voice::open(session, session.ports.services.synthesizer(settings)?).await };
+    let opened = async { Voice::open_in_time(session, session.ports.services.synthesizer(settings)?).await };
     session.put_voice(opened.await);
 }
 
