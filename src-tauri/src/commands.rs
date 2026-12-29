@@ -5,6 +5,7 @@
 use crate::explorer;
 use crate::overlay::{self, MouseArea, Overlay};
 use crate::shortcuts;
+use crate::tray::{Tray, TrayTexts};
 use lingua_app::App;
 use lingua_types::{
     AppError, AppResult, AudioApp, AudioDevice, Bootstrap, Connection, ConnectionInput, ConnectionTest, EngineStatus,
@@ -294,6 +295,15 @@ pub async fn hide_overlay(app: State<'_, App>, overlay: State<'_, Overlay>) -> A
 pub async fn set_overlay_mouse_area(overlay: State<'_, Overlay>, area: Option<MouseArea>) -> AppResult<()> {
     overlay.set_mouse_area(area);
     Ok(())
+}
+
+/// The page translates LINGUA. The menu beside the clock is the only part that it does not draw itself.
+#[tauri::command]
+pub fn set_tray_texts(app: State<'_, App>, tray: State<'_, Tray>, texts: TrayTexts) -> AppResult<()> {
+    tray.rename(texts, app.status().state).map_err(|error| {
+        tracing::warn!(%error, "the menu beside the clock could not be translated");
+        AppError::internal("Windows could not change the menu beside the clock.")
+    })
 }
 
 #[tauri::command]

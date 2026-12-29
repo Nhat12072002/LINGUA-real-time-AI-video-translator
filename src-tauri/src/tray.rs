@@ -3,6 +3,8 @@
 use crate::{actions, main_window};
 use lingua_app::App;
 use lingua_types::{AppEvent, EngineState, Settings, ShortcutAction};
+use serde::Deserialize;
+use std::sync::{Mutex, PoisonError};
 use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
@@ -16,20 +18,60 @@ const QUIT: &str = "quit";
 
 const RECORDING_RED: [u8; 4] = [239, 68, 68, 255];
 
+/// What the menu says. The page of the window knows the language of the user and sends it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayTexts {
+    open: String,
+    start: String,
+    stop: String,
+    subtitles: String,
+    lock: String,
+    quit: String,
+    listening: String,
+}
+
+impl Default for TrayTexts {
+    fn default() -> Self {
+        Self {
+            open: "Open LINGUA".into(),
+            start: "Start translating".into(),
+            stop: "Stop translating".into(),
+            subtitles: "Show subtitles".into(),
+            lock: "Lock subtitles".into(),
+            quit: "Quit LINGUA".into(),
+            listening: "LINGUA is listening".into(),
+        }
+    }
+}
+
+impl TrayTexts {
+    fn translate(&self, state: EngineState) -> &str {
+        match state {
+            EngineState::Idle | EngineState::Failed => &self.start,
+            EngineState::Starting | EngineState::Listening | EngineState::Stopping => &self.stop,
+        }
+    }
+}
+
 pub struct Tray {
     icon: TrayIcon<Wry>,
+    open: MenuItem<Wry>,
     translate: MenuItem<Wry>,
     subtitles: CheckMenuItem<Wry>,
     lock: CheckMenuItem<Wry>,
+    quit: MenuItem<Wry>,
+    texts: Mutex<TrayTexts>,
 }
 
 pub fn create(handle: &AppHandle, settings: &Settings) -> tauri::Result<Tray> {
     let overlay = &settings.overlay;
-    let open = MenuItem::with_id(handle, OPEN, "Open LINGUA", true, None::<&str>)?;
-    let translate = MenuItem::with_id(handle, TRANSLATE, label(EngineState::Idle), true, None::<&str>)?;
-    let subtitles = CheckMenuItem::with_id(handle, SUBTITLES, "Show subtitles", true, overlay.visible, None::<&str>)?;
-    let lock = CheckMenuItem::with_id(handle, LOCK, "Lock subtitles", true, overlay.locked, None::<&str>)?;
-    let quit = MenuItem::with_id(handle, QUIT, "Quit LINGUA", true, None::<&str>)?;
+    let texts = TrayTexts::default();
+    let open = MenuItem::with_id(handle, OPEN, &texts.open, true, None::<&str>)?;
+    let translate = MenuItem::with_id(handle, TRANSLATE, &texts.start, true, None::<&str>)?;
+    let subtitles = CheckMenuItem::with_id(handle, SUBTITLES, &texts.subtitles, true, overlay.visible, None::<&str>)?;
+    let lock = CheckMenuItem::with_id(handle, LOCK, &texts.lock, true, overlay.locked, None::<&str>)?;
+    let quit = MenuItem::with_id(handle, QUIT, &texts.quit, true, None::<&str>)?;
     let line = || PredefinedMenuItem::separator(handle);
     let menu = Menu::with_items(handle, &[&open, &translate, &line()?, &subtitles, &lock, &line()?, &quit])?;
 
@@ -53,14 +95,7 @@ pub fn create(handle: &AppHandle, settings: &Settings) -> tauri::Result<Tray> {
     if let Some(icon) = handle.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
-    Ok(Tray { icon: builder.build(handle)?, translate, subtitles, lock })
-}
-
-fn label(state: EngineState) -> &'static str {
-    match state {
-        EngineState::Idle | EngineState::Failed => "Start translating",
-        EngineState::Starting | EngineState::Listening | EngineState::Stopping => "Stop translating",
-    }
+    Ok(Tray { icon: builder.build(handle)?, open, translate, subtitles, lock, quit, texts: Mutex::new(texts) })
 }
 
 impl Tray {
@@ -68,6 +103,23 @@ impl Tray {
         if let Err(error) = self.icon.set_visible(false) {
             tracing::warn!(%error, "the icon in the notification area could not be removed");
         }
+    }
+
+    /// Another language. `state` is what LINGUA does at the moment.
+    pub fn rename(&self, texts: TrayTexts, state: EngineState) -> tauri::Result<()> {
+        self.open.set_text(&texts.open)?;
+        self.subtitles.set_text(&texts.subtitles)?;
+        self.lock.set_text(&texts.lock)?;
+        self.quit.set_text(&texts.quit)?;
+        *self.texts.lock().unwrap_or_else(PoisonError::into_inner) = texts;
+        self.describe(state)
+    }
+
+    fn describe(&self, state: EngineState) -> tauri::Result<()> {
+        let texts = self.texts.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        self.translate.set_text(texts.translate(state))?;
+        let is_listening = state == EngineState::Listening;
+        self.icon.set_tooltip(Some(if is_listening { &texts.listening } else { "LINGUA" }))
     }
 
     pub fn follow(&self, handle: &AppHandle, event: &AppEvent) {
@@ -86,8 +138,7 @@ impl Tray {
 
     fn show_state(&self, handle: &AppHandle, state: EngineState) -> tauri::Result<()> {
         let is_listening = state == EngineState::Listening;
-        self.translate.set_text(label(state))?;
-        self.icon.set_tooltip(Some(if is_listening { "LINGUA is listening" } else { "LINGUA" }))?;
+        self.describe(state)?;
         let Some(icon) = handle.default_window_icon() else { return Ok(()) };
         self.icon.set_icon(Some(if is_listening { with_dot(icon) } else { icon.clone() }))?;
         mark_taskbar_button(handle);

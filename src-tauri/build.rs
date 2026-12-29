@@ -41,6 +41,7 @@ const COMMANDS: &[&str] = &[
     "set_overlay_locked",
     "hide_overlay",
     "set_overlay_mouse_area",
+    "set_tray_texts",
     "open_folder",
     "open_url",
 ];

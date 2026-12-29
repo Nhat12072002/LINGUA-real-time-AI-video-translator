@@ -79,6 +79,7 @@ pub fn run() {
             commands::set_overlay_locked,
             commands::hide_overlay,
             commands::set_overlay_mouse_area,
+            commands::set_tray_texts,
             commands::open_folder,
             commands::open_url,
         ])
