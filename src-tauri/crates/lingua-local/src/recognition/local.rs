@@ -4,9 +4,10 @@ use super::RecognitionModel;
 use super::engine::Engine;
 use super::split::{MAX_PIECE, append, pieces};
 use crate::onnx;
+use crate::speech::icu;
 use async_trait::async_trait;
 use lingua_audio::dsp::{SPEECH_RATE, peak};
-use lingua_providers::{Recognition, RecognitionRequest, SpeechRecognizer};
+use lingua_providers::{Recognition, RecognitionRequest, Said, SpeechRecognizer};
 use lingua_types::{AppError, AppResult, Capabilities, ErrorCode, Language, LanguageGuess, find_language};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -215,15 +216,18 @@ fn recognize(
     if samples.len() < MIN_SAMPLES || peak(samples) < MIN_PEAK {
         return Ok(whole);
     }
-    let mut before = request.before.as_ref();
+    // Both kinds of Chinese sound the same, and the models read and write the simplified letters.
+    let is_traditional = language.is_some_and(|l| l.code == "zh-Hant");
+    let own = |text: &str| if is_traditional { icu::simplify(text) } else { text.to_owned() };
+    let draft = request.draft.as_deref().map(own);
+    let mut before = request.before.clone().map(|said| Said { text: own(&said.text), ..said });
     for piece in pieces(samples, MAX_PIECE) {
         if stop.is_cancelled() {
             break;
         }
         // A piece that tells its language decides for the rest, so that one line is not written in two.
         let known = whole.language.as_ref().and_then(|guess| find_language(&guess.code));
-        let draft = request.draft.as_deref();
-        let part = engine.transcribe(&samples[piece.clone()], known, draft, before.take(), stop)?;
+        let part = engine.transcribe(&samples[piece.clone()], known, draft.as_deref(), before.take().as_ref(), stop)?;
         append(&mut whole.text, &part.text);
         whole.language = whole.language.filter(LanguageGuess::is_certain).or(part.language);
         if request.words {
@@ -235,13 +239,16 @@ fn recognize(
             }));
         }
     }
+    if is_traditional {
+        whole.text = icu::traditional(&whole.text);
+        whole.words.iter_mut().for_each(|word| word.text = icu::traditional(&word.text));
+    }
     Ok(whole)
 }
 
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use lingua_providers::Said;
     use lingua_types::Word;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;
@@ -451,6 +458,43 @@ pub(super) mod tests {
 
         let error = recognizer.transcribe(request(1, Some("th")), &cancel).await.unwrap_err();
         assert_eq!(error.code, ErrorCode::UnsupportedLanguage);
+    }
+
+    #[tokio::test]
+    async fn chinese_comes_in_the_letters_that_were_asked_for() {
+        /// Reads and writes simplified letters.
+        struct Chinese(Log);
+        impl Engine for Chinese {
+            fn transcribe(
+                &mut self,
+                _: &[f32],
+                _: Option<&'static Language>,
+                draft: Option<&str>,
+                before: Option<&Said>,
+                _: &CancellationToken,
+            ) -> onnx::Result<Recognition> {
+                self.0.lock().unwrap().push(format!("{} {}", before.unwrap().text, draft.unwrap()));
+                let words = vec![Word { text: "头发".into(), start_ms: 0, end_ms: 100 }];
+                Ok(Recognition { text: "她的头发很长".into(), language: None, words })
+            }
+        }
+        for (code, before, draft, text, word) in [
+            ("zh-Hant", "我們發現", "她的頭髮", "她的頭髮很長", "頭髮"),
+            ("zh-Hans", "我们发现", "她的头发", "她的头发很长", "头发"),
+        ] {
+            let log = Log::default();
+            let notes = log.clone();
+            let load = move || Ok(Box::new(Chinese(notes.clone())) as Box<dyn Engine>);
+            let recognizer = LocalRecognizer::with_loader(RecognitionModel::Cohere, load);
+            let line = RecognitionRequest {
+                draft: Some(draft.into()),
+                before: Some(Said { samples: vec![].into(), text: before.into() }),
+                ..request(1, Some(code))
+            };
+            let line = recognizer.transcribe(line, &CancellationToken::new()).await.unwrap();
+            assert_eq!((line.text.as_str(), line.words[0].text.as_str()), (text, word));
+            assert_eq!(*log.lock().unwrap(), ["我们发现 她的头发"]);
+        }
     }
 
     #[tokio::test]

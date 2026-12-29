@@ -1,6 +1,6 @@
 //! Voices that run on this computer.
 
-mod icu;
+pub(crate) mod icu;
 mod models;
 mod normalize;
 mod paradee;

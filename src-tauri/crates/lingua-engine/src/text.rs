@@ -94,10 +94,13 @@ const PHANTOMS: &[&str] = &[
     "시청해 주셔서 감사합니다",
     "구독과 좋아요 부탁드립니다",
     "谢谢观看",
+    "謝謝觀看",
     "感谢观看",
+    "感謝觀看",
     "請不吝點贊 訂閱 轉發 打賞支持明鏡與點點欄目",
     "请不吝点赞 订阅 转发 打赏支持明镜与点点栏目",
     "字幕by索兰娅",
+    "字幕by索蘭婭",
     "cảm ơn các bạn đã theo dõi",
     "cảm ơn các bạn đã theo dõi và hẹn gặp lại",
     "hãy subscribe cho kênh ghiền mì gõ để không bỏ lỡ những video hấp dẫn",
@@ -339,6 +342,7 @@ mod tests {
     #[test]
     fn phantom_phrases_need_a_real_voice() {
         assert!(is_implausible("Thank you for watching!", 3000, 0.001, 0.0));
+        assert!(is_implausible("謝謝觀看！", 3000, 0.001, 0.0));
         assert!(!is_implausible("Thank you for watching!", 2000, 0.05, 0.05));
         assert!(!is_implausible("What are you doing here?", 1500, 0.001, 0.05));
         assert!(is_implausible(&"word ".repeat(40), 1000, 0.05, 0.05));

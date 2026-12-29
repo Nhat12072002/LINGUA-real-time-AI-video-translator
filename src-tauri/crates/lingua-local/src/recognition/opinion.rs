@@ -12,9 +12,6 @@ use tokio_util::task::AbortOnDropHandle;
 const LONG_LINE: usize = SPEECH_RATE as usize * 16 / 10;
 /// Cohere is so sure of nine out of ten lines in the languages that it knows, with noise and music as well.
 const SURE: f32 = 0.99;
-/// In Russian and its relatives it hears Polish and is almost sure of it. Of real Polish it is surer.
-const POLISH: &str = "pl";
-const SURE_OF_POLISH: f32 = 0.9995;
 /// So many doubtful lines in a row are no accident.
 const DOUBTFUL_LINES: u32 = 2;
 /// As much of a line as it takes to know it again.
@@ -187,8 +184,7 @@ impl SecondOpinion {
 
 /// Whether the first model knows the language that it hears.
 fn is_sure(guess: &LanguageGuess) -> bool {
-    let needed = if guess.code == POLISH { SURE_OF_POLISH } else { SURE };
-    guess.confidence.is_none_or(|confidence| confidence >= needed)
+    guess.confidence.is_none_or(|confidence| confidence >= SURE)
 }
 
 /// The language of a guess that leaves no doubt.
@@ -226,7 +222,7 @@ mod tests {
             let (code, confidence) = match (self.model, sound) {
                 (_, IN_ENGLISH) => ("en", 0.999),
                 (_, IN_POLISH) => ("pl", 0.9999),
-                (Cohere, IN_RUSSIAN) => ("pl", 0.998),
+                (Cohere, IN_RUSSIAN) => ("pl", 0.5),
                 (Cohere, _) => ("vi", 0.9),
                 (_, IN_RUSSIAN) => ("ru", 0.99),
                 (_, IN_THAI) => ("th", 0.99),

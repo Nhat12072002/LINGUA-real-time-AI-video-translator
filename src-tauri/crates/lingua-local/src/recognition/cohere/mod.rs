@@ -45,6 +45,11 @@ const HEADS: usize = 4;
 const HEAD_SIZE: usize = 128;
 /// Places in the cache of the decoder, as the file declares them. The prompt and the text go into it.
 const MAX_TOKENS: usize = 1024;
+/// In Russian and its relatives the model hears Polish and is almost sure of it. Of real Polish it is surer.
+const POLISH: &str = "pl";
+const SURE_OF_POLISH: f32 = 0.9995;
+/// What such a guess is worth. Nobody relies on so little.
+const DOUBTFUL: f32 = 0.5;
 /// No token has more characters, except for the marks that never stand in a text.
 const LONGEST_TOKEN: usize = 16;
 
@@ -317,7 +322,9 @@ fn heard_language(scores: &[f32], ids: &HashMap<String, i64>) -> Option<Language
     let known: Vec<(&str, f32)> = known.collect();
     let (code, best) = known.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1))?;
     let all: f32 = known.iter().map(|(_, score)| (score - best).exp()).sum();
-    Some(LanguageGuess { code: code.to_owned(), confidence: Some(1.0 / all) })
+    let share = 1.0 / all;
+    let confidence = if code == POLISH && share < SURE_OF_POLISH { share.min(DOUBTFUL) } else { share };
+    Some(LanguageGuess { code: code.to_owned(), confidence: Some(confidence) })
 }
 
 #[cfg(test)]
@@ -337,6 +344,22 @@ mod tests {
         // Nothing is known about "z".
         assert_eq!(cut("Xinzin", 99), ["▁Xin", "in"]);
         assert!(cut(" ", 99).is_empty());
+    }
+
+    #[test]
+    fn russian_is_not_taken_for_polish() {
+        let ids: HashMap<_, _> = LANGUAGES.iter().zip(0..).map(|((_, name), id)| (format!("<|{name}|>"), id)).collect();
+        // So far the best language is ahead of all others.
+        let guess = |language: &str, lead: f32| {
+            let mut scores = vec![0.0; LANGUAGES.len()];
+            scores[ids[&format!("<|{language}|>")] as usize] = lead;
+            heard_language(&scores, &ids).unwrap()
+        };
+        let (russian, polish) = (guess("pl", 9.0), guess("pl", 12.0));
+        assert_eq!((russian.code.as_str(), polish.code.as_str()), ("pl", "pl"));
+        assert!(!russian.is_certain() && polish.is_certain());
+        assert!(guess("vi", 9.0).is_certain());
+        assert!(guess("pl", 0.1).confidence.unwrap() < 0.1);
     }
 
     #[test]
