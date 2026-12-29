@@ -1004,6 +1004,23 @@ async fn lines_are_spoken_in_order_and_the_original_is_turned_down() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_line_that_is_being_spoken_hurries_when_the_next_one_waits() {
+    let mut s = settings(true);
+    s.dubbing.tuning.speed = 1.2;
+    let (engine, fakes) = engine(&[LINE, LINE].concat(), s);
+    // The first line goes on and on. An online voice generates the second one meanwhile.
+    fakes.script.is_cloud.store(true, Ordering::Relaxed);
+    fakes.script.hold_voice.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    let speeds = || fakes.sound.speeds.lock().unwrap().clone();
+    eventually("a faster voice", || speeds().last().is_some_and(|speed| *speed > 1.2 * 1.15)).await;
+    assert!(speeds().is_sorted() && speeds().iter().all(|speed| *speed <= 1.2 * 1.36), "{:?}", speeds());
+    assert!(fakes.sound.played.lock().unwrap().is_empty(), "the first line is not over");
+    fakes.script.hold_voice.store(false, Ordering::Relaxed);
+    eventually("both lines", || fakes.sound.played.lock().unwrap().len() == 2).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_voice_that_fails_does_not_stop_the_others() {
     // The provider can also have lost the voice of the first speaker for good.
     for code in [ErrorCode::ProviderFailed, ErrorCode::NotFound] {

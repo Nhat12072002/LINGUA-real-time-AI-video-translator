@@ -84,6 +84,8 @@ pub trait Sound: Send + Sync {
 /// Plays translated lines.
 pub trait VoiceOutput: Send + Sync {
     fn play(&self, line: VoiceLine);
+    /// The current line goes on at this speed.
+    fn set_speed(&self, speed: f32);
     /// Ends the current line and forgets the waiting ones.
     fn stop(&self);
     fn set_device(&self, device_id: Option<String>);
@@ -145,6 +147,9 @@ impl Sound for WindowsSound {
 impl VoiceOutput for Player {
     fn play(&self, line: VoiceLine) {
         self.play(line);
+    }
+    fn set_speed(&self, speed: f32) {
+        self.set_speed(speed);
     }
     fn stop(&self) {
         self.stop();

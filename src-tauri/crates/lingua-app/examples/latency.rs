@@ -192,18 +192,25 @@ impl Sound for Recording {
         mut on_event: Box<dyn FnMut(PlayerEvent) + Send>,
     ) -> AppResult<Box<dyn VoiceOutput>> {
         let (lines, waiting) = channel::<VoiceLine>();
+        let speed = Arc::new(Mutex::new(1.0));
+        let of_the_line = speed.clone();
         std::thread::spawn(move || {
             for line in waiting {
                 let Ok(first) = line.audio.recv() else { continue };
                 on_event(PlayerEvent::Started { id: line.id });
-                let started = Instant::now();
+                let mut before = Instant::now();
                 let samples = first.len() + line.audio.iter().map(|chunk| chunk.len()).sum::<usize>();
-                let length = Duration::from_secs_f32(samples as f32 / line.rate as f32 / line.speed);
-                std::thread::sleep((started + length).saturating_duration_since(Instant::now()));
+                let mut left = samples as f32 / line.rate as f32;
+                while left > 0.0 {
+                    std::thread::sleep(Duration::from_millis(10));
+                    let now = Instant::now();
+                    left -= (now - before).as_secs_f32() * *of_the_line.lock().unwrap();
+                    before = now;
+                }
                 on_event(PlayerEvent::Finished { id: line.id, completed: true });
             }
         });
-        Ok(Box::new(Nowhere(lines)))
+        Ok(Box::new(Nowhere { lines, speed }))
     }
 
     fn original(&self, _: VolumeTarget, _: Arc<CaptureControl>) -> Box<dyn OriginalSound> {
@@ -211,11 +218,19 @@ impl Sound for Recording {
     }
 }
 
-struct Nowhere(Sender<VoiceLine>);
+struct Nowhere {
+    lines: Sender<VoiceLine>,
+    /// Of the current line. The next one comes only after its end.
+    speed: Arc<Mutex<f32>>,
+}
 
 impl VoiceOutput for Nowhere {
     fn play(&self, line: VoiceLine) {
-        let _ = self.0.send(line);
+        self.set_speed(line.speed);
+        let _ = self.lines.send(line);
+    }
+    fn set_speed(&self, speed: f32) {
+        *self.speed.lock().unwrap() = speed;
     }
     fn stop(&self) {}
     fn set_device(&self, _: Option<String>) {}
