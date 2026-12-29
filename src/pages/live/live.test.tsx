@@ -6,7 +6,7 @@ import { forgetSession, getBackend } from "@/stores/backend";
 import { disconnect } from "@/stores/start";
 import { exampleLine, exampleStatus, readySetup, startApp } from "@/test/app";
 import { appError, defaultSettings } from "@/test/backend";
-import type { ActiveService, EngineMetrics, Settings } from "@/types";
+import type { ActiveService, EngineMetrics, EngineStatus, Settings } from "@/types";
 import LivePage from "./index";
 import { useSidebarState } from "./sidebar-state";
 
@@ -205,6 +205,53 @@ it("shows a dash until something is measured, and marks lines that were given up
   // The numbers belong to a session that the user can delete.
   act(() => forgetSession(null));
   expect(screen.queryByLabelText("Performance")).not.toBeInTheDocument();
+});
+
+const NOTHING = { originalSubtitles: false, translatedSubtitles: false, voice: false };
+const [LIVE, SUBTITLE, VOICE] = ["Live text380 ms", "Subtitle delay1.5 s", "Voice delay–"];
+it.each<[string, Partial<EngineStatus>, string[], boolean?]>([
+  ["both subtitles", {}, [LIVE, SUBTITLE]],
+  ["the translated subtitles", { features: { ...NOTHING, translatedSubtitles: true } }, [LIVE, SUBTITLE]],
+  // Only the delay of a translation is measured.
+  ["the original subtitles", { features: { ...NOTHING, originalSubtitles: true } }, [LIVE]],
+  ["the voice alone", { features: { ...NOTHING, voice: true } }, [VOICE]],
+  ["a service that gets only whole lines", { recognition: cloud("Deepgram") }, [SUBTITLE]],
+  ["whole lines on request", {}, [SUBTITLE], false],
+])("shows the delays that can be measured with %s", async (_, change, expected, livePreview = true) => {
+  const settings = defaultSettings();
+  settings.general.setupDone = true;
+  settings.recognition.livePreview = livePreview;
+  const { backend } = await openPage({ state: { settings, status: exampleStatus("listening", change) } });
+  await act(() => backend.emit({ type: "metrics", metrics }));
+  const items = Array.from(performance().querySelectorAll("div[title]"), (item) => item.textContent ?? "");
+  expect(items.filter((item) => /^Live text|delay/.test(item))).toEqual(expected);
+});
+
+it("explains the delay of live text, also after the session", async () => {
+  const { backend } = await openPage({ state: { status: exampleStatus("listening") } });
+  const item = () => within(performance()).getByTitle(/^From a spoken word to its text\./);
+  expect(item()).toHaveTextContent("Live text–");
+  await act(() => backend.emit({ type: "metrics", metrics }));
+  await act(() => backend.emit({ type: "status", status: exampleStatus("idle") }));
+  expect(item()).toHaveTextContent("Live text380 ms");
+  expect(item().title).toBe(
+    "From a spoken word to its text. Average 380 ms, last 380 ms. The slowest 5% took 380 ms or longer.",
+  );
+});
+
+it("says nothing about live text after a session with a cloud service", async () => {
+  const setup = readySetup();
+  setup.recognition.provider = cloud("Deepgram");
+  const { backend } = await openPage({
+    state: { status: exampleStatus("listening", { recognition: cloud("Deepgram") }) },
+    commands: { setup_status: () => setup },
+  });
+  await act(() => backend.emit({ type: "metrics", metrics: { ...metrics, liveText: stage(null) } }));
+  // From now on only the last check knows the service.
+  await waitFor(() => expect(getBackend().setup.status).not.toBeNull());
+  await act(() => backend.emit({ type: "status", status: exampleStatus("idle") }));
+  expect(performance()).toHaveTextContent("Recognition335 ms");
+  expect(performance()).not.toHaveTextContent("Live text");
 });
 
 it("forgets a deleted session also while the next one is still loading", async () => {

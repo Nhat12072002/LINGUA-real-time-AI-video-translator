@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { formatBytes, formatLatency, formatNumber } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
+import { useHasLiveText } from "@/stores/hooks";
 import { useSession } from "@/stores/session";
 import type { EngineMetrics, NetworkState, StageLatency } from "@/types";
 
@@ -93,9 +94,9 @@ export function Performance() {
   const metrics = useBackend((backend) => backend.metrics);
   const activity = useBackend((backend) => backend.activity);
   const { status, active, running } = useSession();
+  const hasLiveText = useHasLiveText();
   if (!active && !metrics) return null;
   const { features } = status;
-  const hasSubtitles = features.originalSubtitles || features.translatedSubtitles;
   const stage = (work: boolean) => (active ? work : undefined);
   return (
     <dl aria-label="Performance" className="flex shrink-0 flex-wrap justify-between gap-x-4.5 gap-y-1 text-ink-3 text-xs">
@@ -128,7 +129,15 @@ export function Performance() {
         {features.voice && running && (
           <Item name="Playing" working={activity.playingVoice} title="Lights up while LINGUA speaks" />
         )}
-        {hasSubtitles && (
+        {hasLiveText && (
+          <Item
+            name="Live text"
+            value={formatLatency(metrics?.liveText.averageMs)}
+            title={describe("From a spoken word to its text", metrics?.liveText)}
+          />
+        )}
+        {/* Only the delay of a translation is measured. */}
+        {features.translatedSubtitles && (
           <Item
             name="Subtitle delay"
             value={formatLatency(metrics?.subtitleDelay.averageMs)}
