@@ -88,7 +88,7 @@ impl Http {
         cancel: &CancellationToken,
         build: impl Fn(RequestBuilder) -> RequestBuilder,
     ) -> AppResult<Response> {
-        let deadline = Instant::now() + self.timeout;
+        let deadline = self.deadline();
         let mut attempt = 0;
         loop {
             let request = build(self.client.request(method.clone(), url));
@@ -149,12 +149,27 @@ impl Http {
         }
     }
 
-    /// Next piece of a streamed body, or `None` at its end.
+    /// When LINGUA gives up an answer that begins now.
+    pub fn deadline(&self) -> Instant {
+        Instant::now() + self.timeout
+    }
+
+    /// Next piece of a streamed body, or `None` at its end. Every piece has as much time as a whole answer.
     pub async fn next_chunk(&self, response: &mut Response, cancel: &CancellationToken) -> AppResult<Option<Vec<u8>>> {
+        self.next_chunk_until(self.deadline(), response, cancel).await
+    }
+
+    /// The same for a body that has to be complete in time.
+    pub async fn next_chunk_until(
+        &self,
+        deadline: Instant,
+        response: &mut Response,
+        cancel: &CancellationToken,
+    ) -> AppResult<Option<Vec<u8>>> {
         tokio::select! {
             biased;
             _ = cancel.cancelled() => Err(AppError::cancelled()),
-            r = tokio::time::timeout(self.timeout, response.chunk()) => match r {
+            r = tokio::time::timeout_at(deadline, response.chunk()) => match r {
                 Err(_) => Err(self.timeout_error()),
                 Ok(Err(e)) => Err(self.transport_error(&e)),
                 Ok(Ok(c)) => Ok(c.map(|b| b.to_vec())),
@@ -292,6 +307,11 @@ struct Reason {
     code: String,
     /// For people.
     message: String,
+}
+
+/// Why a provider stopped in the middle of an answer. `event` is the last thing that it said.
+pub fn reason(event: &[u8]) -> String {
+    Reason::read(event).text()
 }
 
 impl Reason {

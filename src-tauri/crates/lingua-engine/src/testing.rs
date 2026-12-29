@@ -389,7 +389,7 @@ pub struct Script {
     pub is_cloud: AtomicBool,
     /// Translations wait as long as this is set.
     pub hold_translation: AtomicBool,
-    /// The translator shows half a translation before the whole one.
+    /// The translator shows a remark and then half a translation before the whole one.
     pub drafts: AtomicBool,
     /// Name of a quick translator. It is the chosen one when they have the same name.
     pub quick: Mutex<Option<String>>,
@@ -642,8 +642,10 @@ impl Translator for Worker {
         show: ShowDraft,
     ) -> AppResult<String> {
         if self.0.drafts.load(Ordering::Relaxed) {
-            tokio::time::sleep(Duration::from_millis(150)).await;
-            show("half a");
+            for text in ["Here is the translation", "half a"] {
+                tokio::time::sleep(Duration::from_millis(150)).await;
+                show(text);
+            }
         }
         self.translate(request, cancel).await
     }
