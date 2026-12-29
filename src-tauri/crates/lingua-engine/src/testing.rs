@@ -142,6 +142,8 @@ pub struct FakeSound {
     pub refuse: Mutex<Option<AppError>>,
     pub opened: Mutex<Vec<CaptureSource>>,
     pub played: Arc<Mutex<Vec<Played>>>,
+    /// The speeds that lines got while they were spoken.
+    pub speeds: Arc<Mutex<Vec<f32>>>,
     pub volumes: Arc<Mutex<Vec<f32>>>,
     /// Whose volume is controlled.
     pub target: Mutex<Option<VolumeTarget>>,
@@ -277,7 +279,12 @@ impl Sound for FakeSound {
         if device_id.is_some_and(|id| !lock(&self.devices).contains(&id.as_str())) {
             self.tell(PlayerEvent::DeviceProblem(problem(lingua_types::ErrorCode::NoAudioDevice)));
         }
-        Ok(Box::new(FakePlayer { on_event, played: self.played.clone(), stops: self.silenced.clone() }))
+        Ok(Box::new(FakePlayer {
+            on_event,
+            played: self.played.clone(),
+            speeds: self.speeds.clone(),
+            stops: self.silenced.clone(),
+        }))
     }
 
     fn original(&self, target: VolumeTarget, _: Arc<CaptureControl>) -> Box<dyn OriginalSound> {
@@ -291,11 +298,12 @@ type OnEvent = Arc<Mutex<Box<dyn FnMut(PlayerEvent) + Send>>>;
 struct FakePlayer {
     on_event: OnEvent,
     played: Arc<Mutex<Vec<Played>>>,
+    speeds: Arc<Mutex<Vec<f32>>>,
     stops: Arc<AtomicUsize>,
 }
 
 impl VoiceOutput for FakePlayer {
-    /// "Plays" for a tenth of the real time.
+    /// "Plays" for a tenth of the real time, whatever the speed is.
     fn play(&self, line: VoiceLine) {
         let (on_event, played, stops) = (self.on_event.clone(), self.played.clone(), self.stops.clone());
         let before = stops.load(Ordering::Relaxed);
@@ -310,6 +318,9 @@ impl VoiceOutput for FakePlayer {
             lock(&played).push(Played { sequence: line.id as i64, speed: line.speed, pitch: line.pitch, samples });
             lock(&on_event)(PlayerEvent::Finished { id: line.id, completed });
         });
+    }
+    fn set_speed(&self, speed: f32) {
+        lock(&self.speeds).push(speed);
     }
     fn stop(&self) {
         self.stops.fetch_add(1, Ordering::Relaxed);

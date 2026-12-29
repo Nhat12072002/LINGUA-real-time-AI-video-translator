@@ -22,8 +22,8 @@ impl Stretcher {
 
     pub fn new(rate: u32, speed: f32) -> Self {
         let ms = |n: usize| n * rate as usize / 1000;
-        Self {
-            speed: speed.clamp(Self::RANGE.0, Self::RANGE.1) as f64,
+        let mut stretcher = Self {
+            speed: 1.0,
             overlap: ms(12),
             hop: ms(30),
             search: ms(8),
@@ -31,15 +31,24 @@ impl Stretcher {
             follow: 0,
             target: 0.0,
             started: false,
-        }
+        };
+        stretcher.set_speed(speed);
+        stretcher
     }
 
     pub fn is_neutral(&self) -> bool {
         (self.speed - 1.0).abs() < 0.02
     }
 
+    /// Counts for everything that is pushed from now on. The voice goes on without a break.
+    pub fn set_speed(&mut self, speed: f32) {
+        self.speed = speed.clamp(Self::RANGE.0, Self::RANGE.1) as f64;
+    }
+
     pub fn push(&mut self, samples: &[f32], out: &mut Vec<f32>) {
         if self.is_neutral() {
+            // Something is left when the speed was another one before.
+            self.finish(out);
             out.extend_from_slice(samples);
             return;
         }
@@ -139,6 +148,25 @@ mod tests {
             s.finish(&mut out);
             assert_eq!(out.len(), whole.len(), "chunk size {size}");
         }
+    }
+
+    #[test]
+    fn the_speed_changes_in_the_middle_without_a_click() {
+        let input = sine(200.0, 0.5, 24_000, 3.0);
+        let (mut s, mut out, mut lengths) = (Stretcher::new(24_000, 1.0), vec![], vec![]);
+        for (second, speed) in input.chunks(24_000).zip([1.0, 1.35, 1.0]) {
+            s.set_speed(speed);
+            second.chunks(480).for_each(|piece| s.push(piece, &mut out));
+            lengths.push(out.len());
+        }
+        s.finish(&mut out);
+        assert_eq!(lengths[0], 24_000);
+        let faster = (lengths[1] - lengths[0]) as f32 / 24_000.0;
+        assert!((faster - 1.0 / 1.35).abs() < 0.06, "the second one took {faster} s");
+        let step = |wave: &[f32]| wave.windows(2).map(|pair| (pair[1] - pair[0]).abs()).fold(0.0, f32::max);
+        assert!(step(&out) < 1.3 * step(&input), "the voice clicks");
+        let all = 24_000.0 * (2.0 + 1.0 / 1.35);
+        assert!((out.len() as f32 / all - 1.0).abs() < 0.03, "{} samples, not {all}", out.len());
     }
 
     #[test]

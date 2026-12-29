@@ -109,6 +109,7 @@ impl VoiceOutput for Loudspeaker {
             tell(PlayerEvent::Finished { id: line.id, completed: !breaks });
         });
     }
+    fn set_speed(&self, _: f32) {}
     fn stop(&self) {}
     fn set_device(&self, _: Option<String>) {}
 }

@@ -25,6 +25,8 @@ use tokio_util::sync::CancellationToken;
 
 /// How often the schedule is checked while something waits.
 const TICK: Duration = Duration::from_millis(40);
+/// Nobody hears a smaller change of the speed.
+const PACE_STEP: f32 = 0.02;
 /// The original sound stays low this long after a line, because the next line
 /// often follows. Without it the volume would pump.
 const STAY_LOW_MS: i64 = 500;
@@ -144,6 +146,8 @@ impl Voice {
             player,
             original: None,
             playing: None,
+            speed: 1.0,
+            pace: 1.0,
             held: false,
             lowered: false,
             quiet_since_ms: 0,
@@ -398,6 +402,10 @@ struct Speaker {
     player: Box<dyn VoiceOutput>,
     original: Option<Box<dyn OriginalSound>>,
     playing: Option<i64>,
+    /// How fast the user wants the current line, when the player has to see to it.
+    speed: f32,
+    /// How much faster the current line is spoken to catch up.
+    pace: f32,
     /// The user listens to a voice sample, so this voice is silent.
     held: bool,
     /// The original sound is turned down for a spoken line.
@@ -584,10 +592,20 @@ impl Speaker {
                 }
             }
         }
+        self.hurry(now_ms);
         let quiet = self.playing.is_none() && now_ms - self.quiet_since_ms > STAY_LOW_MS;
         if self.lowered && quiet && !self.held {
             self.lowered = false;
             self.set_volume();
+        }
+    }
+
+    /// A line that waits makes the current one faster. That one never gets slower again, so the voice does not waver.
+    fn hurry(&mut self, now_ms: i64) {
+        let pace = self.schedule.speed_for_the_rest(now_ms);
+        if self.playing.is_some() && pace >= self.pace + PACE_STEP {
+            self.pace = pace;
+            self.player.set_speed(self.speed * pace);
         }
     }
 
@@ -597,7 +615,8 @@ impl Speaker {
             return self.schedule.finished(self.session.clock.now_ms());
         };
         let tuning = self.session.settings().dubbing.tuning.clone();
-        let speed = if self.voice.service.worker.capabilities().speed { 1.0 } else { tuning.speed };
+        self.speed = if self.voice.service.worker.capabilities().speed { 1.0 } else { tuning.speed };
+        self.pace = catch_up;
         self.playing = Some(sequence);
         self.lowered = true;
         self.set_volume();
@@ -606,7 +625,7 @@ impl Speaker {
             id: sequence as u64,
             rate: audio.rate,
             audio: audio.chunks,
-            speed: speed * catch_up,
+            speed: self.speed * self.pace,
             pitch: tuning.pitch,
             gain: tuning.volume,
         });
