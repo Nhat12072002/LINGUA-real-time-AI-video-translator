@@ -150,7 +150,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null, l
 
   async function start(): Promise<EngineStatus> {
     const sessionId = newId();
-    setStatus(exampleStatus("starting", { sessionId, detail: "Loading the speech model" }));
+    setStatus(exampleStatus("starting", { sessionId, detail: "Getting everything ready" }));
     await pause(900);
     if (status.sessionId !== sessionId) throw appError("cancelled", "The start was cancelled.");
     startLevels();

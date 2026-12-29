@@ -56,12 +56,12 @@ export const setupWithoutModels: SetupStatus = {
     ...setup.translation,
     ready: false,
     provider: SERVICES.cloudTranslation,
-    problem: appError("missing_api_key", "OpenAI has no API key.", "Enter a key in the settings."),
+    problem: appError("missing_api_key", "OpenAI needs an API key.", "Enter the key in Settings, under the provider."),
   },
   speech: {
     ...setup.speech,
     ready: false,
-    problem: appError("model_not_installed", "The voices are not installed.", "Download them in the setup."),
+    problem: appError("model_not_installed", "The voices of Supertonic 3 are not installed.", "Download the model in Settings, under Advanced."),
     missingModels: ["supertonic-3"],
   },
 };
@@ -133,7 +133,7 @@ export const providers: ProviderDescriptor[] = [
     ],
     onThisComputer,
   ),
-  provider("windows", "Windows voices", "The voices installed in Windows. They work at once, but sound less natural than others.", [service("speech", { speed: true })], {
+  provider("windows", "Windows", "The voices installed in Windows. They work at once, but sound less natural than others.", [service("speech", { speed: true })], {
     ...onThisComputer,
     privacyNote: "Windows creates the voice on this computer. Nothing is sent anywhere.",
   }),
@@ -237,7 +237,7 @@ function connection(id: string, kind: ProviderKind, name: string, change: Partia
 
 export const connections: Connection[] = [
   connection("local", "local", "This computer", { hasKey: false, builtin: true }),
-  connection("windows", "windows", "Windows voices", { hasKey: false, builtin: true }),
+  connection("windows", "windows", "Windows", { hasKey: false, builtin: true }),
   connection("openai", "open_ai", "OpenAI", { statusMessage: "Connected. 3 models available." }),
   connection("elevenlabs", "eleven_labs", "ElevenLabs", {
     status: "failed",
@@ -396,7 +396,7 @@ const TITLES: [string, string | null, string, string, number][] = [
   ["Weekly planning call", "de", "en", "Microsoft Teams", 26 * HOUR],
   ["東京散歩 – Shimokitazawa", "ja", "vi", "All applications", 2 * DAY],
   ["Donaudampfschifffahrtsgesellschaft: eine Dokumentation über die Geschichte der Schifffahrt", "de", "vi", "VLC media player", 5 * DAY],
-  ["Session of Dec 3", null, "vi", "All applications", 20 * DAY],
+  ["All applications", null, "vi", "All applications", 20 * DAY],
 ];
 
 export const sessions: Session[] = TITLES.map(([title, sourceLanguage, targetLanguage, captureLabel, age], index) => {
@@ -544,7 +544,7 @@ export const localModels: LocalModel[] = [
     speed: 5,
     quality: 5,
   }),
-  model("parakeet-tdt-0.6b-v3", "recognition", "Parakeet TDT 0.6B v3", "Recognises speech in 24 European languages and knows the time of every word. Does not know Vietnamese, Chinese, Japanese or Korean.", 670, { languages: "en es fr de bg hr cs da nl et fi el hu it lv lt pl pt ro sk sl sv ru uk".split(" "), license: "CC-BY-4.0", speed: 5 }),
+  model("parakeet-tdt-0.6b-v3", "recognition", "Parakeet TDT 0.6B v3", "Recognises speech in 24 European languages and knows the time of every word. Very fast on a laptop. Does not know Vietnamese, Chinese, Japanese or Korean.", 670, { languages: "en es fr de bg hr cs da nl et fi el hu it lv lt pl pt ro sk sl sv ru uk".split(" "), license: "CC-BY-4.0", speed: 5 }),
   model("qwen3-asr-0.6b", "recognition", "Qwen3-ASR 0.6B", "Recognises speech in 30 languages, among them Thai, Hindi, Indonesian, Malay and Cantonese. Keeps up with the speaker on a laptop, but subtitles appear later than with the smaller models.", 987, {
     languages: "zh-Hans zh-Hant en yue ar de fr es pt id it ko ru th vi ja tr hi ms nl sv da fi pl cs tl fa el hu ro".split(" "),
     speed: 3,
@@ -552,9 +552,9 @@ export const localModels: LocalModel[] = [
   model("whisper-small", "recognition", "Whisper small", "Recognises speech in 47 languages and detects the language by itself. For languages that the other models do not know. Slow on a laptop, and weak in Vietnamese.", 376, { languages: EVERY.filter((code) => code !== "yue"), license: "MIT", speed: 2, quality: 3 }),
   model("nemotron-streaming-0.6b", "instant_text", "Nemotron 3.5 Streaming", "Writes words down while they are spoken, and the quick translation follows them. The finished line still comes from the more careful model. For computers with 16 GB of memory or more. Made by NVIDIA.", 682, { languages: "en es zh-Hans hi ar fr de ja ru pt ko it nl pl tr uk ro cs hu sv da fi sk hr bg vi et no".split(" "), license: "OpenMDW-1.1", speed: 5, quality: 3, installed: true }),
   model("hy-mt3-1.8b", "translation", "Hy-MT3 1.8B", "Translates between all languages of LINGUA and takes the conversation into account. A subtitle line takes one to two seconds on a laptop.", 1264, { recommended: true, installed: true, speed: 3 }),
-  model("supertonic-3", "voice", "Supertonic 3", "Ten natural voices, five female and five male, that speak 31 languages, Vietnamese included. Does not speak Chinese, Thai or Malay.", 146, { languages: "en ko ja ar bg cs da de el es et fi fr hi hr hu id it lt lv nl pl pt ro ru sk sl sv tr uk vi".split(" "), recommended: true, license: "OpenRAIL-M" }),
+  model("supertonic-3", "voice", "Supertonic 3", "Ten natural voices and ten mixtures of them. All speak 31 languages, Vietnamese included. Faster than real time on a laptop. Does not speak Chinese, Thai or Malay.", 146, { languages: "en ko ja ar bg cs da de el es et fi fr hi hr hu id it lt lv nl pl pt ro ru sk sl sv tr uk vi".split(" "), recommended: true, license: "OpenRAIL-M" }),
   model("piper-vi-vais1000", "voice", "Piper Vietnamese", "One female voice with a northern accent that speaks only Vietnamese. Small and quick, but it sounds plainer than Supertonic.", 64, { languages: ["vi"], license: "CC-BY-4.0", speed: 5, quality: 3 }),
-  model("campplus", "speaker_identification", "CAM++", "Tells speakers apart by their voice.", 28, { recommended: true, installed: true, speed: 5 }),
+  model("campplus", "speaker_identification", "CAM++ voice prints", "Tells the people in a conversation apart by their voices, in any language. Small, and it takes no noticeable time.", 28, { recommended: true, installed: true, speed: 5 }),
   ...packs,
 ];
 
@@ -578,11 +578,11 @@ const voice = (connectionId: string, voiceId: string, name: string, providerName
 });
 
 export const voices: Voice[] = [
-  voice("local", "F1", "Sarah", "This computer", { gender: "female", age: "young", description: "Calm and clear.", tags: ["soft", "conversational"], modelId: "supertonic-3", favorite: true }),
-  voice("local", "M2", "Robert", "This computer", { gender: "male", age: "old", description: "Deep and steady, good for narration.", tags: ["deep", "narrator"], modelId: "supertonic-3" }),
+  voice("local", "F1", "Calm (F1)", "This computer", { gender: "female", age: "middle_aged", description: "Calm and composed, with a slightly low tone. Suits instructions and professional narration.", tags: ["calm", "composed"], modelId: "supertonic-3", favorite: true }),
+  voice("local", "M2", "Deep (M2)", "This computer", { gender: "male", age: "middle_aged", description: "Deep and robust, calm and serious. Suits documentaries and formal content.", tags: ["deep", "serious"], modelId: "supertonic-3" }),
   voice("local", "piper-vi-vais1000/vais1000", "VAIS1000", "Piper Vietnamese", { gender: "female", languages: ["vi"], accent: "Northern", description: "Vietnamese voice with a northern accent. Needs little computing power.", tags: ["fast"], modelId: "piper-vi-vais1000", license: "CC-BY-4.0", installed: false }),
-  voice("windows", "vi-VN-An", "Microsoft An", "Windows voices", { gender: "male", languages: ["vi"], description: "The Vietnamese voice of Windows.", favorite: true }),
-  voice("windows", "en-US-Zira", "Microsoft Zira", "Windows voices", { gender: "female", languages: ["en"], accent: "American" }),
+  voice("windows", "vi-VN-An", "Microsoft An", "Windows", { gender: "male", languages: ["vi"], description: null, favorite: true }),
+  voice("windows", "en-US-Zira", "Microsoft Zira", "Windows", { gender: "female", languages: ["en"], accent: "American" }),
   voice("openai", "coral", "Coral", "OpenAI", { gender: "female", description: "Warm and friendly.", tags: ["conversational"] }),
   voice("openai", "onyx", "Onyx", "OpenAI", { gender: "male", description: "Deep and cinematic.", tags: ["deep", "cinematic"] }),
   voice("elevenlabs", "xK9d", "Nguyễn Hoàng Phương – kể chuyện miền Bắc", "ElevenLabs", { gender: "female", languages: ["vi", "en"], accent: "Northern", age: "old", description: "Giọng kể chuyện ấm áp, truyền cảm.", tags: ["narrator", "soft"], styles: ["calm", "sad", "excited"] }),

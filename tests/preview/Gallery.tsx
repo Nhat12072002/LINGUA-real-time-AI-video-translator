@@ -35,7 +35,7 @@ import { PROVIDER_SECTIONS } from "./ProvidersGallery";
 import { TranscriptGallery } from "./TranscriptGallery";
 
 const FONTS = ["Be Vietnam Pro", "Inter", "Segoe UI", "Arial", "Georgia"].map((name) => ({ value: name, label: name }));
-const missingKey = appError("missing_api_key", "OpenAI has no API key.", "Enter a key in the settings.");
+const missingKey = appError("missing_api_key", "OpenAI needs an API key.", "Enter the key in Settings, under the provider.");
 
 function Forms() {
   const [text, setText] = useState("https://api.example.com/v1");
