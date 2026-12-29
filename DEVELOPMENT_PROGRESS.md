@@ -1,76 +1,164 @@
 # Development progress
 
-Read this first when you continue work on LINGUA.
+Read this first when you continue work on LINGUA. It says what exists, what was measured, what is known to be weak, and what comes next. [ARCHITECTURE.md](ARCHITECTURE.md) explains how the parts work, and [DEVELOPMENT.md](DEVELOPMENT.md) how to build and test them.
 
-## Status
+## State
+
+Version 0.2.0, December 2026. All phases of the plan are finished.
 
 | Phase | Content | State |
 | --- | --- | --- |
-| 1 | Workspace, shared types, tooling | Done |
-| 2 | Audio capture, analysis, playback, per-application volume | Done, tested on real devices |
-| 3 | Local speech recognition | Recogniser works and is measured, model management in progress |
-| 4 | Translation | Local model measured, integration in progress |
-| 5 | Subtitle overlay | Planned |
-| 6 | Voice dubbing | Playback and scheduling done, voices in progress |
-| 7 | Speakers, glossary, history, export | Building blocks done |
-| 8 | Installer, documentation, release checks | Planned |
+| 1 | Workspace, shared types, interface, tooling | Done |
+| 2 | Capture, voice detection, playback, volume of other programs | Done, tested with real sound devices |
+| 3 | Speech recognition, local and through providers | Done |
+| 4 | Translation with context, glossary and styles | Done |
+| 5 | Subtitle window | Done |
+| 6 | Voices, scheduling, ducking | Done |
+| 7 | Speakers, history, search, corrections, export | Done |
+| 8 | Setup program, portable folder, icons, documents, release checks | Done, not signed |
 
-## Facts measured on the development machine (2026-12-23)
+## Completed features
 
-Windows 11 build 26300, Ryzen 5 5600H (6 cores), 32 GB memory, no usable graphics card.
+- **Sound**: everything the computer plays, one application, one playback device, or the microphone. LINGUA never hears its own voice.
+- **Recognition**: four local models, the language is detected and followed when it changes, previews while somebody speaks, live text with a streaming model, OpenAI, ElevenLabs and compatible servers.
+- **Translation**: small quick translators for 15 languages, Hy-MT3 for the careful version, OpenAI, DeepL, Google Cloud and compatible servers. The last lines and the glossary travel with every line to the translators that can use them, and the names of the speakers to OpenAI and compatible servers.
+- **Voices**: 32 local voices, the voices of Windows, OpenAI, ElevenLabs, Google Cloud, Azure and compatible servers. A voice for every language and for every speaker, with samples, speed, pitch and volume.
+- **Subtitles**: a window above all others, which can be moved, resized, locked and clicked through, with styles, original and translation.
+- **Afterwards**: history, search, corrections, names for speakers, new translations and voices for single lines, export as SRT, WebVTT and text.
+- **Control**: setup with four steps, shortcuts that work everywhere, icon beside the clock, performance panel with measured numbers, tables that compare the providers, privacy settings.
+- **Failures**: a missing voice, a lost network, a wrong key, a removed sound device or a crash of the program lose neither the original text nor the volume of the other programs.
 
-### Audio
+## Known issues
 
-Tones at -40 dBFS, separate player process.
+- **Cloud providers were tested only against simulated servers** that follow their documentation. Nobody has used a paid account yet.
+- **The voices were checked by a recogniser, not by ear.** It understood every line. How pleasant a voice is, only a listener can say.
+- **The programs are not signed**, so Windows warns when somebody downloads them.
+- **Nonstop speech costs accuracy, most of all in *Fast*.** LINGUA cuts it into short lines so that nobody has to wait, and the recogniser hears less context then. *Balanced* and *Accurate* recognise such a line together with the one before it, which leaves 6.1 % wrong words in Vietnamese and in English instead of 8.1 % and 6.9 %. In *Fast* that would take too long.
+- **The quick packs see one line at a time.** In *Fast* and *Balanced* they also write the finished line of many pairs, such as English into Vietnamese, so a pronoun can be wrong there. *Accurate* gives every line to the large model, which reads the lines before.
+- **Names and numbers** are the most frequent mistakes of the local recognisers.
+- **Thai and Malay have no local voice.** Windows has a Thai one, and cloud providers have both.
+- **Chinese** is the weakest language of the recommended recogniser.
+- ***Auto detect* knows 14 languages** with the recommended model. Thai, Russian, Hindi, Indonesian and Malay need Qwen3-ASR or Whisper small as well. Parakeet also writes Russian, but only when Russian is chosen by hand.
+- **Live text needs recognition on this computer.** Cloud services charge for every request, so they get only finished lines.
+- **ElevenLabs** takes its old default voices away on 31 December 2026. LINGUA reads the list of the account, so only a stored choice can be lost.
+- LINGUA was developed and measured on one computer with Windows 11. Windows 10, other sound cards and processors without AVX2 were not tried.
+
+## Remaining tasks
+
+Nothing of the plan is open. These steps would help most:
+
+1. Try every cloud provider with a real account.
+2. Let people who speak the language listen to the voices, Vietnamese first.
+3. Sign the programs.
+4. Choose a licence for the repository.
+5. Offer the interface in other languages, Vietnamese first.
+6. A streaming recogniser as good as Cohere Transcribe would make the final text as quick as the live text.
+
+## Next concrete action
+
+Go through [the tests by hand](docs/MANUAL_TESTS.md) with the [published version](https://github.com/Nhat12072002/LINGUA-real-time-AI-video-translator/releases/latest), and write down what went wrong. Then continue with the first remaining task.
+
+## Commands to run
+
+```powershell
+npm ci                                # once
+npm run preview:ui                    # the interface with sample data, in a browser
+npm run app                           # the application
+npm run release                       # setup program and portable folder in release/
+
+npm run typecheck; npm run lint; npm test
+cd src-tauri
+cargo test --workspace
+cargo clippy --workspace --all-targets
+cargo fmt --all --check
+```
+
+## Where to look
+
+| You want to change | Files |
+| --- | --- |
+| When a line begins and ends | `src-tauri/crates/lingua-audio/src/dsp/segmenter.rs` |
+| What happens to a line on its way | `src-tauri/crates/lingua-engine/src/session/`: `listen.rs`, `write.rs`, `recognize.rs`, `sketch.rs` (quick drafts), `translate.rs`, `voice.rs`, in this order |
+| Local models | `src-tauri/crates/lingua-local/src/catalog.rs`, and a folder for each job |
+| Cloud providers | `src-tauri/crates/lingua-providers/src/`, one file for each provider |
+| Database | `src-tauri/crates/lingua-store/src/` |
+| Commands of the interface | `src-tauri/crates/lingua-app/src/`, `src-tauri/src/commands.rs`, `src/lib/ipc.ts` |
+| Windows, tray, shortcuts | `src-tauri/src/` |
+| Pages | `src/pages/`, building blocks in `src/components/ui/` |
+
+`git log --first-parent main` shows one entry for every feature, and the branch behind it shows the steps.
+
+## Measurements
+
+On a laptop with a Ryzen 5 5600H (6 cores, 12 threads), 32 GB of memory, no usable graphics card, Windows 11.
+
+### From the word to the subtitle and the voice
+
+While somebody speaks, a word is on the screen after 0.3 to 0.4 s, and its first translation with it. The tables count in seconds from the end of a line. "Half" is the median, and "9 of 10" the time within which nine of ten lines were ready.
+
+The engine with everything on the computer and the live text on, one recording of 80 s for each language, while other programs used 20 to 32 % of the processor (`cargo run --release -p lingua-app --example latency`, see [DEVELOPMENT.md](DEVELOPMENT.md)):
+
+| | Lines | Length of a line | Original: half | Translation: half | 9 of 10 | Voice ready: half | Voice begins: half | 9 of 10 | Memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| *Fast*, English to Vietnamese | 28 | 2.7 | 0.23 | 0.17 | 0.33 | 0.49 | 1.04 | 2.5 | 2.5 GB |
+| *Fast*, Vietnamese to English | 28 | 2.5 | 0.24 | 0.25 | 0.33 | 0.31 | 0.35 | 0.9 | 2.6 GB |
+| *Balanced*, English to Vietnamese | 20 | 3.3 | 0.35 | 0.34 | 0.76 | 0.86 | 1.65 | 5.2 | 2.6 GB |
+| *Balanced*, Vietnamese to English | 19 | 4.0 | 0.34 | 1.20 | 2.33 | 1.26 | 1.53 | 2.9 | 4.3 GB |
+| *Accurate*, English to Vietnamese | 10 | 6.7 | 0.57 | 2.83 | 5.22 | 3.92 | 5.00 | 6.8 | 4.3 GB |
+| *Accurate*, Vietnamese to English | 9 | 9.1 | 0.56 | 1.98 | 4.14 | 2.70 | 2.84 | 4.8 | 4.2 GB |
+
+- "Translation" is the version that stays. Where the large model writes it, the quick one has been on the screen since the original was complete. In *Fast* it can be there before the careful original, because it was made from the live text.
+- On a computer with less other work (6 to 20 %) *Accurate* had half of its Vietnamese translations after 1.6 s, and in *Balanced* the voice began after 1.2 s.
+- A voice that is ready still waits until the line before it has been spoken. Vietnamese takes longer to say than English, which explains most of the time between "ready" and "begins".
+- Without the live text, *Fast* needs 1.7 GB, and its subtitles are complete up to a tenth of a second sooner.
+
+The finished program, four sessions of six minutes one after the other, with the voice on, while other programs were working. "Subtitle" is the first complete translation:
+
+| | Lines | Subtitle: half | 9 of 10 | Voice begins: half | 9 of 10 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| *Fast*, English to Vietnamese | 115 | 0.27 | 0.62 | 1.07 | 2.3 |
+| *Fast*, Vietnamese to English | 142 | 0.21 | 0.32 | 0.38 | 1.7 |
+| *Balanced*, English to Vietnamese | 76 | 0.65 | 1.01 | 1.66 | 4.9 |
+| *Balanced*, Vietnamese to English | 89 | 0.33 | 0.74 | 1.94 | 3.6 |
+
+No line was given up, and every line was spoken. The memory grew by less than 30 MB during a session, mostly for the recordings of spoken lines, which are limited to 25 MB, and was given back afterwards.
+
+The same recording from English into Vietnamese in the program itself: version 0.1.0 needed 2.1 s for a subtitle and showed nothing before the end of a sentence. Version 0.2.0 needs 0.4 s, and live text is there from the first word on.
+
+### Sound
+
+Measured with tones at -40 dBFS from another process.
 
 | Question | Result |
 | --- | --- |
-| Does process loopback in exclude mode hear LINGUA itself? | No. |
-| Which devices does process loopback cover? | All playback devices, not only the default one. |
-| Is capture taken before or after the application volume? | After. Volume 0.5 gives -6 dB, a real mute gives digital silence. |
-| Is a very low volume still usable? | Yes. At volume 0.001 the tone is still about 50 dB above its noise floor, so a matching gain restores it. |
-| Do packets stop when nothing plays? | Not for process loopback, even after the target process has ended. |
+| Does the capture of everything contain LINGUA itself? | No |
+| Which devices does it cover? | All playback devices, not only the default one |
+| Is it taken before or after the volume of an application? | After. A volume of 0.5 gives -6 dB, and a real mute gives digital silence |
+| Is a very low volume still usable? | Yes. At 0.001 the tone is still about 50 dB above the noise floor |
 
-Consequences:
+For this reason *Mute* sets the volume of another program to a tiny value and gives the recogniser the opposite gain. A real mute would silence the recogniser too. Capturing one device contains the voice of LINGUA when it plays there. LINGUA then listens to all applications instead, and the page says so.
 
-- System capture uses process loopback with LINGUA excluded. No feedback loop, no restart when the output device changes.
-- "Mute original" sets the application volume to a tiny value and applies the inverse gain to the captured signal. A real mute would silence the recogniser too.
-- Capturing one device uses endpoint loopback, which does contain LINGUA's own voice when it plays on that device.
+### Models
 
-### Speech recognition on the CPU
+Other programs used most of the processor during these measurements, so an idle computer is faster.
 
-Real-time factor (RTF) is processing time divided by audio time. Lower is faster. Four threads.
+| Job | Model | Result |
+| --- | --- | --- |
+| Recognition | Cohere Transcribe 2 Nano, int8 | 6.1 % wrong words in English and in Vietnamese when somebody speaks without a pause (FLEURS, cut by *Balanced*). Shorter pieces make more mistakes: 7.8 % in English in *Fast* |
+| | Whisper large v3 turbo | Slower than real time, so LINGUA does not offer it |
+| Live text | Nemotron 3.5 Streaming with a graph of its own | A word is on the screen after 0.3 to 0.4 s, 15 % wrong words in Vietnamese and 9 % in English. Good for reading along, not as the final text |
+| Translation | Quick packs, one thread | 7 to 10 ms (Vietnamese to English) and 23 to 39 ms (English to Vietnamese) for a sentence of 17 words |
+| | Hy-MT3 1.8B, four threads | 3 to 4 s for the same sentence, so it starts to read before the line is complete |
+| Voices | Supertonic 3 with a graph of its own | 0.16 to 0.22 s of work for one second of speech, a line of 2 s is ready after 0.34 s |
+| | Piper and Paradee | 0.02 to 0.10 s of work for one second of speech |
 
-| Model | RTF | Languages | Remarks |
-| --- | --- | --- | --- |
-| Cohere Transcribe 2 Nano, int8 | 0.05 to 0.16 | 14, with Vietnamese, Chinese, Japanese, Korean, Arabic | Correct on all test recordings. Default. |
-| Parakeet TDT 0.6B v3, int8 | 0.07 to 0.22 | 25 European | Does not report the language. |
-| Whisper small, int8 | 0.5 to 0.9 | 99 | Weak in Vietnamese. |
-| Whisper base, int8 | 0.15 to 0.3 | 99 | Drops sentences. |
-| Whisper large v3 turbo, int8 | 1.2 to 1.6 | 99 | Slower than real time. |
+In 40 lines of colloquial Vietnamese film dialogue the quick translation into English lost the meaning of 20, and Hy-MT3 with the lines before of 11. From English into Vietnamese both were wrong in 7 of 50.
 
-sherpa-onnx 2.0.4 cannot run Cohere Transcribe 2, so LINGUA runs it directly on ONNX Runtime.
+## Decisions that were expensive to find
 
-### Translation on the CPU
-
-Hy-MT3 1.8B, int4: about 30 ms per prompt token and 47 ms per written token with six threads. A subtitle line takes one to two seconds. Vietnamese results are natural.
-
-### Voices on the CPU
-
-Supertonic 3, 5 steps: RTF 0.35 to 0.55. Vietnamese is understood almost perfectly by the recogniser when every sentence is generated on its own at speed 1.25. Several sentences at once produce long gaps and missing words.
-
-## Decisions
-
-- Rust workspace in `src-tauri/crates`. The Tauri application is a thin shell on top.
-- TypeScript types are generated: `cargo test -p lingua-types` writes `src/types/bindings/`.
-- One connection (account) can serve recognition, translation and speech, so a key is entered once.
-- Everything local runs inside the LINGUA process. No helper servers.
-- LINGUA ships one `onnxruntime.dll`, used by sherpa-onnx and by the `ort` crate.
-
-## Commands
-
-```
-cd src-tauri
-cargo test -p lingua-types       # also regenerates the TypeScript types
-cargo test --workspace --lib
-```
+- **sherpa-onnx cannot run every model as fast as this computer could.** Cohere Transcribe 2, Nemotron and Supertonic therefore run directly on ONNX Runtime, two of them with graphs that were rebuilt for LINGUA. [scripts/models](scripts/models/README.md) tells how. The changed graphs contain no weights and fit only the pinned version of the files.
+- **There is one `onnxruntime.dll`** for sherpa-onnx and for the crate `ort`. Two versions in one process crash.
+- **Everything local runs inside the LINGUA process.** Servers for models would need ports, updates and a clean-up after a crash.
+- **The final text comes from a careful model, the live text from a quick one.** No single model was good at both. The careful one replaces what the quick one has written.
+- **One account serves recognition, translation and voice**, so that a key is entered only once.
+- **A line may be cut at a dip between two words** when nobody pauses. Longer lines would be a little more accurate, but the listener waits for them.
