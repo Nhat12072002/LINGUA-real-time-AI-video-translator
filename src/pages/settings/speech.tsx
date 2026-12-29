@@ -2,7 +2,7 @@ import { VolumeOff } from "lucide-react";
 import { Caution } from "@/components/controls/setting";
 import { CapabilityMatrix } from "@/components/providers/capability-matrix";
 import { ServiceChoice } from "@/components/providers/service-choice";
-import { isLocal, useConnection, useProvider } from "@/components/providers/services";
+import { connectionName, isLocal, useConnection, useProvider } from "@/components/providers/services";
 import { Button } from "@/components/ui/button";
 import { Panel, SettingRow } from "@/components/ui/panel";
 import { Slider } from "@/components/ui/slider";
@@ -11,6 +11,9 @@ import { AiVoiceNote } from "@/components/voices/ai-voice-note";
 import { useCurrentVoice } from "@/components/voices/describe";
 import { VoiceControls } from "@/components/voices/voice-controls";
 import { LanguageVoicePicker } from "@/components/voices/voice-picker";
+import { t } from "@/i18n";
+import { inSentence } from "@/i18n/names";
+import { formatNumber } from "@/lib/format";
 import { useLanguage } from "@/stores/hooks";
 import { navigate } from "@/stores/router";
 import { updateSection, useSection, useSettings } from "@/stores/settings";
@@ -24,10 +27,10 @@ function VoiceIsOff() {
     <div className="flex flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-line bg-surface px-5 py-3.5 shadow-panel">
       <VolumeOff className="size-4 shrink-0 text-ink-2" aria-hidden />
       <p className="min-w-0 flex-1 basis-60 text-pretty text-ink-2">
-        The translated voice is switched off. You can set everything up here first.
+        {t("The translated voice is switched off. You can set everything up here first.")}
       </p>
       <Button size="sm" onClick={() => void updateSection("features", { voice: true })}>
-        Switch the voice on
+        {t("Switch the voice on")}
       </Button>
     </div>
   );
@@ -47,17 +50,21 @@ function OtherProviderSpeaks({ target, language }: { target: string; language: s
     <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-line border-b px-5 py-3.5 text-xs">
       <div className="min-w-0 flex-1 basis-60">
         <Caution>
-          {speaking.name} speaks {language}, because you have chosen its voice “{voice?.name ?? chosen.voiceId}”.
+          {t("{provider} speaks {language}, because you have chosen its voice “{voice}”.", {
+            provider: connectionName(speaking),
+            language: inSentence(language),
+            voice: voice?.name ?? chosen.voiceId,
+          })}
         </Caution>
       </div>
       <Button size="sm" onClick={() => void chooseVoice(target, null)}>
-        Use a voice of {selected.name}
+        {t("Use a voice of {provider}", { provider: connectionName(selected) })}
       </Button>
     </div>
   );
 }
 
-const seconds = (ms: number) => (ms === 0 ? "Off" : `${ms / 1000} s`);
+const seconds = (ms: number) => (ms === 0 ? t("Off") : t("{seconds} s", { seconds: formatNumber(ms / 1000) }));
 
 /** A line needs a little time after the wait, or nothing would ever be spoken. */
 const SHORTEST_LAG = 2000;
@@ -70,10 +77,10 @@ function Timing() {
   const [{ delayMs, catchUp, maxLagMs }, setDubbing] = useSection("dubbing");
   const least = shortestLag(delayMs);
   return (
-    <Panel title="Keeping up with the video" padded={false}>
+    <Panel title={t("Keeping up with the video")} padded={false}>
       <SettingRow
-        label="Wait before speaking"
-        description="Raise it when the voice comes before the picture, for example with a wireless screen."
+        label={t("Wait before speaking")}
+        description={t("Raise it when the voice comes before the picture, for example with a wireless screen.")}
         className={ALIGNED}
       >
         <Slider
@@ -85,12 +92,15 @@ function Timing() {
           onChange={(next) => void setDubbing({ delayMs: next, maxLagMs: Math.max(maxLagMs, shortestLag(next)) })}
         />
       </SettingRow>
-      <SettingRow label="Catch up" description="Speaks a little faster when the voice falls behind the video.">
+      <SettingRow
+        label={t("Catch up")}
+        description={t("Speaks a little faster when the voice falls behind the video.")}
+      >
         <Switch checked={catchUp} onChange={(on) => void setDubbing({ catchUp: on })} />
       </SettingRow>
       <SettingRow
-        label="Skip lines that are too late"
-        description="A line that would start later than this after the original is not spoken. Its subtitle stays."
+        label={t("Skip lines that are too late")}
+        description={t("A line that would start later than this after the original is not spoken. Its subtitle stays.")}
         className={ALIGNED}
       >
         <Slider
@@ -98,7 +108,7 @@ function Timing() {
           min={least}
           max={60_000}
           step={1000}
-          format={(ms) => `${Math.round(ms / 1000)} s`}
+          format={(ms) => t("{seconds} s", { seconds: Math.round(ms / 1000) })}
           onChange={(next) => void setDubbing({ maxLagMs: next })}
         />
       </SettingRow>
@@ -115,28 +125,31 @@ export function SpeechSection() {
   return (
     <Column>
       {!voiceOn && <VoiceIsOff />}
-      <Panel title="Who speaks" padded={false}>
+      <Panel title={t("Who speaks")} padded={false}>
         <OtherProviderSpeaks target={target} language={language} />
         <ServiceChoice service="speech" />
       </Panel>
       <Panel
-        title="Voice"
+        title={t("Voice")}
         padded={false}
         actions={
           <Button size="sm" onClick={() => navigate({ page: "voices" })}>
-            Open the voice library
+            {t("Open the voice library")}
           </Button>
         }
       >
-        <SettingRow label={`Voice for ${language}`} description="Every target language has a voice of its own.">
+        <SettingRow
+          label={t("Voice for {language}", { language: inSentence(language) })}
+          description={t("Every target language has a voice of its own.")}
+        >
           <LanguageVoicePicker preview={false} />
         </SettingRow>
         <SettingRow
-          label="A voice for every speaker"
+          label={t("A voice for every speaker")}
           description={
             identify
-              ? "LINGUA picks a voice that fits the original speaker. Voices you choose yourself stay."
-              : "This has no effect now, because LINGUA does not tell speakers apart."
+              ? t("LINGUA picks a voice that fits the original speaker. Voices you choose yourself stay.")
+              : t("This has no effect now, because LINGUA does not tell speakers apart.")
           }
         >
           <Switch checked={autoAssign} onChange={(on) => void setDubbing({ autoAssign: on })} />
@@ -148,7 +161,7 @@ export function SpeechSection() {
       <AiVoiceNote className="px-1" />
       <Timing />
       <SeeAlso labels={["Tell speakers apart", "Play the voice on", "Original sound", "Models on this computer", "Providers"]} />
-      <Panel title="Compare voice providers">
+      <Panel title={t("Compare voice providers")}>
         <CapabilityMatrix service="speech" />
       </Panel>
     </Column>

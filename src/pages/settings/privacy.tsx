@@ -2,13 +2,21 @@ import { AudioLines, ChartNoAxesColumn, Download, FileText, History, KeyRound, S
 import { useState } from "react";
 import { Caution } from "@/components/controls/setting";
 import { PlaceBadge, PrivacyNote, ProviderMark } from "@/components/providers/provider-mark";
-import { capitalize, chosenService, joinWords, LOCAL_CONNECTION, nameJobs } from "@/components/providers/services";
+import {
+  capitalize,
+  chosenService,
+  connectionName,
+  joinWords,
+  LOCAL_CONNECTION,
+  nameJobs,
+} from "@/components/providers/services";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Panel, SettingRow } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { formatNumber } from "@/lib/format";
+import { plural, t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { ipc } from "@/lib/ipc";
 import { showSuccess } from "@/lib/notify";
 import { useAsync } from "@/lib/useAsync";
@@ -38,18 +46,20 @@ function ServiceRow({ connection, provider, local, blocked, jobs }: UsedService)
       <ProviderMark kind={connection.kind} name={connection.name} />
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <span className="wrap-anywhere min-w-0 font-medium">{connection.name}</span>
+          <span className="wrap-anywhere min-w-0 font-medium">{connectionName(connection)}</span>
           <PlaceBadge kind={connection.kind} local={local} />
           <span className="text-ink-3 text-xs">{capitalize(nameJobs(jobs))}</span>
         </p>
         {blocked ? (
-          <p className="mt-1 text-warning text-xs">Not allowed by the switch below. Nothing is sent.</p>
+          <p className="mt-1 text-warning text-xs">{t("Not allowed by the switch below. Nothing is sent.")}</p>
         ) : (
           <>
-            <PrivacyNote local={local} text={provider.privacyNote} className="mt-1" />
+            <PrivacyNote local={local} text={fromBackend(provider.privacyNote)} className="mt-1" />
             {/* The note speaks of everything that the provider can do. Only recognition needs the sound. */}
             {!local && !jobs.includes("recognition") && (
-              <p className="mt-1 pl-5.5 text-ink-2 text-xs">For you it does no recognition, so it gets text but no sound.</p>
+              <p className="mt-1 pl-5.5 text-ink-2 text-xs">
+                {t("For you it does no recognition, so it gets text but no sound.")}
+              </p>
             )}
           </>
         )}
@@ -63,17 +73,22 @@ function Destinations() {
   const [{ localOnly }, setPrivacy] = useSection("privacy");
   const cloud = services.filter(({ local }) => !local);
   const blocked = cloud.filter((service) => service.blocked);
-  const names = joinWords([...new Set(cloud.map(({ connection }) => connection.name))]);
+  const names = joinWords([...new Set(cloud.map(({ connection }) => connectionName(connection)))]);
   const stopped = blocked.flatMap(({ jobs }) => jobs);
   return (
     <Panel
-      title="Where sound and text go"
+      title={t("Where sound and text go")}
       description={
         cloud.length === 0
-          ? "Your current providers work on this computer. Nothing leaves it."
+          ? t("Your current providers work on this computer. Nothing leaves it.")
           : blocked.length > 0
-            ? "Nothing leaves this computer."
-            : `While a session runs, ${names} ${cloud.length === 1 ? "gets" : "get"} data from you.`
+            ? t("Nothing leaves this computer.")
+            : plural(
+                cloud.length,
+                "While a session runs, {names} gets data from you.",
+                "While a session runs, {names} get data from you.",
+                { names },
+              )
       }
       padded={false}
     >
@@ -83,15 +98,18 @@ function Destinations() {
         ))}
       </ul>
       <SettingRow
-        label="Keep everything on this computer"
+        label={t("Keep everything on this computer")}
         className="first:border-t"
         description={
           <>
-            LINGUA refuses every online service, also in a running session.
+            {t("LINGUA refuses every online service, also in a running session.")}
             {!localOnly && cloud.length > 0 && (
               <div className="mt-1">
                 <Caution>
-                  This stops {names} from doing your {nameJobs(cloud.flatMap(({ jobs }) => jobs))}.
+                  {t("This stops {names} from doing your {jobs}.", {
+                    names,
+                    jobs: nameJobs(cloud.flatMap(({ jobs }) => jobs)),
+                  })}
                 </Caution>
               </div>
             )}
@@ -104,11 +122,13 @@ function Destinations() {
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-line border-t px-5 py-3.5 text-xs">
           <div className="min-w-0 flex-1 basis-60">
             <Caution>
-              No provider is left for {nameJobs(stopped)}. LINGUA can do it with models on this computer.
+              {t("No provider is left for {jobs}. LINGUA can do it with models on this computer.", {
+                jobs: nameJobs(stopped),
+              })}
             </Caution>
           </div>
           <Button size="sm" onClick={() => void moveToThisComputer(stopped)}>
-            Use this computer
+            {t("Use this computer")}
           </Button>
         </div>
       )}
@@ -117,12 +137,32 @@ function Destinations() {
 }
 
 const PERIODS = [7, 30, 90, 365];
-const inDays = (days: number) => (days === 365 ? "a year" : `${days} days`);
+
+/** The entry of the list, the question before it deletes something, and what it does. */
+const describePeriod = (days: number) =>
+  days === 365
+    ? {
+        label: t("After a year"),
+        question: t("Delete sessions after a year?"),
+        consequence: t(
+          "Every session that is older than a year is deleted now, with its transcript. Newer ones follow when they reach that age. This cannot be undone.",
+        ),
+      }
+    : {
+        label: plural(days, "After {count} day", "After {count} days"),
+        question: plural(days, "Delete sessions after {count} day?", "Delete sessions after {count} days?"),
+        consequence: plural(
+          days,
+          "Every session that is older than {count} day is deleted now, with its transcript. Newer ones follow when they reach that age. This cannot be undone.",
+          "Every session that is older than {count} days is deleted now, with its transcript. Newer ones follow when they reach that age. This cannot be undone.",
+        ),
+      };
 
 function OldSessions({ saved, onDeleted }: { saved: number; onDeleted: () => void }) {
   const [{ historyDays }, setPrivacy] = useSection("privacy");
   const [asked, setAsked] = useState<number | null>(null);
   const periods = [...new Set([...PERIODS, ...(historyDays === null ? [] : [historyDays])])].toSorted((a, b) => a - b);
+  const { question, consequence } = describePeriod(asked ?? 0);
 
   const apply = async (days: number | null) => {
     if (await setPrivacy({ historyDays: days })) onDeleted();
@@ -139,23 +179,23 @@ function OldSessions({ saved, onDeleted }: { saved: number; onDeleted: () => voi
   };
   return (
     <SettingRow
-      label="Delete old sessions"
-      description="LINGUA looks for them at every start of a session and deletes them for good."
+      label={t("Delete old sessions")}
+      description={t("LINGUA looks for them at every start of a session and deletes them for good.")}
     >
       <Select
         value={historyDays}
         onChange={choose}
         options={[
-          { value: null, label: "Never" },
-          ...periods.map((days) => ({ value: days, label: `After ${inDays(days)}` })),
+          { value: null, label: t("Never") },
+          ...periods.map((days) => ({ value: days, label: describePeriod(days).label })),
         ]}
       />
       <ConfirmDialog
         open={asked !== null}
         onOpenChange={(open) => !open && setAsked(null)}
-        title={`Delete sessions after ${inDays(asked ?? 0)}?`}
-        description={`Every session that is older than ${inDays(asked ?? 0)} is deleted now, with its transcript. Newer ones follow when they reach that age. This cannot be undone.`}
-        confirmLabel="Delete old sessions"
+        title={question}
+        description={consequence}
+        confirmLabel={t("Delete old sessions")}
         danger
         onConfirm={() => apply(asked)}
       />
@@ -175,26 +215,30 @@ function HistoryPanel() {
     if (await setPrivacy({ saveHistory: on })) reload();
   };
   const saved = data ?? 0;
-  const amount = saved === 1 ? "1 session is saved." : `${formatNumber(saved)} sessions are saved.`;
-  const reason = active ? "Stop the running session first." : saved === 0 ? "Nothing is saved." : null;
+  const amount = plural(saved, "{count} session is saved.", "{count} sessions are saved.");
+  const reason = active ? t("Stop the running session first.") : saved === 0 ? t("Nothing is saved.") : null;
 
   const deleteAll = async () => {
     await ipc.deleteAllSessions();
     forgetSession(null);
     reload();
-    showSuccess("The history is empty");
+    showSuccess(t("The history is empty"));
   };
   return (
-    <Panel title="History" padded={false}>
+    <Panel title={t("History")} padded={false}>
       <SettingRow
-        label="Save the history"
+        label={t("Save the history")}
         description={
           <>
             {saveHistory
-              ? "The text of every session is kept on this computer, so that you can read, correct and export it later."
-              : "A transcript is gone when the next session starts or LINGUA is closed. Sessions that are already saved stay."}
+              ? t(
+                  "The text of every session is kept on this computer, so that you can read, correct and export it later.",
+                )
+              : t(
+                  "A transcript is gone when the next session starts or LINGUA is closed. Sessions that are already saved stay.",
+                )}
             {active && saveHistory && (
-              <div className="mt-1">Switch it off now, and the running session is not saved either.</div>
+              <div className="mt-1">{t("Switch it off now, and the running session is not saved either.")}</div>
             )}
           </>
         }
@@ -203,19 +247,23 @@ function HistoryPanel() {
       </SettingRow>
       <OldSessions saved={saved} onDeleted={reload} />
       <SettingRow
-        label="Delete the whole history"
-        description={data === undefined ? "All sessions with their transcripts and speakers." : (reason ?? amount)}
-        error={error?.message}
+        label={t("Delete the whole history")}
+        description={data === undefined ? t("All sessions with their transcripts and speakers.") : (reason ?? amount)}
+        error={fromBackend(error?.message)}
       >
         <ConfirmDialog
           trigger={
             <Button size="sm" disabled={reason !== null}>
-              Delete history
+              {t("Delete history")}
             </Button>
           }
-          title="Delete the whole history?"
-          description={`${amount} They are deleted with their transcripts, your corrections and the names of the speakers. Your settings and your glossary stay. This cannot be undone.`}
-          confirmLabel="Delete history"
+          title={t("Delete the whole history?")}
+          description={plural(
+            saved,
+            "{count} session is saved. It is deleted with its transcript, your corrections and the names of the speakers. Your settings and your glossary stay. This cannot be undone.",
+            "{count} sessions are saved. They are deleted with their transcripts, your corrections and the names of the speakers. Your settings and your glossary stay. This cannot be undone.",
+          )}
+          confirmLabel={t("Delete history")}
           danger
           onConfirm={deleteAll}
         />
@@ -227,32 +275,37 @@ function HistoryPanel() {
 function Stored() {
   const [{ saveHistory }] = useSection("privacy");
   return (
-    <Panel title="What LINGUA stores" padded={false}>
-      <InfoRow icon={AudioLines} title="Sound: never">
-        It is only in memory while LINGUA works with it, and never on the disk.
+    <Panel title={t("What LINGUA stores")} padded={false}>
+      <InfoRow icon={AudioLines} title={t("Sound: never")}>
+        {t("It is only in memory while LINGUA works with it, and never on the disk.")}
       </InfoRow>
-      <InfoRow icon={History} title={saveHistory ? "Transcripts: on this computer" : "Transcripts: not saved"}>
+      <InfoRow icon={History} title={saveHistory ? t("Transcripts: on this computer") : t("Transcripts: not saved")}>
         {saveHistory
-          ? "Original, translation, times and the names of speakers. They are in the data folder."
-          : "The history is switched off. The last session is only in memory."}
+          ? t("Original, translation, times and the names of speakers. They are in the data folder.")
+          : t("The history is switched off. The last session is only in memory.")}
       </InfoRow>
-      <InfoRow icon={SlidersHorizontal} title="Settings, glossary and favourite voices: on this computer">
-        They are in the data folder as well.
+      <InfoRow icon={SlidersHorizontal} title={t("Settings, glossary and favourite voices: on this computer")}>
+        {t("They are in the data folder as well.")}
       </InfoRow>
-      <InfoRow icon={KeyRound} title="API keys: in Windows">
-        The Credential Manager of Windows keeps them for your user account. They go only to the provider they belong to.
+      <InfoRow icon={KeyRound} title={t("API keys: in Windows")}>
+        {t(
+          "The Credential Manager of Windows keeps them for your user account. They go only to the provider they belong to.",
+        )}
       </InfoRow>
-      <InfoRow icon={FileText} title="Technical logs: on this computer">
-        They help to find errors. They contain neither keys nor anything that was said. Nobody gets them unless you send
-        them.
+      <InfoRow icon={FileText} title={t("Technical logs: on this computer")}>
+        {t(
+          "They help to find errors. They contain neither keys nor anything that was said. Nobody gets them unless you send them.",
+        )}
       </InfoRow>
-      <InfoRow icon={Download} title="Downloads: only when you ask for them">
-        Models come from Hugging Face and GitHub, and the quick translation from the store of Mozilla at Google. These
-        servers see your internet address, as with every download.
+      <InfoRow icon={Download} title={t("Downloads: only when you ask for them")}>
+        {t(
+          "Models come from Hugging Face and GitHub, and the quick translation from the store of Mozilla at Google. These servers see your internet address, as with every download.",
+        )}
       </InfoRow>
-      <InfoRow icon={ChartNoAxesColumn} title="Analytics: none">
-        LINGUA does not count what you do and reports nothing to anybody. The numbers on the dashboard come from your own
-        history.
+      <InfoRow icon={ChartNoAxesColumn} title={t("Analytics: none")}>
+        {t(
+          "LINGUA does not count what you do and reports nothing to anybody. The numbers on the dashboard come from your own history.",
+        )}
       </InfoRow>
     </Panel>
   );

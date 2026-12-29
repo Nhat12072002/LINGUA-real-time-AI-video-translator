@@ -1,8 +1,9 @@
 /** Leads to one setting: opens its section, scrolls to it, and puts the focus on its control. */
 import { type RefObject, useEffect } from "react";
 import { create } from "zustand";
+import { type Message, tr } from "@/i18n";
 import { navigate, type SettingsSection } from "@/stores/router";
-import { ENTRIES, type Entry } from "./entries";
+import { ENTRIES, type Entry, type Label } from "./entries";
 
 const goalStore = create<{ goal: Entry | null }>(() => ({ goal: null }));
 
@@ -11,13 +12,13 @@ export function jumpTo(entry: Entry) {
   navigate({ page: "settings", section: entry.section }, { replace: true });
 }
 
-export function jumpToLabel(section: SettingsSection, label: string) {
-  const entry = ENTRIES.find((known) => known.section === section && known.label === label);
+export function jumpToLabel<S extends SettingsSection>(section: S, label: Label<S>) {
+  const entry = ENTRIES.find((known) => known.section === section && known.label.english === label);
   if (entry) jumpTo(entry);
 }
 
-export const findLabel = (page: ParentNode, label: string): HTMLElement | undefined =>
-  [...page.querySelectorAll<HTMLElement>("label, h2")].find((element) => element.textContent === label);
+export const findLabel = (page: ParentNode, label: Message): HTMLElement | undefined =>
+  [...page.querySelectorAll<HTMLElement>("label, h2")].find((element) => element.textContent === tr(label));
 
 const CONTROLS =
   "button:enabled, input:enabled, textarea:enabled, [role=slider]:not([data-disabled]), [role=combobox]:enabled";

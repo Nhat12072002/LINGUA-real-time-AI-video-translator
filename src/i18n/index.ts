@@ -46,7 +46,7 @@ export function onLanguage(listener: () => void): () => void {
 export const useInterfaceLanguage = () => useSyncExternalStore(onLanguage, interfaceLanguage);
 
 /** "Open##the lid" is the English "Open". The rest tells translators which of two meanings it has. */
-const english = (key: string) => key.split("##", 1)[0] ?? key;
+export const english = (key: string) => key.split("##", 1)[0] ?? key;
 
 function lookUp(key: string): string {
   const found = words[key];

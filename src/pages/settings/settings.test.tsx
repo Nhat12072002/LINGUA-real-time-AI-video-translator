@@ -1,7 +1,9 @@
+import { spawnSync } from "node:child_process";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { setWords } from "@/i18n";
 import { getBackend } from "@/stores/backend";
 import { resetRouter, SETTINGS_SECTIONS, type SettingsSection, useRoute } from "@/stores/router";
 import { settingsSaved } from "@/stores/settings";
@@ -21,6 +23,7 @@ beforeEach(() => {
   Object.defineProperty(Element.prototype, "animate", { configurable: true, value: () => undefined });
 });
 afterEach(disconnect);
+afterEach(() => setWords("en", {}));
 
 function CurrentSection() {
   const route = useRoute();
@@ -85,6 +88,44 @@ it("jumps from the search to a setting of another section", async () => {
   expect(screen.getByRole("tab", { name: "Performance" })).toHaveAttribute("aria-selected", "true");
   await waitFor(() => expect(screen.getByRole("switch", { name: "Keep models in memory" })).toHaveFocus());
   expect(screen.queryByRole("option")).not.toBeInTheDocument();
+});
+
+it("has every setting that the search can find in the section it names, in another language too", async () => {
+  const { stdout } = spawnSync(process.execPath, ["scripts/texts.mjs", "missing", "none"], { encoding: "utf8" });
+  const texts = JSON.parse(stdout) as { key: string }[];
+  // Whoever adds a note for translators to a label on the page has to add it in the index as well.
+  setWords("vi", Object.fromEntries(texts.map(({ key }) => [key, `⟦${key}⟧`])));
+  await openSection("general");
+  for (const section of SETTINGS_SECTIONS) {
+    act(() => resetRouter({ page: "settings", section }));
+    const labels = ENTRIES.filter((entry) => entry.section === section).map(({ label }) => label);
+    await waitFor(() =>
+      expect(labels.filter((label) => !findLabel(screen.getByRole("tabpanel"), label))).toEqual([]),
+    );
+  }
+});
+
+it("finds a setting by the translated texts and by the English ones", async () => {
+  setWords("vi", {
+    "Catch up": "Bắt kịp video",
+    "faster behind late sync##search words": "chậm trễ",
+    "Voice providers": "Nhà cung cấp giọng nói",
+    Volume: "Âm lượng",
+  });
+  await openSection("general");
+  const find = async (query: string) => {
+    await userEvent.clear(screen.getByRole("combobox", { name: "Search settings" }));
+    await userEvent.paste(query);
+    return screen.queryAllByRole("option").map(({ textContent }) => textContent);
+  };
+  // It is also in "names", but the label of the volume begins with it.
+  expect((await find("am"))[0]).toContain("Âm lượng");
+  // This stands only in the notes for translators.
+  expect(await find("people may type")).toEqual([]);
+  const queries = ["bat kip", "cham tre", "giọng nói bắt kịp", "catch up", "faster behind", "voice providers catch"];
+  for (const query of queries) expect(await find(query), query).toEqual(["Bắt kịp videoNhà cung cấp giọng nói"]);
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Bắt kịp video" })).toHaveFocus());
 });
 
 it("asks before a shorter time deletes sessions", async () => {

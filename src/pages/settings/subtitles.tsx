@@ -2,6 +2,7 @@ import { OverlayControls } from "@/components/controls/overlay-controls";
 import { SubtitleAppearance } from "@/components/subtitles/SubtitleAppearance";
 import { SubtitleStage } from "@/components/subtitles/SubtitleStage";
 import { Panel } from "@/components/ui/panel";
+import { t } from "@/i18n";
 
 /** The preview stays in sight: at the top of a narrow page, and beside the settings of a wide one. */
 export function SubtitlesSection() {
@@ -12,7 +13,7 @@ export function SubtitlesSection() {
       </div>
       <div className="flex min-w-0 flex-col gap-5">
         <SubtitleAppearance />
-        <Panel title="Subtitle window" padded={false}>
+        <Panel title={t("Subtitle window")} padded={false}>
           <OverlayControls />
         </Panel>
       </div>
