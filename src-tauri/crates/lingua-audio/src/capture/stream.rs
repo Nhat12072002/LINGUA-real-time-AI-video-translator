@@ -28,7 +28,8 @@ pub struct CaptureControl {
     begins: AtomicBool,
     /// Gain as `f32` bits. See [`CaptureControl::set_makeup_gain`].
     makeup: AtomicU32,
-    dropped_blocks: AtomicU64,
+    /// Samples that found no room in the queue.
+    lost: AtomicU64,
 }
 
 impl Default for CaptureControl {
@@ -37,7 +38,7 @@ impl Default for CaptureControl {
             stop: AtomicBool::new(false),
             begins: AtomicBool::new(false),
             makeup: AtomicU32::new(1f32.to_bits()),
-            dropped_blocks: AtomicU64::new(0),
+            lost: AtomicU64::new(0),
         }
     }
 }
@@ -62,10 +63,15 @@ impl CaptureControl {
         self.stop.load(Ordering::Relaxed)
     }
 
-    /// Blocks lost because the analysis fell behind.
-    pub fn dropped_blocks(&self) -> u64 {
-        self.dropped_blocks.load(Ordering::Relaxed)
+    /// How much sound was thrown away since the capture was opened, because the analysis fell behind.
+    pub fn lost(&self) -> Duration {
+        length(self.lost.load(Ordering::Relaxed))
     }
+}
+
+/// Time that so many samples take.
+fn length(samples: u64) -> Duration {
+    Duration::from_micros(samples * 1_000_000 / SPEECH_RATE as u64)
 }
 
 /// A running capture. Dropping it stops the thread and waits for the device to be released.
@@ -143,17 +149,24 @@ pub struct CaptureOutput {
 
 impl CaptureOutput {
     pub fn audio(&mut self, samples: Vec<f32>) {
-        if samples.is_empty() {
-            return;
-        }
         let count = samples.len() as u64;
-        match self.tx.try_send(CaptureEvent::Audio(samples)) {
+        if !self.send(samples) {
             // The timeline misses it now, so silence takes its place later.
-            Err(TrySendError::Full(_)) => {
-                self.control.dropped_blocks.fetch_add(1, Ordering::Relaxed);
-            }
-            _ => self.clock().sent += count,
+            self.control.lost.fetch_add(count, Ordering::Relaxed);
         }
+    }
+
+    /// The result is false when the queue has no room.
+    fn send(&mut self, samples: Vec<f32>) -> bool {
+        let count = samples.len() as u64;
+        if count == 0 {
+            return true;
+        }
+        if let Err(TrySendError::Full(_)) = self.tx.try_send(CaptureEvent::Audio(samples)) {
+            return false;
+        }
+        self.clock().sent += count;
+        true
     }
 
     /// Sends silence for time in which the device delivered nothing. After a very long time the
@@ -169,7 +182,8 @@ impl CaptureOutput {
             self.event(CaptureEvent::Gap);
             return true;
         }
-        self.audio(vec![0.0; (missing.as_secs_f64() * SPEECH_RATE as f64) as usize]);
+        // Without room for it, the next call tries again. It is not lost sound, because nothing was heard.
+        self.send(vec![0.0; (missing.as_secs_f64() * SPEECH_RATE as f64) as usize]);
         false
     }
 
@@ -210,8 +224,7 @@ impl Clock {
     }
 
     fn missing(&self, now: Instant) -> Duration {
-        let sent = Duration::from_micros(self.sent * 1_000_000 / SPEECH_RATE as u64);
-        let behind = now.duration_since(self.started).saturating_sub(sent);
+        let behind = now.duration_since(self.started).saturating_sub(length(self.sent));
         if behind > TOLERANCE { behind - TOLERANCE / 2 } else { Duration::ZERO }
     }
 }
@@ -282,6 +295,26 @@ mod tests {
     }
 
     #[test]
+    fn what_did_not_fit_into_the_queue_is_counted_as_time() {
+        let (mut out, stream) = capture();
+        let start = Instant::now();
+        (0..QUEUE_BLOCKS).for_each(|_| out.audio(vec![0.1; 160]));
+        assert_eq!(stream.control.lost(), Duration::ZERO);
+        // The blocks of a device can have any length.
+        out.audio(vec![0.1; 160]);
+        out.audio(vec![0.1; 800]);
+        assert_eq!(stream.control.lost(), Duration::from_millis(60));
+
+        // The silence for a pause of the device finds no room either, as often as it is tried.
+        let later = start + Duration::from_millis(QUEUE_BLOCKS as u64 * 10 + 1_000);
+        (0..3).for_each(|_| assert!(!out.fill_until(later)));
+        assert_eq!(stream.control.lost(), Duration::from_millis(60), "silence is no lost sound");
+        assert_eq!(heard(&stream).len(), QUEUE_BLOCKS);
+        out.fill_until(later);
+        assert_eq!(heard(&stream).len(), 1);
+    }
+
+    #[test]
     fn the_time_before_the_session_does_not_count() {
         let (mut out, stream) = capture();
         out.audio(vec![0.1; 160]);
@@ -297,14 +330,14 @@ mod tests {
             ready.send(Ok(info()));
             while !control.is_stopped() {
                 out.audio(vec![0.0; 16]);
-                if control.dropped_blocks() > 10 {
+                if control.lost() > Duration::from_millis(10) {
                     // The queue is full now, so this waits until the stop.
                     out.event(CaptureEvent::Gap);
                 }
             }
         })
         .unwrap();
-        while stream.control.dropped_blocks() < 11 {
+        while stream.control.lost() < Duration::from_millis(11) {
             std::thread::sleep(Duration::from_millis(1));
         }
         drop(stream); // must not hang

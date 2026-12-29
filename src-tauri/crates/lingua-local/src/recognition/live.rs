@@ -1,7 +1,7 @@
 //! Keeps the model that writes along, and lets it write for one session after the other.
 
 use super::nemotron::{self, Memory, Nemotron, Written};
-use crate::onnx::{Result, hurry};
+use crate::onnx::{Result, failed, hurry};
 use lingua_providers::{LiveRecognizer, Token};
 use lingua_types::{AppError, AppResult, ErrorCode, LanguageGuess};
 use std::path::PathBuf;
@@ -14,11 +14,11 @@ const FORGET_AFTER: Duration = Duration::from_secs(2);
 /// Shows the words of a line until it is finished. Loads on first use or in `prepare`, frees its
 /// memory in `release`.
 pub struct LiveModel {
-    folder: PathBuf,
-    threads: usize,
+    load: Arc<Load>,
     slot: Slot,
 }
 
+type Load = dyn Fn() -> Result<Nemotron> + Send + Sync;
 type Slot = Arc<Mutex<Option<Nemotron>>>;
 
 fn lock(slot: &Slot) -> MutexGuard<'_, Option<Nemotron>> {
@@ -30,7 +30,17 @@ impl LiveModel {
 
     /// `folder` holds the files of the model.
     pub fn new(folder: PathBuf, threads: usize) -> Self {
-        Self { folder, threads, slot: Slot::default() }
+        Self::with_loader(move || {
+            let mut model = Nemotron::load(&folder, threads)?;
+            // The first steps are slow because memory is reserved.
+            let mut memory = model.start(None)?;
+            model.finish(&mut memory, &mut vec![])?;
+            Ok(model)
+        })
+    }
+
+    pub(super) fn with_loader(load: impl Fn() -> Result<Nemotron> + Send + Sync + 'static) -> Self {
+        Self { load: Arc::new(load), slot: Slot::default() }
     }
 
     /// True when it writes this language. `None` stands for a language that is not known yet.
@@ -39,21 +49,18 @@ impl LiveModel {
     }
 
     pub async fn prepare(&self) -> AppResult<()> {
-        let (slot, folder, threads) = (self.slot.clone(), self.folder.clone(), self.threads);
-        let load = move || {
+        let (slot, load) = (self.slot.clone(), self.load.clone());
+        let job = move || {
             let mut slot = lock(&slot);
             if slot.is_none() {
                 let started = Instant::now();
-                let mut model = Nemotron::load(&folder, threads)?;
-                // The first steps are slow because memory is reserved.
-                let mut memory = model.start(None)?;
-                model.finish(&mut memory, &mut vec![])?;
+                *slot = Some(load()?);
                 tracing::info!(took_ms = started.elapsed().as_millis() as u64, "loaded the model that writes along");
-                *slot = Some(model);
             }
             Result::Ok(())
         };
-        let loaded = tokio::task::spawn_blocking(load).await.map_err(|error| AppError::internal(error.to_string()))?;
+        // For the user, a model that crashes is as broken as one that cannot be read.
+        let loaded = tokio::task::spawn_blocking(job).await.unwrap_or_else(|error| Err(failed(error)));
         loaded.map_err(|failure| {
             tracing::error!(reason = failure.0, "the model that writes along could not be loaded");
             AppError::new(ErrorCode::ModelLoadFailed, "The model for instant text could not be loaded.").with_hint(
@@ -154,5 +161,21 @@ impl LiveRecognizer for Writer {
 
     fn language(&self) -> Option<LanguageGuess> {
         self.line.language.map(|code| LanguageGuess { code: code.into(), confidence: None })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_model_that_cannot_be_loaded_says_what_helps() {
+        let broken: [fn() -> Result<Nemotron>; 2] = [|| Err(failed("no memory")), || panic!("a damaged file")];
+        for load in broken {
+            let error = LiveModel::with_loader(load).listen().await.err().unwrap();
+            assert_eq!(error.code, ErrorCode::ModelLoadFailed);
+            assert_eq!(error.message, "The model for instant text could not be loaded.");
+            assert!(error.hint.unwrap().starts_with("Close other programs to free memory."));
+        }
     }
 }

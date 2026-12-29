@@ -477,7 +477,7 @@ struct Token {
 }
 
 impl Transcript {
-    fn into_recognition(self, with_words: bool) -> Recognition {
+    fn into_recognition(self) -> Recognition {
         let text = if self.words.iter().any(|t| t.kind == "audio_event") {
             let spoken: String =
                 self.words.iter().filter(|t| t.kind != "audio_event").map(|t| t.text.as_str()).collect();
@@ -493,7 +493,7 @@ impl Transcript {
             .and_then(|c| lingua_code(&c))
             .map(|code| LanguageGuess { code: code.into(), confidence: self.language_probability });
         let ms = |seconds: f64| (seconds * 1000.0).round() as i64;
-        let words = self.words.into_iter().filter(|t| with_words && t.kind == "word");
+        let words = self.words.into_iter().filter(|t| t.kind == "word");
         let words =
             words.filter_map(|t| Some(Word { text: t.text, start_ms: ms(t.start?), end_ms: ms(t.end?) })).collect();
         Recognition { text, language, words }
@@ -518,7 +518,7 @@ impl SpeechRecognizer for Scribe {
                 // Raw samples are answered faster than a file.
                 .text("file_format", "pcm_s16le_16")
                 .text("tag_audio_events", "false")
-                // Always, because only the word list tells sounds from words.
+                // Always, because only the word list tells sounds from words. So the times cost nothing.
                 .text("timestamps_granularity", "word")
                 .part("file", Part::bytes(pcm.clone()).file_name("line.pcm"));
             match &request.language {
@@ -528,7 +528,7 @@ impl SpeechRecognizer for Scribe {
         };
         let response = self.api.transcript(form, cancel).await?;
         let transcript: Transcript = self.api.http.json(response, cancel).await?;
-        Ok(transcript.into_recognition(request.words))
+        Ok(transcript.into_recognition())
     }
 }
 
@@ -874,7 +874,8 @@ mod tests {
                 Word { text: "chào.".into(), start_ms: 320, end_ms: 700 },
             ]
         );
-        assert!(scribe.transcribe(recording(1_600, None, false), &cancel).await.unwrap().words.is_empty());
+        let unasked = scribe.transcribe(recording(1_600, None, false), &cancel).await.unwrap();
+        assert_eq!(unasked.words, result.words, "they were there anyway");
 
         let requests = server.received_requests().await.unwrap();
         let body = String::from_utf8_lossy(&requests[0].body);
@@ -896,7 +897,7 @@ mod tests {
     fn sounds_are_not_dialogue() {
         let transcript = |text: &str, words: Value| -> Recognition {
             let answer = json!({ "text": text, "language_code": "eng", "language_probability": 0.9, "words": words });
-            serde_json::from_value::<Transcript>(answer).unwrap().into_recognition(true)
+            serde_json::from_value::<Transcript>(answer).unwrap().into_recognition()
         };
         let laughing = transcript(
             "(laughter) That is (very) funny.",

@@ -3,9 +3,9 @@
 use super::opinion::SecondOpinion;
 use super::{LiveModel, LocalRecognizer, RecognitionModel, known};
 use async_trait::async_trait;
-use lingua_providers::{Live, Recognition, RecognitionRequest, SpeechRecognizer};
+use lingua_providers::{Listening, Live, Recognition, RecognitionRequest, SpeechRecognizer};
 use lingua_types::{AppError, AppResult, Capabilities, ErrorCode};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use tokio_util::sync::CancellationToken;
 
 /// "Automatic": passes every line to the best installed model for its language.
@@ -15,13 +15,16 @@ pub struct AutomaticRecognizer {
     opinion: Option<SecondOpinion>,
     /// Shows the words until the line is finished.
     live: Option<Arc<LiveModel>>,
+    /// Why `prepare` could not load that model.
+    failure: Mutex<Option<AppError>>,
     preferred: Mutex<Option<String>>,
 }
 
 impl AutomaticRecognizer {
     /// `models` are the installed ones, best first. [`RecognitionModel::ALL`] has a good order.
     pub fn new(models: Vec<Arc<LocalRecognizer>>, live: Option<Arc<LiveModel>>) -> Self {
-        Self { opinion: SecondOpinion::new(&models), models, live, preferred: Mutex::new(None) }
+        let opinion = SecondOpinion::new(&models);
+        Self { models, opinion, live, failure: Mutex::default(), preferred: Mutex::default() }
     }
 
     /// The language the next session will ask for, `None` when it is detected. Call this before
@@ -37,6 +40,10 @@ impl AutomaticRecognizer {
 
     fn language(&self) -> Option<String> {
         self.preferred.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    fn failure(&self) -> MutexGuard<'_, Option<AppError>> {
+        self.failure.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn preferred(&self) -> AppResult<&Arc<LocalRecognizer>> {
@@ -84,9 +91,9 @@ impl SpeechRecognizer for AutomaticRecognizer {
             opinion.reset().await;
         }
         let writes_along = async {
-            // Everything works without it, only later. The reason is in the log already.
             if let Some(live) = &self.live {
-                let _ = live.prepare().await;
+                let failure = live.prepare().await.err();
+                *self.failure() = failure;
             }
         };
         tokio::join!(chosen.prepare(), writes_along).0
@@ -111,9 +118,19 @@ impl SpeechRecognizer for AutomaticRecognizer {
         }
     }
 
-    async fn listen(&self) -> AppResult<Option<Live>> {
-        let Some(live) = &self.live else { return Ok(None) };
-        Ok(live.listen().await.ok().map(|writer| Live { writer, is_draft: true }))
+    /// Everything works without the model that writes along, only later. When `prepare` could not load it, a
+    /// second attempt would only take time.
+    async fn listen(&self) -> AppResult<Listening> {
+        let Some(live) = &self.live else { return Ok(Listening::WholeLines) };
+        let failure = self.failure().take();
+        let writer = match failure {
+            Some(error) => Err(error),
+            None => live.listen().await,
+        };
+        Ok(match writer {
+            Ok(writer) => Listening::Live(Live { writer, is_draft: true }),
+            Err(error) => Listening::WithoutDraft(error),
+        })
     }
 
     async fn release(&self) {
@@ -134,6 +151,7 @@ mod tests {
     use super::super::local::tests::{Fake, Log, request};
     use super::*;
     use RecognitionModel::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     fn automatic(models: &[RecognitionModel]) -> (AutomaticRecognizer, Log) {
@@ -249,6 +267,29 @@ mod tests {
         assert_eq!(texts, ["en.", "auto.", "auto.", "auto."]);
         let loads = log.lock().unwrap().iter().filter(|l| l.starts_with("load")).count();
         assert_eq!(loads, 1, "Qwen3-ASR knows Thai, but nobody has chosen it");
+    }
+
+    #[tokio::test]
+    async fn the_lines_do_not_depend_on_the_model_that_writes_along() {
+        let (mut automatic, _) = automatic(&[Cohere]);
+        assert!(matches!(automatic.listen().await, Ok(Listening::WholeLines)), "nobody wants to write along");
+
+        let loads = Arc::new(AtomicUsize::new(0));
+        let counter = loads.clone();
+        automatic.live = Some(Arc::new(LiveModel::with_loader(move || {
+            counter.fetch_add(1, Ordering::Relaxed);
+            Err(crate::onnx::failed("no memory"))
+        })));
+        for start in 1..=2 {
+            automatic.prepare().await.unwrap();
+            let Listening::WithoutDraft(error) = automatic.listen().await.unwrap() else { panic!("somebody listens") };
+            assert_eq!(error.code, ErrorCode::ModelLoadFailed);
+            assert_eq!(loads.load(Ordering::Relaxed), start, "every start tries it once");
+        }
+        let line = automatic.transcribe(request(2, Some("en")), &CancellationToken::new()).await.unwrap();
+        assert_eq!(line.text, "en.");
+        // Also when nobody has prepared anything.
+        assert!(matches!(automatic.listen().await, Ok(Listening::WithoutDraft(_))));
     }
 
     #[test]
