@@ -47,6 +47,13 @@ const TEXT = { success: "text-ink-2", neutral: "text-ink-3", warning: "text-warn
 /** The check of the current jobs is newer than the last test of the connection, and knows about missing models. */
 function useWords(connection: Connection, jobs: readonly ServiceKind[]): Pick<StateWords, "label" | "detail"> & { tone: keyof typeof TEXT } {
   const { status } = useSetup();
+  const { status: engine, running } = useSession();
+  // The session goes on without it, whatever the last check said.
+  const missing = running ? jobs.filter((service) => engine[service] === null) : [];
+  if (missing.length > 0) {
+    const label = missing.length < jobs.length ? `${capitalize(nameJobs(missing))} not available` : "Not available";
+    return { tone: "neutral", label, detail: null };
+  }
   const states = jobs.flatMap((service) => status?.[service] ?? []);
   if (states.length > 0 && states.every((state) => state.provider?.connectionId === connection.id)) {
     const problem = states.find((state) => !state.ready);
