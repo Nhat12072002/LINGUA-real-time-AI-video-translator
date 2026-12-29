@@ -6,7 +6,7 @@ use super::{
 };
 use crate::language::LanguageTracker;
 use lingua_types::{
-    ActiveService, AppResult, CaptureSource, LOCAL_CONNECTION_ID, LocalModelKind, NoticeLevel, Settings,
+    ActiveService, AppResult, CaptureSource, LOCAL_CONNECTION_ID, LocalModelKind, NoticeLevel, Settings, VoiceRef,
 };
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -191,6 +191,9 @@ async fn adopt(
         Slot::Broken(_) => general || !renewals.is_empty() || old.dubbing != new.dubbing,
         Slot::Off => new.features.voice,
     };
+    // Another voice stands in for a chosen one that is not installed.
+    let has_stand_in = || session.voice().on().is_some_and(|voice| voice.misses_choice(new));
+    let had_stand_in = has_stand_in();
     if renewed || speech(old) != speech(new) {
         change_voice(session, new).await;
     } else if let Slot::On(voice) = session.voice() {
@@ -203,7 +206,13 @@ async fn adopt(
     }
     // Speakers keep their voices when their service is opened again.
     if let Slot::On(voice) = session.voice() {
-        recast(session, &voice, old, new);
+        let has_arrived = had_stand_in && !has_stand_in();
+        if has_arrived {
+            session.recordings.clear();
+        }
+        if has_arrived || casting(old) != casting(new) {
+            recast(session, &voice, new);
+        }
         voice.voices_changed();
     }
     if old.audio.source != new.audio.source
@@ -295,15 +304,16 @@ async fn change_voice(session: &Arc<Session>, settings: &Settings) {
     session.put_voice(opened.await);
 }
 
-/// The user chose another voice, or switched the automatic choice.
-fn recast(session: &Session, voice: &Voice, old: &Settings, new: &Settings) {
-    let casting = |s: &Settings| (s.dubbing.auto_assign, s.dubbing.voices.get(&s.translation.target_language).cloned());
-    if casting(old) == casting(new) {
-        return;
-    }
+/// What decides about the voices of the speakers.
+fn casting(settings: &Settings) -> (bool, Option<&VoiceRef>) {
+    (settings.dubbing.auto_assign, settings.dubbing.voices.get(&settings.translation.target_language))
+}
+
+/// Gives the speakers new voices, except those that got theirs from the user.
+fn recast(session: &Session, voice: &Voice, settings: &Settings) {
     let mut book = session.book();
     book.speakers.uncast();
-    voice.cast(&mut book.speakers, new);
+    voice.cast(&mut book.speakers, settings);
     session.publish_speakers(&book);
 }
 

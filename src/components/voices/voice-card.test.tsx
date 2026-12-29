@@ -105,6 +105,15 @@ it("shows the download of a model and what went wrong with it", async () => {
   expect(backend.argsOf("download_models")).toEqual([{ ids: ["piper"] }]);
 });
 
+it("does not say that a chosen voice speaks before it is installed", async () => {
+  const settings = defaultSettings();
+  settings.dubbing.voices["vi"] = { connectionId: "local", voiceId: "Piper" };
+  await open({}, { settings });
+  await screen.findByRole("article", { name: "Piper" });
+  expect(card("Piper")).not.toHaveTextContent("In use");
+  expect(within(card("Piper")).getByText("Download")).toBeInTheDocument();
+});
+
 it("compares voices with one sentence and keeps the winner", async () => {
   const { backend, sample } = await open();
   await screen.findByRole("article", { name: "Calm" });

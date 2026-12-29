@@ -194,6 +194,12 @@ impl Voice {
         own.is_none_or(|own| self.voices().iter().any(|voice| voice.reference() == *own))
     }
 
+    /// Whether the voice that the user has chosen for the language is known, but not installed.
+    pub fn misses_choice(&self, settings: &Settings) -> bool {
+        let chosen = settings.dubbing.voices.get(&self.language);
+        chosen.is_some_and(|own| self.voices().iter().any(|voice| voice.reference() == *own && !voice.installed))
+    }
+
     /// More voices were installed, or the user has named one by its id. All others go on speaking.
     pub async fn look_again(&self, session: &Session, settings: &Settings) {
         let voices = async { session.ports.services.synthesizer(settings)?.worker.voices().await };

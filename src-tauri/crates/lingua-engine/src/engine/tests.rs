@@ -1872,6 +1872,33 @@ async fn a_voice_that_the_user_chooses_speaks_at_once() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_chosen_voice_speaks_as_soon_as_it_is_installed() {
+    let dora = VoiceRef { connection_id: "local".into(), voice_id: "dora".into() };
+    let mut s = settings(true);
+    s.dubbing.voices.insert("vi".into(), dora.clone());
+    let (engine, fakes) = engine(&LINE, s);
+    fakes.script.offers_new_voice.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    eventually("a spoken line", || fakes.sound.played.lock().unwrap().len() == 1).await;
+    let voice = || engine.speakers()[0].voice.clone();
+    let stand_in = voice();
+    assert!(stand_in.is_some() && stand_in.as_ref() != Some(&dora));
+
+    // Another voice is no reason to speak differently.
+    let listed = || fakes.script.listed.load(Ordering::Relaxed);
+    let before = listed();
+    engine.renew(Renewal::Model(LocalModelKind::Voice));
+    eventually("the voices are listed again", || listed() > before).await;
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert_eq!(voice(), stand_in);
+
+    fakes.script.has_new_voice.store(true, Ordering::Relaxed);
+    engine.renew(Renewal::Model(LocalModelKind::Voice));
+    eventually("the speaker has the chosen voice", || voice().as_ref() == Some(&dora)).await;
+    assert_eq!(fakes.sound.silenced.load(Ordering::Relaxed), 0, "the voice did not finish its line");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn corrections_win_over_late_results() {
     let (engine, fakes) = engine(&LINE, settings(false));
     fakes.script.translation_ms.store(300, Ordering::Relaxed);
