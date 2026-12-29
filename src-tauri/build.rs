@@ -40,6 +40,7 @@ const COMMANDS: &[&str] = &[
     "reset_overlay_position",
     "set_overlay_locked",
     "hide_overlay",
+    "set_overlay_goodbye",
     "set_overlay_mouse_area",
     "set_tray_texts",
     "open_folder",

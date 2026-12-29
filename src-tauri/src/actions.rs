@@ -35,10 +35,14 @@ impl LastSubtitles {
 }
 
 pub fn on_shortcut(handle: &AppHandle, action: ShortcutAction) {
-    let app = handle.state::<App>();
+    let (app, overlay) = (handle.state::<App>(), handle.state::<Overlay>());
+    if action == ShortcutAction::ToggleOverlay && overlay.stay() {
+        // The window is still there and says that these keys bring the subtitles back. Switching would hide it.
+        return;
+    }
     if action == ShortcutAction::ToggleOverlay && is_hidden_anyway(app.status().state, &app.settings()) {
         // The window comes for a while, so that the user sees what the shortcut is for.
-        handle.state::<Overlay>().toggle();
+        overlay.toggle();
     } else {
         run(handle, action);
     }

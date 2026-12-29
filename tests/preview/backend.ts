@@ -420,6 +420,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null, l
     reset_overlay_position: () => null,
     set_overlay_locked: () => null,
     hide_overlay: () => null,
+    set_overlay_goodbye: () => null,
     set_overlay_mouse_area: () => null,
     open_folder: () => null,
     open_url: () => null,

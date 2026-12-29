@@ -18,9 +18,10 @@ interface Props {
   whole?: boolean;
   lines?: { box: Box; hidden?: boolean }[];
   tools?: Box;
+  goodbye?: Box;
 }
 
-function Window({ whole = false, lines = [], tools }: Props) {
+function Window({ whole = false, lines = [], tools, goodbye }: Props) {
   const overlay = useRef<HTMLDivElement>(null);
   useMouseArea(overlay, whole);
   return (
@@ -31,6 +32,7 @@ function Window({ whole = false, lines = [], tools }: Props) {
         </div>
       ))}
       {tools && <div className="overlay-tools" data-place={JSON.stringify(tools)} />}
+      {goodbye && <div className="overlay-goodbye" data-place={JSON.stringify(goodbye)} />}
     </div>
   );
 }
@@ -60,6 +62,11 @@ it("covers all visible lines and the tools, and no line that had to make room", 
     tools: [600, 20, 180, 36],
   });
   expect(areas()).toEqual([{ x: 190, y: 10, width: 600, height: 230 }]);
+});
+
+it("takes the mouse over the message with the button that brings the subtitles back", () => {
+  const { areas } = open({ goodbye: [150, 190, 490, 40] });
+  expect(areas()).toEqual([{ x: 140, y: 180, width: 510, height: 60 }]);
 });
 
 it("takes the whole window while the user arranges it", () => {

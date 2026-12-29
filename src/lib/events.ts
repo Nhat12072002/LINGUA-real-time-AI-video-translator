@@ -17,5 +17,8 @@ function subscribe<T>(name: string, handler: (payload: T) => void): () => void {
 
 export const onAppEvent = (handler: (event: AppEvent) => void) => subscribe("lingua:event", handler);
 
+/** The user has pressed the shortcut of the overlay while it says that the subtitles are hidden. They stay. */
+export const onStay = (handler: () => void) => subscribe("lingua:stay", handler);
+
 /** About 20 times per second while a session runs. Draw it, do not put it into React state. */
 export const onLevels = (handler: (levels: AudioLevels) => void) => subscribe("lingua:levels", handler);

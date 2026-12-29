@@ -1,7 +1,7 @@
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import { chosenLanguage } from "@/i18n/languages";
 import { showLanguage } from "@/i18n/load";
-import { listen } from "@/lib/events";
+import { listen, onStay } from "@/lib/events";
 import { ipc } from "@/lib/ipc";
 import type { AppEvent, Settings } from "@/types";
 import { sampleLine } from "./samples";
@@ -14,6 +14,8 @@ import { initialState, reduce } from "./state";
 export const ENDING_MS = 4000;
 /** After a failure the window stays for 7 seconds, because it says what has happened. */
 export const FAILURE_MS = 8500;
+/** How long the window says that the subtitles are hidden, before it goes. */
+export const GOODBYE_MS = 6000;
 
 /** Connects the overlay with the backend. Returns `null` as long as there is nothing to draw. */
 export function useOverlay() {
@@ -28,6 +30,7 @@ export function useOverlay() {
       .catch((error: unknown) => console.error("The overlay got no answer from LINGUA.", error));
     return () => void listener.then((stop) => stop());
   }, []);
+  useEffect(() => onStay(() => dispatch({ type: "stay", now: Date.now() })), []);
 
   const { settings, running, ended, now, moment } = state;
   const language = settings && chosenLanguage(settings.general.interfaceLanguage);
@@ -56,9 +59,55 @@ export function useOverlay() {
     lines: sample ? [sample] : moment.lines,
     /** Why the session has just broken off. */
     problem: endingUntil === null ? null : (ended?.error?.message ?? null),
+    goodbye: state.goodbye,
+    sayGoodbye: () => dispatch({ type: "goodbye", now: Date.now() }),
+    stay: () => dispatch({ type: "stay", now: Date.now() }),
     applySettings: (saved: Settings) =>
       dispatch({ type: "event", event: { type: "settings", settings: saved }, now: Date.now() }),
   };
+}
+
+/**
+ * Hides the window at the end of the goodbye. A button above a film is easily pressed by accident, and a window that
+ * is gone at once tells nobody how to get it back. Returns what begins the time again.
+ */
+export function useGoodbye(goodbye: boolean, stay: () => void) {
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  async function hide() {
+    try {
+      await ipc.hideOverlay();
+    } catch (error) {
+      console.error("The overlay could not be hidden.", error);
+    }
+    // The window shows subtitles when it comes back. If it could not go, it does so at once.
+    stay();
+  }
+
+  function wait() {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => void hide(), GOODBYE_MS);
+  }
+
+  const begin = useEffectEvent(wait);
+  useEffect(() => {
+    if (!goodbye) return;
+    begin();
+    tellGoodbye(true);
+    return () => {
+      clearTimeout(timer.current);
+      tellGoodbye(false);
+    };
+  }, [goodbye]);
+
+  return wait;
+}
+
+/** The window names the shortcut as the way back. Until it is gone, the shortcut would otherwise do the opposite. */
+function tellGoodbye(goodbye: boolean) {
+  ipc.setOverlayGoodbye(goodbye).catch((error: unknown) => {
+    console.error("The shortcut could not learn that the overlay is about to go.", error);
+  });
 }
 
 const SMALLEST = 14;

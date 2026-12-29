@@ -128,6 +128,8 @@ export const ipc = {
   resetOverlayPosition: () => call("reset_overlay_position"),
   setOverlayLocked: (locked: boolean) => call("set_overlay_locked", { locked }),
   hideOverlay: () => call("hide_overlay"),
+  /** Whether the overlay says that it is about to go. Its shortcut then brings the subtitles back: see `onStay`. */
+  setOverlayGoodbye: (goodbye: boolean) => call("set_overlay_goodbye", { goodbye }),
   /** Where the overlay needs the mouse. `null` lets it through everywhere. */
   setOverlayMouseArea: (area: MouseArea | null) => call("set_overlay_mouse_area", { area }),
   /** The words of the menu beside the clock, in the language of LINGUA. */

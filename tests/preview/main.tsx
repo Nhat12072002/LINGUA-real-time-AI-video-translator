@@ -89,7 +89,7 @@ if (params.get("gallery") === "voices") {
 } else if (isScenario(scenario) && params.get("page") === "overlay") {
   installPreviewBackend(SCENARIOS[scenario], theme, language);
   const { showOverlay } = await import("./FilmPreview");
-  showOverlay();
+  showOverlay(scenario === "subtitles-hidden");
   if (marked) markTexts();
 } else if (isScenario(scenario)) {
   await openApplication(scenario);
