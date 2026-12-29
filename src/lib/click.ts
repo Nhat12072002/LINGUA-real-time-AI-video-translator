@@ -1,6 +1,12 @@
 /** What a double click means when the first click has changed the page. Many people double-click everything. */
 import { type MouseEvent, useRef } from "react";
 
+let clicks = 0;
+window.addEventListener("click", ({ detail }) => (clicks = detail), { capture: true });
+
+/** Whether the click that is being handled is the second one of a double click. Only the first one was aimed at anything. */
+export const isSecondClick = () => clicks > 1;
+
 /** The control under the mouse. React often keeps the element of a button that does something else from now on. */
 function aimOf(target: EventTarget | null) {
   const around = (selector: string) => (target instanceof Element ? target.closest(selector) : null);
