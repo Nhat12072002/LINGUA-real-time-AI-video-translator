@@ -18,8 +18,8 @@ import "./preview.css";
 const PAGES: PageName[] = ["dashboard", "live", "voices", "history", "studio", "glossary", "settings", "setup"];
 const params = new URLSearchParams(window.location.search);
 const marked = params.get("language") === "marked";
-/** Without the parameter it is English, whatever the language of this computer is. */
-const language = marked ? "en" : (params.get("language") ?? "en");
+/** Without the parameter it is English, whatever the language of this computer is. "windows" is the untouched setting. */
+const language = marked ? "en" : params.get("language") === "windows" ? null : (params.get("language") ?? "en");
 
 function requestedRoute(): Route | null {
   const page = PAGES.find((name) => name === params.get("page"));

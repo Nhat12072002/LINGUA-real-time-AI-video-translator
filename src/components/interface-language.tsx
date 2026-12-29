@@ -19,15 +19,17 @@ const find = (code: string | null) => INTERFACE_LANGUAGES.find((language) => lan
 interface InterfaceLanguageSelectProps {
   label?: string;
   className?: string;
+  /** Names the language on screen instead of "Like Windows", for a place where nothing says what is chosen here. */
+  concrete?: boolean;
   /** Another language draws the window again. This is called when it is about to appear. */
   onShown?: () => void;
 }
 
-export function InterfaceLanguageSelect({ label, className, onShown }: InterfaceLanguageSelectProps) {
+export function InterfaceLanguageSelect({ label, className, concrete = false, onShown }: InterfaceLanguageSelectProps) {
   const setting = useSettings((settings) => settings.general.interfaceLanguage);
   const languages = useBackend((backend) => backend.languages);
 
-  const options: ComboboxOption[] = INTERFACE_LANGUAGES.map(({ code, name, flag }) => {
+  const options = INTERFACE_LANGUAGES.map(({ code, name, flag }): ComboboxOption => {
     const here = languages.find((language) => language.code === code)?.name;
     return {
       value: code,
@@ -37,7 +39,10 @@ export function InterfaceLanguageSelect({ label, className, onShown }: Interface
       keywords: [englishName(code) ?? ""],
     };
   });
-  const windows = find(matchLanguage(navigator.languages));
+  if (!concrete) {
+    const windows = find(matchLanguage(navigator.languages));
+    options.unshift({ value: LIKE_WINDOWS, label: t("Like Windows"), detail: windows?.name, icon: <Monitor /> });
+  }
 
   function choose(value: string) {
     const next = value === LIKE_WINDOWS ? null : value;
@@ -52,8 +57,8 @@ export function InterfaceLanguageSelect({ label, className, onShown }: Interface
 
   return (
     <Combobox
-      value={find(setting)?.code ?? LIKE_WINDOWS}
-      options={[{ value: LIKE_WINDOWS, label: t("Like Windows"), detail: windows?.name, icon: <Monitor /> }, ...options]}
+      value={find(setting)?.code ?? (concrete ? interfaceLanguage() : LIKE_WINDOWS)}
+      options={options}
       onChange={choose}
       searchLabel={t("Search languages")}
       emptyText={t("No language matches")}

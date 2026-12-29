@@ -1,5 +1,7 @@
 import { Component, type ReactNode } from "react";
 import { ErrorNotice } from "@/components/ui/error-notice";
+import { t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { toAppError } from "@/lib/ipc";
 import type { AppError } from "@/types";
 
@@ -20,7 +22,7 @@ export class PageBoundary extends Component<Props, State> {
 
   static getDerivedStateFromError(error: unknown): Partial<State> {
     const known = toAppError(error);
-    return { error: { ...known, hint: known.hint ?? "Reload the page. A running session is not affected." } };
+    return { error: { ...known, hint: known.hint ?? t("Reload the page. A running session is not affected.") } };
   }
 
   static getDerivedStateFromProps({ resetKey }: Props, state: State): Partial<State> | null {
@@ -33,8 +35,8 @@ export class PageBoundary extends Component<Props, State> {
     return (
       <div className="flex h-full items-center justify-center p-8">
         <ErrorNotice
-          error={{ ...error, message: `This page has a problem. ${error.message}` }}
-          action={{ label: "Reload page", onClick: () => window.location.reload() }}
+          error={{ ...error, message: t("This page has a problem. {problem}", { problem: fromBackend(error.message) }) }}
+          action={{ label: t("Reload page"), onClick: () => window.location.reload() }}
           className="max-w-md"
         />
       </div>

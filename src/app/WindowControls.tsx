@@ -1,5 +1,6 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { useEffect, useState } from "react";
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { showError } from "@/lib/notify";
 
@@ -67,13 +68,13 @@ export function WindowControls() {
   const window = getCurrentWindow();
   return (
     <div className="flex h-full shrink-0">
-      <ControlButton symbol="minimize" label="Minimize" onClick={() => window.minimize()} />
+      <ControlButton symbol="minimize" label={t("Minimize")} onClick={() => window.minimize()} />
       <ControlButton
         symbol={maximized ? "restore" : "maximize"}
-        label={maximized ? "Restore" : "Maximize"}
+        label={maximized ? t("Restore") : t("Maximize")}
         onClick={() => window.toggleMaximize()}
       />
-      <ControlButton symbol="close" label="Close" onClick={() => window.close()} />
+      <ControlButton symbol="close" label={t("Close")} onClick={() => window.close()} />
     </div>
   );
 }

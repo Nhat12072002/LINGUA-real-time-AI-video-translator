@@ -1,3 +1,4 @@
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { updateSettings, useSettings } from "@/stores/settings";
 import type { Session } from "@/types";
@@ -25,8 +26,12 @@ export function RecentPairs({ sessions, className }: { sessions: readonly Sessio
     }));
 
   return (
-    <div role="group" aria-label="Languages you used last" className={cn("flex flex-wrap items-center gap-2 text-xs", className)}>
-      <span className="text-ink-3">Used last</span>
+    <div
+      role="group"
+      aria-label={t("Languages you used last")}
+      className={cn("flex flex-wrap items-center gap-2 text-xs", className)}
+    >
+      <span className="text-ink-3">{t("Used last")}</span>
       {pairs.map(([key, pair]) => (
         <button
           key={key}

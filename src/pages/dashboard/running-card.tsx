@@ -4,6 +4,9 @@ import { StatusDot } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { Waveform } from "@/components/waveform";
+import { t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
+import { inSentence } from "@/i18n/names";
 import { cn } from "@/lib/cn";
 import { useBackend } from "@/stores/backend";
 import { useLanguage, useLine } from "@/stores/hooks";
@@ -17,23 +20,26 @@ export function RunningCard() {
   const { status, running, starting, stopping, stop } = useSession();
   const source = useLanguage(useSettings((settings) => settings.recognition.sourceLanguage) ?? status.detectedLanguage);
   const target = useLanguage(useSettings((settings) => settings.translation.targetLanguage));
-  const languages = `${source?.name ?? "Any language"} to ${target?.name ?? "your language"}`;
+  const languages = t("{source} to {target}", {
+    source: source?.name ?? t("Any language"),
+    target: target ? inSentence(target.name) : t("your language"),
+  });
   const paused = running && status.offline;
   const title = paused
-    ? "Waiting for the internet"
+    ? t("Waiting for the internet")
     : running
-      ? "LINGUA is translating"
+      ? t("LINGUA is translating")
       : starting
-        ? "Starting"
-        : "Stopping";
+        ? t("Starting")
+        : t("Stopping");
   const text = paused
-    ? "Your online services are paused. They go on by themselves when the connection is back."
+    ? t("Your online services are paused. They go on by themselves when the connection is back.")
     : starting
-      ? (status.detail ?? "One moment")
-      : `${status.capture?.label ?? "This computer"} · ${languages}`;
+      ? (fromBackend(status.detail) ?? t("One moment"))
+      : `${fromBackend(status.capture?.label) ?? t("This computer")} · ${languages}`;
   return (
     <MainCard
-      label="Running translation"
+      label={t("Running translation")}
       title={
         <>
           {running ? <StatusDot tone={paused ? "warning" : "teal"} active={!paused} /> : <Spinner className="text-ink-2" />}
@@ -45,10 +51,10 @@ export function RunningCard() {
       actions={
         <>
           <Button size="lg" icon={starting ? undefined : Square} disabled={stopping} onClick={() => void stop()}>
-            {starting ? "Cancel" : "Stop"}
+            {starting ? t("Cancel") : t("Stop")}
           </Button>
           <Button variant="primary" size="lg" icon={AudioLines} onClick={() => navigate({ page: "live" })}>
-            Open Live Translator
+            {t("Open Live Translator")}
           </Button>
         </>
       }
@@ -67,7 +73,9 @@ export function RunningCard() {
 function LatestLine() {
   const id = useBackend((backend) => backend.lineIds.at(-1) ?? "");
   const line = useLine(id);
-  if (!line) return <p className="text-pretty text-ink-2">Nobody has spoken yet. Play a video in which people talk.</p>;
+  if (!line) {
+    return <p className="text-pretty text-ink-2">{t("Nobody has spoken yet. Play a video in which people talk.")}</p>;
+  }
   const { originalText, translatedText, sourceLanguage, targetLanguage } = line;
   return (
     <div className="min-w-0 select-text">

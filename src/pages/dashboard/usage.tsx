@@ -1,8 +1,9 @@
 import { type KeyboardEvent, useState } from "react";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Panel } from "@/components/ui/panel";
+import { plural, t } from "@/i18n";
 import { cn } from "@/lib/cn";
-import { formatDuration, formatLatency, formatNumber } from "@/lib/format";
+import { formatDay, formatDuration, formatLatency, formatNumber } from "@/lib/format";
 import type { AppError, DailyUsage, UsageStatistics } from "@/types";
 
 /** With fewer days there is no course to see, only a few lonely bars. */
@@ -20,15 +21,17 @@ export function Usage({ statistics, error, onRetry }: UsageProps) {
   if (!statistics || statistics.lines === 0) return null;
   const { sessions, listeningMs, lines, voicedLines, averageSubtitleDelayMs, daily } = statistics;
   const figures = [
-    { name: "Translated", value: formatDuration(listeningMs) },
-    { name: sessions === 1 ? "Session" : "Sessions", value: formatNumber(sessions) },
-    { name: lines === 1 ? "Line" : "Lines", value: formatNumber(lines) },
-    ...(voicedLines > 0 ? [{ name: "Spoken aloud", value: formatNumber(voicedLines) }] : []),
-    ...(averageSubtitleDelayMs === null ? [] : [{ name: "Until the subtitle", value: formatLatency(averageSubtitleDelayMs) }]),
+    { name: t("Translated"), value: formatDuration(listeningMs) },
+    { name: plural(sessions, "Session", "Sessions##below the number"), value: formatNumber(sessions) },
+    { name: plural(lines, "Line", "Lines##below the number"), value: formatNumber(lines) },
+    ...(voicedLines > 0 ? [{ name: t("Spoken aloud"), value: formatNumber(voicedLines) }] : []),
+    ...(averageSubtitleDelayMs === null
+      ? []
+      : [{ name: t("Until the subtitle"), value: formatLatency(averageSubtitleDelayMs) }]),
   ];
   const usedDays = daily.filter((day) => day.listeningMs > 0).length;
   return (
-    <Panel title="Your translations" description="Counted from the sessions in your history.">
+    <Panel title={t("Your translations")} description={t("Counted from the sessions in your history.")}>
       <dl className="flex flex-wrap gap-x-9 gap-y-4">
         {figures.map(({ name, value }) => (
           <div key={name} className="flex flex-col-reverse">
@@ -42,11 +45,11 @@ export function Usage({ statistics, error, onRetry }: UsageProps) {
   );
 }
 
-const weekday = new Intl.DateTimeFormat("en", { weekday: "short", month: "short", day: "numeric" });
 /** Midnight here, not in Greenwich. */
-const nameOf = ({ date }: DailyUsage) => weekday.format(new Date(`${date}T00:00`));
+const nameOf = ({ date }: DailyUsage) => formatDay(new Date(`${date}T00:00`).getTime());
 
-const describe = (day: DailyUsage) => (day.listeningMs > 0 ? formatDuration(day.listeningMs) : "Nothing translated");
+const describe = (day: DailyUsage) =>
+  day.listeningMs > 0 ? formatDuration(day.listeningMs) : t("Nothing translated");
 
 /** One bar for each day. The day under the mouse, or the one chosen with the arrow keys, is written above. */
 function DailyChart({ days }: { days: readonly DailyUsage[] }) {
@@ -66,14 +69,15 @@ function DailyChart({ days }: { days: readonly DailyUsage[] }) {
   return (
     <figure className="mt-6">
       <figcaption className="flex items-baseline justify-between gap-4 text-xs">
-        <span className="text-ink-2">Time per day, last {days.length} days</span>
+        <span className="text-ink-2">
+          {plural(days.length, "Time per day, last {count} day", "Time per day, last {count} days")}
+        </span>
         {shown && (
           <span aria-live="polite" className="truncate">
             <span className="font-medium">{describe(shown)}</span>
             <span className="text-ink-2">
               {" "}
-              · {nameOf(shown)}
-              {selected === null && ", the longest day"}
+              · {selected === null ? t("{day}, the longest day", { day: nameOf(shown) }) : nameOf(shown)}
             </span>
           </span>
         )}
@@ -81,7 +85,7 @@ function DailyChart({ days }: { days: readonly DailyUsage[] }) {
       <div
         role="group"
         tabIndex={0}
-        aria-label="Time per day. The arrow keys go from day to day"
+        aria-label={t("Time per day. The arrow keys go from day to day")}
         onKeyDown={onKeyDown}
         onBlur={() => setSelected(null)}
         onPointerLeave={() => setSelected(null)}
@@ -109,7 +113,7 @@ function DailyChart({ days }: { days: readonly DailyUsage[] }) {
       </div>
       <div aria-hidden className="mt-1.5 flex justify-between text-2xs text-ink-3">
         <span>{days[0] && nameOf(days[0])}</span>
-        <span>Today</span>
+        <span>{t("Today")}</span>
       </div>
     </figure>
   );

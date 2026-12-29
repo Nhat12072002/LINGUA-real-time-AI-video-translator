@@ -8,6 +8,7 @@ import { SetupNeed } from "@/components/providers/setup-need";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
+import { t } from "@/i18n";
 import { useBackend } from "@/stores/backend";
 import { updateSection, useSettings } from "@/stores/settings";
 import { useSetup } from "@/stores/setup";
@@ -20,28 +21,30 @@ export function PlaceStep({ control, wanted }: { control: PlaceControl; wanted: 
   return (
     <>
       <ChoiceCards
-        label="Where LINGUA works"
+        label={t("Where LINGUA works")}
         value={place}
         onChange={setPlace}
         className="grid-cols-2"
         options={[
           {
             value: "local",
-            label: "On this computer",
-            description:
+            label: t("On this computer"),
+            description: t(
               "Free, without an account and without internet. Nothing you watch leaves this computer. Needs a download.",
+            ),
             picture: (
               <span className="flex items-center justify-between">
                 <Laptop className="size-5" aria-hidden />
-                <Badge tone="accent">Recommended</Badge>
+                <Badge tone="accent">{t("Recommended")}</Badge>
               </span>
             ),
           },
           {
             value: "account",
-            label: "With your own account",
-            description:
+            label: t("With your own account"),
+            description: t(
               "Less work for a slow computer. The provider receives what is said in the video, and may charge you for it.",
+            ),
             picture: <KeyRound className="size-5" aria-hidden />,
           },
         ]}
@@ -61,7 +64,7 @@ function OnThisComputer({ wanted }: { wanted: WantedModels }) {
         <SetupNeed key={state.service} state={state} offerChoice={false} />
       ))}
       {wanted.models.length === 0 && problems.length === 0 && (
-        <p className="text-ink-2">Everything that LINGUA needs is already on your computer.</p>
+        <p className="text-ink-2">{t("Everything that LINGUA needs is already on your computer.")}</p>
       )}
       <Downloads wanted={wanted} />
     </>
@@ -88,13 +91,14 @@ function WithAccount({ accounts }: { accounts: PlaceControl["accounts"] }) {
   if (localOnly && !accounts.some((account) => isLocal(account))) {
     return (
       <Panel>
-        <p className="font-medium">Online services are switched off</p>
+        <p className="font-medium">{t("Online services are switched off")}</p>
         <p className="mt-0.5 text-pretty text-ink-2">
-          Your privacy settings keep everything on this computer. If you allow online services, the provider that you
-          choose receives the sound or the text of the video.
+          {t(
+            "Your privacy settings keep everything on this computer. If you allow online services, the provider that you choose receives the sound or the text of the video.",
+          )}
         </p>
         <Button className="mt-4" onClick={() => void updateSection("privacy", { localOnly: false })}>
-          Allow online services
+          {t("Allow online services")}
         </Button>
       </Panel>
     );
@@ -109,23 +113,24 @@ function WithAccount({ accounts }: { accounts: PlaceControl["accounts"] }) {
               <KeyRound className="size-4.5" aria-hidden />
             </span>
             <div className="min-w-0 flex-1 basis-60">
-              <h3 className="font-semibold text-md">Add your account</h3>
+              <h3 className="font-semibold text-md">{t("Add your account")}</h3>
               <p className="text-pretty text-ink-2 text-xs">
-                The provider gives you a key on its website. Paste it into LINGUA once, and Windows keeps it safe. A
-                server of your own works as well, for example Ollama.
+                {t(
+                  "The provider gives you a key on its website. Paste it into LINGUA once, and Windows keeps it safe. A server of your own works as well, for example Ollama.",
+                )}
               </p>
             </div>
             <Button variant="primary" icon={Plus} onClick={() => setAdding(true)}>
-              Add an account
+              {t("Add an account")}
             </Button>
           </div>
         </Panel>
       ) : (
         <div ref={lists} className="flex flex-col gap-5">
-          <Panel title="Who recognises the speech" padded={false}>
+          <Panel title={t("Who recognises the speech")} padded={false}>
             <ServiceChoice service="recognition" />
           </Panel>
-          <Panel title="Who translates" padded={false}>
+          <Panel title={t("Who translates")} padded={false}>
             <ServiceChoice service="translation" />
           </Panel>
         </div>

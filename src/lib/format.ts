@@ -30,6 +30,9 @@ const shortDate = perLanguage((language) => new Intl.DateTimeFormat(language, { 
 const longDate = perLanguage(
   (language) => new Intl.DateTimeFormat(language, { month: "short", day: "numeric", year: "numeric" }),
 );
+const dayOfWeek = perLanguage(
+  (language) => new Intl.DateTimeFormat(language, { weekday: "short", month: "short", day: "numeric" }),
+);
 
 /** A length of time in words: "45 s", "12 min", "1 h 5 min". */
 export function formatDuration(ms: number): string {
@@ -79,6 +82,9 @@ export const formatNumber = (value: number) => number().format(value);
 
 /** Some languages write "monday". At the beginning of a line it is "Monday". */
 const capital = (text: string) => text.charAt(0).toLocaleUpperCase(interfaceLanguage()) + text.slice(1);
+
+/** A day of the last weeks: "Fri, Mar 13". */
+export const formatDay = (at: number) => capital(dayOfWeek().format(at));
 
 /** When something happened: "Just now", "12 min ago", "Today, 9:05 AM", "Yesterday, …", "Monday, …", "Dec 3". */
 export function formatRelativeDate(at: number, now = Date.now()): string {

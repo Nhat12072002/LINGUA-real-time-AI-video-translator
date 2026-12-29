@@ -1,5 +1,6 @@
 /** Typed access to the backend. The commands are listed in ARCHITECTURE.md. */
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "@/i18n";
 import type {
   AppError,
   AudioApp,
@@ -38,8 +39,8 @@ function isAppError(value: unknown): value is AppError {
 /** Commands reject with an `AppError`. Anything else is a defect and keeps its text. */
 export function toAppError(value: unknown): AppError {
   if (isAppError(value)) return value;
-  const message = value instanceof Error ? value.message : String(value);
-  return { code: "internal", message: `Something went wrong. ${message}`, hint: null, retryable: false };
+  const problem = value instanceof Error ? value.message : String(value);
+  return { code: "internal", message: t("Something went wrong. {problem}", { problem }), hint: null, retryable: false };
 }
 
 async function call<T = void>(command: string, args?: Record<string, unknown>): Promise<T> {

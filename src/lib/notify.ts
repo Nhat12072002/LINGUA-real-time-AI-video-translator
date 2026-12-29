@@ -1,5 +1,7 @@
 /** Toasts. Every error that is not shown in place goes through `showError`. */
 import { toast } from "sonner";
+import { t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { toAppError } from "@/lib/ipc";
 import { appStore } from "@/stores/backend";
 import { navigate, type Route, type SettingsSection } from "@/stores/router";
@@ -51,19 +53,19 @@ export function solutionFor(code: ErrorCode | null, text = ""): NoticeAction | u
     case "invalid_api_key":
     case "quota_exceeded":
       return {
-        label: "Check providers",
+        label: t("Check providers"),
         onClick: () => navigate({ page: "settings", section: providerSection(text) }),
       };
     case "provider_not_configured":
     case "model_not_installed":
-      return open("Open setup", { page: "setup" });
+      return open(t("Open setup"), { page: "setup" });
     case "no_audio_device":
     case "audio_device_lost":
     case "application_not_found":
     case "capture_blocked":
-      return open("Audio settings", { page: "settings", section: "audio" });
+      return open(t("Audio settings"), { page: "settings", section: "audio" });
     case "shortcut_unavailable":
-      return open("Change shortcut", { page: "settings", section: "shortcuts" });
+      return open(t("Change shortcut"), { page: "settings", section: "shortcuts" });
     default:
       return undefined;
   }
@@ -73,6 +75,7 @@ const READ_MS = { info: 5000, success: 4000, warning: 8000, error: 10_000 };
 /** Slow readers need this long for one character. */
 const CHARACTER_MS = 65;
 
+/** `title` and `message` are the texts of the backend, or translated already. */
 export function showNotice(
   { level, title, message, code }: Notice,
   action = solutionFor(code, `${title} ${message ?? ""}`),
@@ -80,7 +83,7 @@ export function showNotice(
   // One toast per problem. The same failure for ten lines in a row must not fill the screen.
   const id = code ?? `${level}:${title}`;
   const duration = Math.max(READ_MS[level], CHARACTER_MS * (title.length + (message?.length ?? 0)));
-  return toast[level](title, { id, description: message ?? undefined, duration, action });
+  return toast[level](fromBackend(title), { id, description: fromBackend(message) ?? undefined, duration, action });
 }
 
 /** Takes a toast away that is not true any more. `showNotice` returns its id. */
