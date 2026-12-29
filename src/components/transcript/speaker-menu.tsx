@@ -1,6 +1,7 @@
 import { UserRoundPlus } from "lucide-react";
 import type { ComponentProps } from "react";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
+import { t } from "@/i18n";
 import { showError } from "@/lib/notify";
 import { speakerName } from "@/stores/hooks";
 import type { SpeakerProfile, TranscriptSegment } from "@/types";
@@ -31,7 +32,11 @@ export function SpeakerMenu({ line, speaker, speakers, tabbable }: Props) {
       items={[
         ...items,
         "separator",
-        { label: "New speaker…", icon: UserRoundPlus, onSelect: () => controls.openDialog({ kind: "speaker", line, addNew: true }) },
+        {
+          label: t("New speaker…"),
+          icon: UserRoundPlus,
+          onSelect: () => controls.openDialog({ kind: "speaker", line, addNew: true }),
+        },
       ]}
     />
   );
@@ -43,7 +48,7 @@ function Trigger({ speaker, ...props }: { speaker: SpeakerProfile } & ComponentP
     <button
       type="button"
       {...props}
-      aria-label={`Speaker: ${speakerName(speaker)}`}
+      aria-label={t("Speaker: {name}", { name: speakerName(speaker) })}
       className="-mx-1.5 flex h-5 min-w-0 max-w-[calc(100%+0.75rem)] justify-self-start items-center rounded-sm px-1.5 transition-colors duration-150 hover:bg-hover data-[state=open]:bg-hover"
     >
       <SpeakerName speaker={speaker} />

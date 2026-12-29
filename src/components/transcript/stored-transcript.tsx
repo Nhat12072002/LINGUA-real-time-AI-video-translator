@@ -2,6 +2,7 @@ import { Captions } from "lucide-react";
 import { useMemo, useState } from "react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Skeleton } from "@/components/ui/progress";
+import { t } from "@/i18n";
 import type { SpeakerProfile, TranscriptSegment } from "@/types";
 import { useCreateControls } from "./controls";
 import type { TranscriptOptions } from "./live-transcript";
@@ -53,7 +54,11 @@ function StoredList({
       live={false}
       empty={
         empty ?? (
-          <EmptyState icon={Captions} title="No lines in this session" description="Nobody spoke while LINGUA was listening." />
+          <EmptyState
+            icon={Captions}
+            title={t("No lines in this session")}
+            description={t("Nobody spoke while LINGUA was listening.")}
+          />
         )
       }
       onActiveChange={onActiveChange}
@@ -82,7 +87,11 @@ const WIDTHS = ["w-3/5", "w-4/5", "w-2/5", "w-3/4", "w-1/2", "w-2/3"];
 /** Takes the place of a transcript that is loading. Appears only when that takes a moment. */
 export function TranscriptSkeleton() {
   return (
-    <div className="fade-in-0 flex animate-in flex-col gap-5 fill-mode-both px-4 pt-4 delay-200 duration-200" role="status" aria-label="Loading the transcript">
+    <div
+      role="status"
+      aria-label={t("Loading the transcript")}
+      className="fade-in-0 flex animate-in flex-col gap-5 fill-mode-both px-4 pt-4 delay-200 duration-200"
+    >
       {WIDTHS.map((width) => (
         <div key={width} className="flex gap-6">
           <Skeleton className="h-3 w-24 shrink-0" />

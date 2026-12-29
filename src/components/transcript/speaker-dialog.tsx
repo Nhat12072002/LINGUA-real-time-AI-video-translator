@@ -6,6 +6,7 @@ import { ErrorNotice } from "@/components/ui/error-notice";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { t } from "@/i18n";
 import { toAppError } from "@/lib/ipc";
 import { speakerName } from "@/stores/hooks";
 import type { AppError, SpeakerProfile, TranscriptSegment } from "@/types";
@@ -65,16 +66,16 @@ export function SpeakerDialog({ line, speakers, addNew, onClose }: SpeakerDialog
     <Dialog
       open
       onOpenChange={(open) => !open && !busy && onClose()}
-      title={isNew ? "New speaker" : "Change speaker"}
-      description="Only this line changes. The other lines keep their speaker."
+      title={isNew ? t("New speaker") : t("Change speaker")}
+      description={t("Only this line changes. The other lines keep their speaker.")}
       size="sm"
       footer={
         <>
           <Button variant="ghost" disabled={busy} onClick={onClose}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button variant="primary" type="submit" form={form} busy={busy}>
-            {choice === NEW ? "Add speaker" : "Change speaker"}
+            {choice === NEW ? t("Add speaker") : t("Change speaker")}
           </Button>
         </>
       }
@@ -88,25 +89,25 @@ export function SpeakerDialog({ line, speakers, addNew, onClose }: SpeakerDialog
         }}
       >
         {!isNew && (
-          <Field label="Speaker" error={missing && choice === null ? "Choose who says this line." : null}>
+          <Field label={t("Speaker")} error={missing && choice === null ? t("Choose who says this line.") : null}>
             <Select
               value={choice}
               onChange={setChoice}
-              placeholder="Choose a speaker"
+              placeholder={t("Choose a speaker")}
               options={[
                 ...speakers.map((speaker) => ({
                   value: speaker.id,
                   label: speakerName(speaker),
                   icon: dot(speaker.number),
                 })),
-                { value: NEW, label: "New speaker…" },
+                { value: NEW, label: t("New speaker…") },
               ]}
             />
           </Field>
         )}
         {choice === NEW && (
-          <Field label="Name" error={missing && name.trim() === "" ? "Enter a name." : null}>
-            <Input value={name} onChange={setName} dir="auto" maxLength={60} placeholder="For example Mara" />
+          <Field label={t("Name")} error={missing && name.trim() === "" ? t("Enter a name.") : null}>
+            <Input value={name} onChange={setName} dir="auto" maxLength={60} placeholder={t("For example Mara")} />
           </Field>
         )}
         {error && <ErrorNotice error={error} compact />}

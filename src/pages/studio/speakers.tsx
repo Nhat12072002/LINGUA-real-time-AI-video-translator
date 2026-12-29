@@ -5,6 +5,8 @@ import { AiVoiceNote } from "@/components/voices/ai-voice-note";
 import { VoicePreviewButton } from "@/components/voices/preview-button";
 import { SpeakerMark } from "@/components/voices/speaker-mark";
 import { VoicePicker } from "@/components/voices/voice-picker";
+import { t } from "@/i18n";
+import { inSentence } from "@/i18n/names";
 import { ipc } from "@/lib/ipc";
 import { showError } from "@/lib/notify";
 import { useBackend } from "@/stores/backend";
@@ -44,25 +46,29 @@ export function Speakers({ speakers, segments, language, onSpeaker }: SpeakersPr
   return (
     // In a tall window only the list scrolls. A small one has no room for that, so there the whole column does.
     <Panel
-      title="Speakers"
+      title={t("Speakers")}
       className="shrink-0 [@media(min-height:720px)]:min-h-0 [@media(min-height:720px)]:shrink"
       contentClassName="px-4 pb-4 [@media(min-height:720px)]:overflow-y-auto"
     >
       {speakers.length === 0 ? (
         <p className="text-pretty text-ink-2">
-          Nobody was told apart in this session. To add somebody, choose “Change speaker…” in the menu of a line.
+          {t("Nobody was told apart in this session. To add somebody, choose “{entry}” in the menu of a line.", {
+            entry: t("Change speaker…"),
+          })}
         </p>
       ) : (
         <div className="flex flex-col gap-4">
-          <ul aria-label="Speakers" className="flex flex-col gap-4">
+          <ul aria-label={t("Speakers")} className="flex flex-col gap-4">
             {speakers.map((speaker) => (
               <Speaker key={speaker.id} speaker={speaker} lines={counts.get(speaker.id) ?? 0} language={language} onSave={save} />
             ))}
           </ul>
           <div className="flex flex-col gap-1.5 border-line border-t pt-3 text-ink-3 text-xs">
             <p className="text-pretty">
-              A new voice counts for lines that are played from now on. “Create voice again” in the menu of a line replaces what
-              you have heard before.
+              {t(
+                "A new voice counts for lines that are played from now on. “{entry}” in the menu of a line replaces what you have heard before.",
+                { entry: t("Create voice again") },
+              )}
             </p>
             <AiVoiceNote />
           </div>
@@ -93,8 +99,8 @@ function Speaker({ speaker, lines, language, onSave }: SpeakerProps) {
         <SpeakerNameField speaker={speaker} lines={lines} onSave={(name) => onSave(speaker.id, { name })} />
         <div className="flex min-w-0 items-center gap-1.5">
           <VoicePicker
-            label={`Voice of ${speakerName(speaker)}`}
-            automatic={`The voice for ${languageName}`}
+            label={t("Voice of {name}", { name: speakerName(speaker) })}
+            automatic={t("The voice for {language}", { language: inSentence(languageName) })}
             language={language}
             connectionId={connectionId}
             value={speaker.voice}
@@ -126,9 +132,9 @@ function SpeakerNameField({ speaker, lines, onSave }: { speaker: SpeakerProfile;
   };
   return (
     <Input
-      label={`Name of speaker ${speaker.number}`}
+      label={t("Name of speaker {number}", { number: speaker.number })}
       value={draft ?? saved}
-      placeholder={`Speaker ${speaker.number}`}
+      placeholder={t("Speaker {number}", { number: speaker.number })}
       maxLength={60}
       onChange={setDraft}
       onBlur={() => void save()}

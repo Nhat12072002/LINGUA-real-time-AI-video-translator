@@ -4,6 +4,7 @@ import { useShownSubtitles } from "@/components/subtitles/preview";
 import { type SubtitleLine, SubtitleView } from "@/components/subtitles/SubtitleView";
 import "@/components/subtitles/stage.css";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
 import { formatClock } from "@/lib/format";
 import { speakerName } from "@/stores/hooks";
 import { useSettings } from "@/stores/settings";
@@ -26,7 +27,7 @@ export function LineStage({ line, speakers, width }: LineStageProps) {
   const showsOriginal = useSettings((settings) => settings.features.originalSubtitles);
   const lines = useMemo(() => (line ? [toSubtitle(line, showsOriginal, speakers)] : []), [line, showsOriginal, speakers]);
   return (
-    <figure aria-label="The chosen line as a subtitle" className="flex shrink-0 flex-col gap-1.5">
+    <figure aria-label={t("The chosen line as a subtitle")} className="flex shrink-0 flex-col gap-1.5">
       <div className="stage w-full rounded-lg" style={{ height: (width * 9) / 16 }}>
         {line ? (
           <div className="stage-window inset-y-2 w-full px-2">
@@ -35,14 +36,14 @@ export function LineStage({ line, speakers, width }: LineStageProps) {
         ) : (
           <div className="stage-message">
             <Captions className="size-5" aria-hidden />
-            <p>Choose a line to see it as a subtitle.</p>
+            <p>{t("Choose a line to see it as a subtitle.")}</p>
           </div>
         )}
       </div>
       <figcaption className="flex min-h-7 items-center justify-between gap-3 text-ink-2 text-xs tabular-nums">
-        {line ? `${formatClock(line.startMs)} to ${formatClock(line.endMs)}` : ""}
+        {line ? t("{start} to {end}", { start: formatClock(line.startMs), end: formatClock(line.endMs) }) : ""}
         <Button variant="ghost" size="sm" className="-mr-2" onClick={() => showTab("appearance")}>
-          Change the look
+          {t("Change the look")}
         </Button>
       </figcaption>
     </figure>

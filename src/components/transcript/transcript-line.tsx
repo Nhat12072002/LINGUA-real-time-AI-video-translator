@@ -1,6 +1,8 @@
 import { type KeyboardEvent, memo, useId, useLayoutEffect, useRef } from "react";
 import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
+import { inSentence } from "@/i18n/names";
 import { cn } from "@/lib/cn";
 import { formatClock } from "@/lib/format";
 import { useLanguage } from "@/stores/hooks";
@@ -95,7 +97,7 @@ export const TranscriptLine = memo(function TranscriptLine({
     else if (event.key === " " && preview !== null) once(controls.stop);
     else if (event.key === " " && canSpeak(line)) once(() => controls.play(line));
     else if (event.key === "c" && event.ctrlKey && window.getSelection()?.isCollapsed !== false && copied) {
-      once(() => void copyText(copied, line.translatedText ? "Translation copied" : "Original copied"));
+      once(() => void copyText(copied, line.translatedText ? t("Translation copied") : t("Original copied")));
     }
   };
 
@@ -169,15 +171,15 @@ export const TranscriptLine = memo(function TranscriptLine({
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-line bg-raised py-1.5 pr-1.5 pl-3">
             <p className="min-w-0 flex-1 basis-56 text-ink-2 text-xs">
               {line.translationStatus === "edited"
-                ? "The original has changed. A new translation replaces the one you wrote."
-                : "The original has changed. The translation may no longer fit."}
+                ? t("The original has changed. A new translation replaces the one you wrote.")
+                : t("The original has changed. The translation may no longer fit.")}
             </p>
             <div className="flex gap-1">
               <Button variant="ghost" size="sm" onClick={() => answer(() => controls.keepTranslation(line.id))}>
-                {line.translatedText ? "Keep it" : "Not now"}
+                {line.translatedText ? t("Keep it") : t("Not now")}
               </Button>
               <Button ref={offer} size="sm" onClick={() => answer(() => void controls.translate(line))}>
-                {line.translatedText ? "Translate again" : "Translate"}
+                {line.translatedText ? t("Translate again") : t("Translate")}
               </Button>
             </div>
           </div>
@@ -265,5 +267,9 @@ function Texts({ line, busy, comfortable, onRetry }: TextsProps) {
 
 function AlreadyTranslated({ code, className }: { code: string; className: string }) {
   const language = useLanguage(code);
-  return <p className={cn(className, "text-ink-3")}>Already in {language?.name ?? code}</p>;
+  return (
+    <p className={cn(className, "text-ink-3")}>
+      {t("Already in {language}", { language: inSentence(language?.name ?? code) })}
+    </p>
+  );
 }

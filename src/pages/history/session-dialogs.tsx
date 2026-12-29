@@ -4,11 +4,12 @@ import { ConfirmDialog, Dialog } from "@/components/ui/dialog";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { plural, rich, t } from "@/i18n";
 import { ipc, toAppError } from "@/lib/ipc";
 import { showSuccess } from "@/lib/notify";
 import { forgetSession } from "@/stores/backend";
 import type { AppError, Session } from "@/types";
-import { lineCount, sessionCount } from "./describe";
+import { lineCount, titleOf } from "./describe";
 
 interface DialogProps {
   open: boolean;
@@ -27,15 +28,15 @@ export function RenameDialog({ session, open, onOpenChange, onRenamed }: RenameD
     <Dialog
       open={open}
       onOpenChange={(next) => !busy && onOpenChange(next)}
-      title="Rename session"
+      title={t("Rename session")}
       size="sm"
       footer={
         <>
           <Button variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>
-            Cancel
+            {t("Cancel")}
           </Button>
           <Button variant="primary" type="submit" form={form} busy={busy}>
-            Rename
+            {t("Rename")}
           </Button>
         </>
       }
@@ -63,14 +64,15 @@ interface TitleFormProps {
 }
 
 function TitleForm({ id, session, onBusy, onDone }: TitleFormProps) {
-  const [title, setTitle] = useState(session.title);
+  const current = titleOf(session);
+  const [title, setTitle] = useState(current);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
 
   const save = async () => {
     const wanted = title.trim();
     if (wanted === "") return setMissing(true);
-    if (wanted === session.title) return onDone(null);
+    if (wanted === current) return onDone(null);
     onBusy(true);
     setError(null);
     try {
@@ -91,7 +93,7 @@ function TitleForm({ id, session, onBusy, onDone }: TitleFormProps) {
         void save();
       }}
     >
-      <Field label="Title" error={missing && title.trim() === "" ? "Enter a title." : null}>
+      <Field label={t("Title")} error={missing && title.trim() === "" ? t("Enter a title.") : null}>
         <Input value={title} onChange={setTitle} onFocus={(event) => event.target.select()} dir="auto" maxLength={200} />
       </Field>
       {error && <ErrorNotice error={error} compact />}
@@ -109,14 +111,15 @@ export function DeleteDialog({ session, open, onOpenChange, onDeleted }: DeleteD
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Delete this session?"
-      description={
-        <>
-          <span className="wrap-anywhere font-medium text-ink">{session.title}</span> and its {lineCount(session.segmentCount)}{" "}
-          are deleted from this computer. This cannot be undone. Files that you have exported stay.
-        </>
-      }
-      confirmLabel="Delete session"
+      title={t("Delete this session?")}
+      description={rich(
+        "{title} and its {lines} are deleted from this computer. This cannot be undone. Files that you have exported stay.",
+        {
+          title: <span className="wrap-anywhere font-medium text-ink">{titleOf(session)}</span>,
+          lines: lineCount(session.segmentCount),
+        },
+      )}
+      confirmLabel={t("Delete session")}
       danger
       onConfirm={async () => {
         await ipc.deleteSession(session.id);
@@ -133,19 +136,31 @@ export interface DeleteAllDialogProps extends DialogProps {
 }
 
 export function DeleteAllDialog({ total, open, onOpenChange, onDeleted }: DeleteAllDialogProps) {
+  // Has texts of its own, because in some languages 21 has the same plural form as 1.
+  const isOnly = total === 1;
   return (
     <ConfirmDialog
       open={open}
       onOpenChange={onOpenChange}
-      title="Delete the whole history?"
-      description={`${total === 1 ? "The only session" : `All ${sessionCount(total)}`}, with every line, correction and speaker name, will be deleted from this computer. This cannot be undone. Files that you have exported stay.`}
-      confirmLabel={total === 1 ? "Delete session" : `Delete ${sessionCount(total)}`}
+      title={t("Delete the whole history?")}
+      description={
+        isOnly
+          ? t(
+              "The only session, with every line, correction and speaker name, will be deleted from this computer. This cannot be undone. Files that you have exported stay.",
+            )
+          : plural(
+              total,
+              "All {count} session, with every line, correction and speaker name, will be deleted from this computer. This cannot be undone. Files that you have exported stay.",
+              "All {count} sessions, with every line, correction and speaker name, will be deleted from this computer. This cannot be undone. Files that you have exported stay.",
+            )
+      }
+      confirmLabel={isOnly ? t("Delete session") : plural(total, "Delete {count} session", "Delete {count} sessions")}
       danger
       onConfirm={async () => {
         await ipc.deleteAllSessions();
         forgetSession(null);
         onDeleted();
-        showSuccess("The history is empty");
+        showSuccess(t("The history is empty"));
       }}
     />
   );

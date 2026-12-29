@@ -10,6 +10,7 @@ import { SettingRow } from "@/components/ui/panel";
 import { Skeleton } from "@/components/ui/progress";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
+import { type Message, msg, t, tr } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { ipc, toAppError } from "@/lib/ipc";
 import { showSuccess } from "@/lib/notify";
@@ -17,16 +18,16 @@ import { useAsync } from "@/lib/useAsync";
 import type { AppError, ExportContent, ExportFormat, ExportOptions } from "@/types";
 import { copyText } from "./copy";
 
-const FORMATS: { value: ExportFormat; label: string; help: string }[] = [
-  { value: "srt", label: "SRT", help: "Subtitles for nearly every video player." },
-  { value: "vtt", label: "WebVTT", help: "Subtitles for videos on web pages." },
-  { value: "txt", label: "Text", help: "The dialogue to read, without a video." },
+const listFormats = (): { value: ExportFormat; label: string; help: string }[] => [
+  { value: "srt", label: "SRT", help: t("Subtitles for nearly every video player.") },
+  { value: "vtt", label: "WebVTT", help: t("Subtitles for videos on web pages.") },
+  { value: "txt", label: t("Text"), help: t("The dialogue to read, without a video.") },
 ];
 
-const CONTENTS: { value: ExportContent; label: string }[] = [
-  { value: "translated", label: "Translation" },
-  { value: "original", label: "Original" },
-  { value: "both", label: "Both" },
+const CONTENTS: { value: ExportContent; label: Message }[] = [
+  { value: "translated", label: msg("Translation##the translated text") },
+  { value: "original", label: msg("Original") },
+  { value: "both", label: msg("Both") },
 ];
 
 const PREVIEW_ROWS = 40;
@@ -68,6 +69,7 @@ export function ExportDialog({ sessionId, trigger, open: openFromOutside, onOpen
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<AppError | null>(null);
   const { shift, ...choice } = useChoices();
+  const formats = listFormats();
   const open = openFromOutside ?? openHere;
 
   const { format, content, includeSpeakers, includeTimestamps } = choice;
@@ -104,7 +106,7 @@ export function ExportDialog({ sessionId, trigger, open: openFromOutside, onOpen
       if (path === null) return;
       setOpenHere(false);
       onOpenChange?.(false);
-      showSuccess("File saved", path);
+      showSuccess(t("File saved"), path);
     } catch (problem) {
       setError(toAppError(problem));
     } finally {
@@ -116,7 +118,7 @@ export function ExportDialog({ sessionId, trigger, open: openFromOutside, onOpen
     setError(null);
     try {
       // Not the text of the preview, which may still belong to the choice before.
-      await copyText(await ipc.renderExport(sessionId, options), "Copied to the clipboard");
+      await copyText(await ipc.renderExport(sessionId, options), t("Copied to the clipboard"));
     } catch (problem) {
       setError(toAppError(problem));
     }
@@ -128,32 +130,44 @@ export function ExportDialog({ sessionId, trigger, open: openFromOutside, onOpen
       open={open}
       onOpenChange={setOpen}
       size="lg"
-      title="Export"
-      description="Only the text is saved, never sound or video."
+      title={t("Export")}
+      description={t("Only the text is saved, never sound or video.")}
       footer={
         <>
           <Button icon={Copy} disabled={!ready} onClick={() => void copy()}>
-            Copy
+            {t("Copy")}
           </Button>
           <Button variant="primary" icon={Save} busy={saving} disabled={!ready} onClick={() => void save()}>
-            Save file
+            {t("Save file")}
           </Button>
         </>
       }
     >
       <div className="grid grid-cols-[minmax(0,20rem)_minmax(0,1fr)] gap-6">
         <div className="flex flex-col gap-5">
-          <Field label="Format" help={FORMATS.find(({ value }) => value === format)?.help}>
-            <SegmentedControl stretch value={format} options={FORMATS} onChange={(next) => useChoices.setState({ format: next })} />
+          <Field label={t("Format")} help={formats.find(({ value }) => value === format)?.help}>
+            <SegmentedControl stretch value={format} options={formats} onChange={(next) => useChoices.setState({ format: next })} />
           </Field>
-          <Field label="Content" help={content === "translated" ? "A line without a translation keeps its original." : undefined}>
-            <SegmentedControl stretch value={content} options={CONTENTS} onChange={(next) => useChoices.setState({ content: next })} />
+          <Field
+            label={t("Content")}
+            help={content === "translated" ? t("A line without a translation keeps its original.") : undefined}
+          >
+            <SegmentedControl
+              stretch
+              value={content}
+              options={CONTENTS.map((option) => ({ ...option, label: tr(option.label) }))}
+              onChange={(next) => useChoices.setState({ content: next })}
+            />
           </Field>
           <div className="rounded-lg border border-line">
-            <SettingRow label="Speaker names" className="px-4 py-3">
+            <SettingRow label={t("Speaker names")} className="px-4 py-3">
               <Switch checked={includeSpeakers} onChange={(next) => useChoices.setState({ includeSpeakers: next })} />
             </SettingRow>
-            <SettingRow label="Times" description={format === "txt" ? undefined : "Subtitles always have them."} className="px-4 py-3">
+            <SettingRow
+              label={t("Times")}
+              description={format === "txt" ? undefined : t("Subtitles always have them.")}
+              className="px-4 py-3"
+            >
               <Switch
                 checked={hasTimes}
                 disabled={format !== "txt"}
@@ -162,12 +176,12 @@ export function ExportDialog({ sessionId, trigger, open: openFromOutside, onOpen
             </SettingRow>
           </div>
           <Field
-            label="Shift"
-            error={offsetMs === null ? "Enter seconds, for example 1.5 or -2." : null}
+            label={t("Shift##the times of a file")}
+            error={offsetMs === null ? t("Enter seconds, for example 1.5 or -2.") : null}
             help={
               hasTimes
-                ? "Lines the file up with the video. 2 shows every line two seconds later, -2 earlier."
-                : "Text without times has nothing to shift."
+                ? t("Lines the file up with the video. 2 shows every line two seconds later, -2 earlier.")
+                : t("Text without times has nothing to shift.")
             }
           >
             <Input
@@ -175,13 +189,13 @@ export function ExportDialog({ sessionId, trigger, open: openFromOutside, onOpen
               onChange={(next) => useChoices.setState({ shift: { sessionId, text: next } })}
               inputMode="decimal"
               disabled={!hasTimes}
-              end={<span className="pr-2">seconds</span>}
+              end={<span className="pr-2">{t("seconds")}</span>}
               className="[&_input]:pr-18"
             />
           </Field>
         </div>
-        <section aria-label="Preview" className="flex min-w-0 flex-col gap-1.5">
-          <h3 className="font-medium">Preview</h3>
+        <section aria-label={t("Preview")} className="flex min-w-0 flex-col gap-1.5">
+          <h3 className="font-medium">{t("Preview")}</h3>
           <Preview
             text={text}
             isEmpty={isEmpty}
@@ -221,19 +235,26 @@ function Preview({ text, isEmpty, isShifted, error, onRetry }: PreviewProps) {
   if (isEmpty) {
     return (
       <p className={cn(frame, "flex items-center justify-center p-6 text-center text-ink-2")}>
-        {isShifted ? "With this shift, no line is left in the file." : "This session has no lines to export."}
+        {isShifted ? t("With this shift, no line is left in the file.") : t("This session has no lines to export.")}
       </p>
     );
   }
   const rows = text.trimEnd().split("\n");
   return (
     <div className={cn(frame, "relative overflow-hidden")}>
-      <div tabIndex={0} role="region" aria-label="First lines of the file" className="absolute inset-0 overflow-auto rounded-lg p-4 focus-visible:-outline-offset-2">
+      <div
+        tabIndex={0}
+        role="region"
+        aria-label={t("First lines of the file")}
+        className="absolute inset-0 overflow-auto rounded-lg p-4 focus-visible:-outline-offset-2"
+      >
         {/* `plaintext` gives every row the direction of its own text. */}
         <pre className="wrap-anywhere select-text whitespace-pre-wrap font-mono text-ink-2 text-xs [unicode-bidi:plaintext]">
           {rows.slice(0, PREVIEW_ROWS).join("\n")}
         </pre>
-        {rows.length > PREVIEW_ROWS && <p className="mt-3 text-ink-3 text-xs">The file goes on after these rows.</p>}
+        {rows.length > PREVIEW_ROWS && (
+          <p className="mt-3 text-ink-3 text-xs">{t("The file goes on after these rows.")}</p>
+        )}
       </div>
     </div>
   );

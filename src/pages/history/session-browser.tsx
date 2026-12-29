@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { SearchInput } from "@/components/ui/input";
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { SessionList, type SessionListHandle, type SessionListProps, SessionListSkeleton } from "./session-list";
 import type { Sessions } from "./useSessions";
@@ -31,7 +32,13 @@ export function SessionBrowser({ sessions, list, autoFocus, className, ...listPr
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
       <div className="p-3">
-        <SearchInput label="Search titles and dialogue" value={query} onChange={setQuery} onKeyDown={onKeyDown} autoFocus={autoFocus} />
+        <SearchInput
+          label={t("Search titles and dialogue")}
+          value={query}
+          onChange={setQuery}
+          onKeyDown={onKeyDown}
+          autoFocus={autoFocus}
+        />
       </div>
       <div className={cn("min-h-0 flex-1 transition-opacity duration-150", searching && "opacity-55 delay-300")}>
         {error ? (
@@ -41,12 +48,16 @@ export function SessionBrowser({ sessions, list, autoFocus, className, ...listPr
         ) : found.sessions.length === 0 ? (
           <EmptyState
             icon={SearchX}
-            title="Nothing found"
-            description={found.text ? `No title and no line contains “${found.text}”.` : "There are no sessions."}
+            title={t("Nothing found")}
+            description={
+              found.text
+                ? t("No title and no line contains “{text}”.", { text: found.text })
+                : t("There are no sessions.")
+            }
             action={
               found.text && (
                 <Button size="sm" onClick={() => setQuery("")}>
-                  Show all sessions
+                  {t("Show all sessions")}
                 </Button>
               )
             }
