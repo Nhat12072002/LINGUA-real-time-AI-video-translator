@@ -48,7 +48,7 @@ Copy `.env.example` to `.env`. `npm run app` and `npm run release` read it, and 
 | --- | --- |
 | `LINGUA_HOME` | A folder for the database, the models and the logs. Such a copy runs beside an installed LINGUA and does not touch its data. API keys are still kept in the Windows Credential Manager |
 | `LINGUA_LOG` | How much the log says, for example `warn,lingua=info,lingua_engine=debug`. Neither keys nor dialogue are ever logged |
-| `LINGUA_TEST_MODELS` | A folder with downloaded models, for the tests that need them |
+| `LINGUA_TEST_MODELS` | A folder with downloaded models, for the tests that need them. `cargo test` does not read `.env`, so set this one in the terminal, see [Tests with the real models](#tests-with-the-real-models) |
 
 There is no variable for an API key, on purpose. Keys are entered in the settings.
 
@@ -71,6 +71,8 @@ They need no network, no sound card, no key and no model.
 
 ### What is tested where
 
+Paths in this guide that begin with `crates/` are inside `src-tauri`.
+
 | Place | What |
 | --- | --- |
 | `crates/lingua-engine/src/engine/tests.rs` | The live pipeline with fake services and a fake sound card: order, failures, drops, corrections, voices |
@@ -81,16 +83,18 @@ They need no network, no sound card, no key and no model.
 
 ### Tests with the real models
 
-They run only when `LINGUA_TEST_MODELS` names a folder. This downloads models into it; without names it prints the list:
+They run only when `LINGUA_TEST_MODELS` names a folder, and most of them fail when their model is not in it. The example `fetch` downloads models into it; without names it prints the list. What stands behind the last `--` chooses the tests that need only these two models:
 
 ```powershell
 cd src-tauri
 cargo run -p lingua-local --example fetch -- C:\test-models hy-mt3-1.8b supertonic-3
 $env:LINGUA_TEST_MODELS = "C:\test-models"
-cargo test -p lingua-local
+cargo test -p lingua-local -- translation::local translation::text_model speech::supertonic
 ```
 
-Windows brings an old `onnxruntime.dll` of its own, and a test program finds that one first. When such a test ends with a message about the API version, copy `onnxruntime.dll` and `sherpa-onnx-c-api.dll` from `target\debug` into `target\debug\deps`, and into `target\debug\examples` for the examples.
+The tests of the recognition and three tests of `lingua-app` also need recordings in a folder `test_wavs` beside the files of a model, for example `cohere-transcribe-2-nano\test_wavs`. `fetch` does not download any.
+
+Windows brings an old `onnxruntime.dll` of its own, and a test program finds that one first. When such a test ends with a message about the API version, copy `onnxruntime.dll` and `sherpa-onnx-c-api.dll` from `target\debug` into the folder of the test program, which Cargo prints behind `Running`. The examples need no copy, because the build puts both files beside them.
 
 ### The sound card
 
@@ -120,6 +124,7 @@ cargo run --release -p lingua-app --example latency -- speech.wav --from en --to
 | `--mode` | `low_latency`, `balanced` or `accuracy` |
 | `--threads` | Threads for the models |
 | `--local` | A folder that contains `models`. Default: the models of the installed LINGUA |
+| `--repeat` | How many times the recording is played, for a long session. Default: 1 |
 | `--texts` | Prints every line with its translation |
 
 Close other programs before you compare numbers. A busy processor changes them more than most changes of the code.
@@ -153,14 +158,15 @@ The Rust types in `crates/lingua-types` are the contract. Change them there and 
 
 1. Write a file in `crates/lingua-providers/src` that implements `Provider` and the services it offers.
 2. Describe it honestly: languages, models, voices and `Capabilities`. The interface shows only what is described.
-3. Add one line to `registry.rs`.
+3. Add a name for it to `ProviderKind` in `crates/lingua-types/src/provider.rs`, run `npm run types`, and add one line to `registry.rs`.
 4. Test it against simulated answers: success, wrong key, no credit, too many requests, an answer that makes no sense, cancelling.
 
 ### Add a local model
 
 1. Check the licence. It has to allow redistribution or a download by the user, and commercial use.
 2. Add it to `crates/lingua-local/src/catalog.rs` with a pinned revision, the size and the SHA-256 of every file.
-3. Measure it with real speech or real dialogue before it becomes a recommendation.
+3. Add the code that runs it: a `RecognitionModel` in `recognition/mod.rs`, or a `Model` in `speech/models.rs` with its voices in `speech/voices.rs`. Only a pack of the quick translation needs no code besides its entry in `catalog/quick.rs`.
+4. Measure it with real speech or real dialogue before it becomes a recommendation.
 
 Models that were changed for LINGUA have their script and their story in [scripts/models](scripts/models/README.md).
 
@@ -179,13 +185,28 @@ npm run release
 | `release/LINGUA_<version>_x64-setup.exe` | Installs for the current user, without administrator rights |
 | `release/LINGUA/LINGUA.exe` | Runs from any folder. The two DLLs beside it belong to it |
 
-The version stands in `package.json` and in `src-tauri/Cargo.toml`. Close LINGUA before you build, because Windows does not replace a program that is running.
+Close LINGUA before you build, because Windows does not replace a program that is running.
+
+### Publish it
+
+1. Set the version in `package.json` and in `src-tauri/Cargo.toml`. Run `npm install` and `cargo check` once, which write it into the lock files.
+2. Describe the changes in [CHANGELOG.md](CHANGELOG.md). That part becomes the text of the release.
+3. When everything is merged into `main`, push a tag with that version:
+
+   ```powershell
+   git tag -a v0.2.0 -m "LINGUA 0.2.0"
+   git push origin v0.2.0
+   ```
+
+GitHub then builds the setup program and the portable folder on a clean computer and publishes them with their checksums, the source code and the changes of that version ([release.yml](.github/workflows/release.yml)). A branch `ci/…` builds the same files without publishing them.
+
+### Sign it
 
 The programs are not signed. Windows SmartScreen therefore warns when they were downloaded. A certificate for code signing solves this: Tauri signs when `bundle.windows.certificateThumbprint` is set.
 
 ## Rules
 
-- **Branches**: `feat/…`, `fix/…`, `perf/…`, `refactor/…`, `docs/…`. They are merged into `main` with a merge commit after all checks have passed.
+- **Branches**: `feat/…`, `fix/…`, `perf/…`, `refactor/…`, `test/…`, `docs/…`, `ci/…`, `chore/…`. They are merged into `main` with a merge commit after all checks have passed.
 - **Commits** follow [Conventional Commits](https://www.conventionalcommits.org). The text says why, not only what.
 - **Nothing is faked.** No made-up progress, no example data in the real application, no button without a function. A missing number is a dash.
 - **Errors** are `AppError`: a sentence for the user, a hint what to do, and never a key or dialogue.

@@ -12,6 +12,8 @@ LINGUA contains changed parts of two speech models, and libraries of others. Thi
 | ONNX Runtime, `onnxruntime.dll` | [MIT](ONNX-Runtime.txt), and the [notices](ONNX-Runtime-ThirdPartyNotices.txt) of the libraries inside |
 | sherpa-onnx, `sherpa-onnx-c-api.dll` | Apache-2.0, and the [licences](sherpa-onnx-libraries.txt) of the libraries inside |
 | All libraries from Cargo and npm | `THIRD-PARTY.txt`, which `scripts/licenses.mjs` writes for every release |
+| Rules for Chinese pronunciation, `chinese.rs` and `chinese_words.rs` in `src-tauri/crates/lingua-local/src/speech/sounds` | Follow programs under Apache-2.0, see [voices.md](voices.md) |
+| Quick voices, which LINGUA downloads when the user asks for them | See [voices.md](voices.md) |
 
 ## Supertonic 3
 

@@ -55,10 +55,13 @@ const download = (modelId: string, state: "queued" | "downloading" | "failed", p
 const light = (first: Bootstrap) => ({
   settings: { ...first.settings, general: { ...first.settings.general, theme: "light" as const } },
 });
+/** Accounts without a problem, for pictures. */
+const healthy = data.connections.map((entry) => ({ ...entry, status: "ready" as const, statusMessage: null }));
 const running = { status: listening(), segments: data.liveLines, speakers: data.speakers };
 
 export const SCENARIOS = {
   idle: { description: "Everything is ready, nothing runs." },
+  ready: { description: "Everything is ready, and every account works. For pictures.", state: () => ({ connections: healthy }) },
   running: {
     description: "A session with lines in every state.",
     state: () => running,
@@ -66,7 +69,7 @@ export const SCENARIOS = {
   },
   smooth: {
     description: "A session in which everything works. For pictures.",
-    state: () => ({ ...running, segments: data.smoothLines }),
+    state: () => ({ ...running, connections: healthy, segments: data.smoothLines }),
     events: [
       { type: "activity", activity: { hearingSpeech: true, transcribing: 0, translating: 0, generatingVoice: 0, playingVoice: false } },
       { type: "metrics", metrics: data.metrics },
