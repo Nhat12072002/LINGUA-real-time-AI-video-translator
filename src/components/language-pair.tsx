@@ -3,7 +3,7 @@ import { cn } from "@/lib/cn";
 import { useBackend } from "@/stores/backend";
 import { updateSettings, useSettings } from "@/stores/settings";
 import type { ServiceKind } from "@/types";
-import { AUTO_DETECT, LanguageSelect } from "./language-select";
+import { AUTO_DETECT, LanguageSelect, rememberLanguage } from "./language-select";
 import { nameSpoken, useDetectedLanguages } from "./providers/language-support";
 import { IconButton } from "./ui/button";
 
@@ -27,6 +27,19 @@ function useAutoDetect() {
   return { ...AUTO_DETECT, detail: count === 0 ? "Not with this model" : `Recognises ${count} languages` };
 }
 
+function setLanguages(next: { source?: string | null; target?: string }) {
+  void updateSettings(({ recognition, translation }) => ({
+    ...(next.source !== undefined && { recognition: { ...recognition, sourceLanguage: next.source } }),
+    ...(next.target !== undefined && { translation: { ...translation, targetLanguage: next.target } }),
+  }));
+}
+
+/** The same as a choice in "Translate into", for a button that already names the language. */
+export function translateInto(code: string) {
+  rememberLanguage(code);
+  setLanguages({ target: code });
+}
+
 /** The source and target language of the settings, with a button that swaps them. */
 export function LanguagePair({ disabled, className }: { disabled?: boolean; className?: string }) {
   const source = useSettings((settings) => settings.recognition.sourceLanguage);
@@ -40,12 +53,6 @@ export function LanguagePair({ disabled, className }: { disabled?: boolean; clas
   const spoken = source ?? detected;
   const canSwap =
     spoken !== null && spoken !== target && (sources?.includes(target) ?? true) && (targets?.includes(spoken) ?? true);
-
-  const setLanguages = (next: { source?: string | null; target?: string }) =>
-    void updateSettings(({ recognition, translation }) => ({
-      ...(next.source !== undefined && { recognition: { ...recognition, sourceLanguage: next.source } }),
-      ...(next.target !== undefined && { translation: { ...translation, targetLanguage: next.target } }),
-    }));
 
   return (
     <div className={cn("flex min-w-0 items-center gap-1.5", className)}>

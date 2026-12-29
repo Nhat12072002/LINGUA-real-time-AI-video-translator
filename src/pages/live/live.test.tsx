@@ -168,6 +168,17 @@ it("explains what still works without the internet", async () => {
   );
 });
 
+it("says when everybody speaks the language of the user, and translates into another one with one click", async () => {
+  const segments = [1, 2, 3].map((sequence) =>
+    exampleLine({ id: `${sequence}`, sequence, sourceLanguage: "vi", translationStatus: "skipped" }),
+  );
+  const { user } = await openPage({ state: { status: exampleStatus("listening"), segments } });
+  expect(screen.getByText("This is already Vietnamese.")).toBeVisible();
+  await user.click(button("Translate to English"));
+  expect(screen.queryByText("This is already Vietnamese.")).not.toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: /^Translate into/ })).toHaveTextContent("English");
+});
+
 it("offers search and export only when there is a dialogue", async () => {
   const { backend } = await openPage({ state: { status: exampleStatus("listening") } });
   expect(screen.getByText("Waiting for speech")).toBeVisible();

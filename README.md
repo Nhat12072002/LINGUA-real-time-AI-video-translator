@@ -32,8 +32,8 @@ There is no file to choose and no browser extension to install. If you can hear 
 <tr><td>🎧 <b>Hears every program</b></td><td>All sound of the computer, one application, one playback device, or the microphone</td></tr>
 <tr><td>⚡ <b>Writes along</b></td><td>The words and a first translation appear while the sentence is still being spoken</td></tr>
 <tr><td>💬 <b>Subtitles above everything</b></td><td>Original, translation or both. Movable, lockable, in the look you choose</td></tr>
-<tr><td>🗣️ <b>Speaks the translation</b></td><td>A different voice for every speaker, in order, never two at the same time</td></tr>
-<tr><td>🔒 <b>Private</b></td><td>Runs completely on your computer. Cloud services are possible, never necessary</td></tr>
+<tr><td>🗣️ <b>Speaks the translation</b></td><td>A different voice for every speaker in most languages, one line after the other, never two at the same time</td></tr>
+<tr><td>🔒 <b>Private</b></td><td>Runs completely on your computer. Cloud services are possible, and subtitles never need them</td></tr>
 <tr><td>📝 <b>Remembers</b></td><td>History with search, corrections, speaker names, and export as SRT, WebVTT or text</td></tr>
 </table>
 
@@ -66,6 +66,8 @@ There is no file to choose and no browser extension to install. If you can hear 
 | Free disk space | 200 MB | 4 GB with the recommended models |
 | Graphics card | Not needed | Not needed |
 | Internet | For cloud services | Only for the first download |
+
+LINGUA was developed and tested on one laptop with Windows 11. Nobody has tried Windows 10, other sound cards or processors without AVX2 yet, so you may be the first. From version 2004 on, Windows 10 has every function that LINGUA needs.
 
 LINGUA uses the WebView2 runtime. It is part of Windows 11 and of every updated Windows 10.
 
@@ -162,7 +164,7 @@ It stays above other windows, never takes the keyboard from the video, and remem
 - Search and filter the voices by provider, gender, age and accent, and play a sample of each one. A free voice that is not on your computer yet shows a download button instead.
 - Choose one voice for each language. LINGUA remembers it.
 - Accents are named where the publisher names them. For Vietnamese, the free voice VAIS1000 is a Northern one, and voices with a Southern or a Central accent can come from an ElevenLabs account.
-- **A voice for every speaker** gives each person a voice of their own that fits the original one. You can change it for each speaker.
+- **A voice for every speaker** gives each person a voice of their own that fits the original one. You can change it for each speaker. When more people speak than there are installed voices for your language, some of them share one. Chinese has only one voice to download, so everybody gets the same there.
 - **Open Windows settings** under *More free voices* leads to the place where you can add voices for many languages. They appear in the library afterwards.
 - *Speed*, *Pitch*, *Volume* and *Pause* work with every voice. Further controls appear only when the provider supports them.
 - When the dialogue is fast, *Catch up* lets the voice speak a little faster, and lines that are too late are skipped, so that the voice stays with the picture. You find both in *Settings › Voice providers*, under *Keeping up with the video*.
@@ -275,7 +277,7 @@ LINGUA runs all models inside its own process. There is no server to start, no P
 | Instant text | **Nemotron 3.5 Streaming** by NVIDIA. Writes the words while they are spoken. For computers with 16 GB of memory or more | 28, Vietnamese, Chinese, Japanese and Korean included | 682 MB | OpenMDW-1.1 |
 | Translation | **Hy-MT3 1.8B** (recommended) | All languages of LINGUA | 1.26 GB | Apache-2.0 |
 | Quick translation | One small pack for each language, trained by Mozilla for Firefox | Vietnamese, Chinese, Japanese, Korean, Thai, French, German, Spanish, Portuguese, Italian, Russian, Arabic, Hindi, Indonesian, each with English | 30 to 87 MB | MPL-2.0 |
-| Voices | **Supertonic 3** (recommended), 20 voices | 31, Vietnamese included. No Chinese, Thai or Malay | 145 MB | OpenRAIL-M |
+| Voices | **Supertonic 3** (recommended), 20 voices | 31, Vietnamese included. No Chinese, Thai or Malay, see [Languages](#languages) | 145 MB | OpenRAIL-M |
 | Quick voices | Piper VAIS1000, one voice | Vietnamese | 64 MB | CC-BY-4.0 |
 | | Paradee, four voices | English, American and British | 24 MB | Apache-2.0 |
 | | Paradee, one voice | Chinese, simplified and traditional | 16 MB | Apache-2.0 |
@@ -325,6 +327,18 @@ LINGUA is not affiliated with any of these providers.
 
 Seventeen languages are the guaranteed core: Vietnamese, English, Chinese (Simplified and Traditional), Japanese, Korean, Thai, French, German, Spanish, Portuguese, Italian, Russian, Arabic, Hindi, Indonesian and Malay. Thirty-one more are available, depending on the selected services.
 
+There are local models for subtitles in all 48 languages, but 15 languages have no voice to download: Thai, Malay, Norwegian, Serbian, Hebrew, Persian, Urdu, Bengali, Tamil, Telugu, Filipino, Khmer, Lao, Burmese and Cantonese. The voices of Windows or a cloud service can speak them:
+
+| Voices | Which of the 15 languages they speak |
+| --- | --- |
+| Windows, free | Thai, Malay, Norwegian, Hebrew, Tamil and Cantonese |
+| Azure Speech | All of them |
+| ElevenLabs | All of them with the model *Eleven v4*. The default model, *Flash v2.5*, speaks only Malay, Norwegian, Tamil and Filipino |
+| Google Cloud | All except Persian, Khmer, Lao and Burmese |
+| OpenAI | All except Bengali, Telugu, Khmer, Lao, Burmese and Cantonese |
+
+You choose who speaks in the [voice library](#voice-library), and **Open Windows settings** there leads to the voices of Windows. The lists of the cloud services come from their documentation. Chinese has one voice to download, while Windows and the cloud services have more.
+
 *Auto detect* notices which language is spoken, also when it changes within a video. It knows the languages of your recognition models or of your cloud service, except those of Parakeet, which cannot tell languages apart. A click on the number below *Auto detect* in *Settings › General* names the languages that your local models tell apart. If you know what is spoken, choose it yourself. Then no line can be mistaken for another language.
 
 ## Privacy and security
@@ -349,9 +363,11 @@ Seventeen languages are the guaranteed core: Vietnamese, English, Chinese (Simpl
 | Problem | Reason and solution |
 | --- | --- |
 | No subtitles although a video plays | Look at the level meter on the live page. When it does not move, check that the player is not muted and that *Listen to* names the right source. To hear only the translation, choose *Mute* under *Original sound* instead of muting the player. If the meter still does not move, the program may protect its sound from capture, and LINGUA receives silence. Another program can help, for example a browser instead of a store app. |
+| The subtitles are gone, or were hidden by accident | Press `Ctrl+Shift+H`. Or switch on *Live Translator › Subtitle window › Show the subtitle window* in the column on the right. Or right-click the LINGUA icon beside the clock and choose *Show subtitles*. Versions after 0.2.0 also name the keys for a few seconds when you press **Hide subtitles**, with an **Undo** button, and the live page offers to show the window again. |
+| There are subtitles, but no translation | The video probably speaks your language already, so there is nothing to translate. The live page then says "Already in Vietnamese", for example. To read another language, choose it as your language on the live page. |
 | Subtitles come late | Choose *Fast* in *Settings › Performance*. In *Settings › Advanced*, install the quick translation for your language, and for the spoken one if that is not English. With 16 GB of memory or more, install Nemotron 3.5 Streaming as well. Close programs that need the whole processor. |
 | The voice falls behind | Speech in one language can take longer than in another. Leave *Catch up* on, or choose a faster voice in the voice library. |
-| The subtitle window is gone | `Ctrl+Shift+H` shows it. *Settings › Subtitle appearance › Position* brings it back to the screen that shows the LINGUA window. |
+| The subtitle window is on the wrong screen, or out of sight | *Settings › Subtitle appearance › Position* brings it back to the bottom of the screen that shows the LINGUA window. |
 | I cannot move the subtitle window | It is locked. `Ctrl+Shift+K` unlocks it. |
 | Music is recognised as speech | Lower *Voice sensitivity* in *Settings › Advanced*. |
 | A shortcut does nothing | Another program uses the same keys. Choose others in *Settings › Keyboard shortcuts*. |
@@ -408,13 +424,13 @@ npm run preview:ui
 | [ARCHITECTURE.md](ARCHITECTURE.md) | The parts, the contracts between them, and the reasons for the main decisions |
 | [DEVELOPMENT_PROGRESS.md](DEVELOPMENT_PROGRESS.md) | State, measurements and known limits |
 | [CHANGELOG.md](CHANGELOG.md) | What is new in each version |
-| [docs/MANUAL_TESTS.md](docs/MANUAL_TESTS.md) | Ten tests by hand before every release |
+| [docs/MANUAL_TESTS.md](docs/MANUAL_TESTS.md) | Ten tests by hand for the finished program |
 
 Every change is made on a branch and merged into `main` after all checks have passed. Commit messages follow [Conventional Commits](https://www.conventionalcommits.org).
 
 ## What has been tested
 
-This page calls something available only when it exists and has been tested. How it was tested differs:
+This page calls something available only when it exists and has been tested on one laptop with Windows 11. The last row names what nobody has tried yet. How the other parts were tested differs:
 
 | Part | Tested with |
 | --- | --- |
@@ -424,6 +440,7 @@ This page calls something available only when it exists and has been tested. How
 | Downloads | Every model of the catalogue, from the servers of its publisher |
 | Cloud providers | Simulated servers that follow the official documentation. No paid account was used yet |
 | Interface | Automated tests and pictures of every page |
+| Windows 10, other sound cards, processors without AVX2 | Nobody has tried them yet. From version 2004 on, Windows 10 has every function that LINGUA needs |
 
 ## Copyright and responsible use
 

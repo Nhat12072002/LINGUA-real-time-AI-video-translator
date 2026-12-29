@@ -29,6 +29,8 @@ Bạn không phải tải video lên và không cần cài tiện ích cho trìn
 
 Máy cần Windows 10 (phiên bản 2004 trở lên) hoặc Windows 11, bản 64 bit. Để chạy các mô hình AI ngay trên máy, nên có 16 GB RAM và khoảng 4 GB dung lượng trống trên ổ đĩa. Không cần card đồ họa rời.
 
+LINGUA được phát triển và thử nghiệm trên một chiếc laptop chạy Windows 11. Chưa có ai dùng thử trên Windows 10, với card âm thanh khác hoặc với bộ xử lý không có AVX2, nên có thể bạn sẽ là người đầu tiên. Từ phiên bản 2004, Windows 10 có đủ mọi chức năng mà LINGUA cần.
+
 | Cách dùng | Tệp | Ghi chú |
 | --- | --- | --- |
 | **Bản cài đặt** | `LINGUA_0.2.0_x64-setup.exe` | Cài cho tài khoản Windows của bạn, có mục trong Start |
@@ -78,7 +80,7 @@ LINGUA lấy âm thanh thẳng từ Windows, trừ khi bạn chọn micro. Vì v
 | --- | --- |
 | **Fast** | Xem trực tiếp, chơi trò chơi, gọi điện, hoặc máy yếu. LINGUA dịch từng đoạn ngắn, nên câu dài hay bị cắt. Lời nói đời thường bằng tiếng Việt, Trung, Nhật và Hàn dễ bị dịch sai hơn |
 | **Balanced** | Hầu hết các video |
-| **Accurate** | Bài giảng và phim cần dịch thật sát. LINGUA chờ trọn câu |
+| **Accurate** | Bài giảng và phim cần dịch thật sát, nhất là phim có nhiều cách xưng hô. LINGUA chờ trọn câu, rồi dịch dựa trên cả các câu trước. Hai chế độ kia thường dịch từng câu riêng lẻ, trừ khi bạn tự chọn mô hình *Hy-MT3 1.8B* trong *Settings › Translation providers* |
 
 Đo trên một laptop Ryzen 5 5600H, không dùng card đồ họa, video tiếng Anh dịch sang tiếng Việt, tính từ lúc người ta nói xong câu:
 
@@ -108,7 +110,8 @@ Trò chơi chạy ở chế độ *exclusive full screen* sẽ che mọi cửa s
 ## Giọng đọc
 
 - Trang *Voice Library* cho bạn tìm, lọc và nghe thử mọi giọng. Mỗi ngôn ngữ có thể có một giọng riêng, và LINGUA nhớ lựa chọn đó.
-- **A voice for every speaker** cho mỗi người trong video một giọng riêng. Bạn có thể đổi giọng của từng người.
+- **A voice for every speaker** cho mỗi người trong video một giọng riêng. Bạn có thể đổi giọng của từng người. Nếu số người nói nhiều hơn số giọng đã tải, một vài người sẽ dùng chung giọng. Riêng tiếng Trung chỉ có một giọng để tải về, nên mọi người nói chung giọng đó.
+- 15 trong số 48 ngôn ngữ chưa có giọng để tải về, chẳng hạn tiếng Thái và tiếng Mã Lai. Khi dịch sang các ngôn ngữ này, hãy dùng giọng của Windows hoặc của một dịch vụ trực tuyến. Danh sách nằm trong phần [Languages](../README.md#languages) của README.
 - Giọng tiếng Việt miễn phí VAIS1000 là giọng miền Bắc. Giọng miền Nam và miền Trung có thể lấy từ tài khoản ElevenLabs.
 - Nút **Open Windows settings** trong mục *More free voices* mở phần cài đặt của Windows để thêm giọng miễn phí cho nhiều ngôn ngữ.
 - *Catch up* trong *Settings › Voice providers* cho phép giọng đọc nhanh hơn một chút khi lời thoại dồn dập, để tiếng không bị tụt lại sau hình. Câu nào đến quá trễ thì LINGUA bỏ qua, không đọc, nhưng phụ đề của câu đó vẫn hiện.
@@ -153,10 +156,12 @@ Các phím này dùng được trong mọi chương trình. Bạn có thể đ�
 | Hiện tượng | Nguyên nhân và cách xử lý |
 | --- | --- |
 | Video đang phát mà không có phụ đề | Xem dải sóng âm ở phần trên của trang *Live Translator*. Nếu dải này đứng yên hoặc có dòng *No sound right now*, hãy xem trình phát có đang tắt tiếng không. Nếu không, chương trình phát video có thể đang chặn ghi âm. Hãy thử trình duyệt hoặc trình phát khác. LINGUA không vượt qua các biện pháp bảo vệ bản quyền |
+| Lỡ ẩn phụ đề, hoặc phụ đề tự nhiên biến mất | Nhấn `Ctrl+Shift+H` để hiện lại. Cách khác: trong trang *Live Translator*, mở mục *Subtitle window* ở cột bên phải và bật *Show the subtitle window*, hoặc bấm chuột phải vào biểu tượng LINGUA cạnh đồng hồ của Windows và chọn *Show subtitles*. Các phiên bản sau 0.2.0 còn nhắc phím tắt trong vài giây khi bạn bấm **Hide subtitles**, kèm nút **Undo**, và trang *Live Translator* cũng gợi ý hiện lại cửa sổ |
+| Có phụ đề nhưng không có bản dịch | Có lẽ video đang nói chính ngôn ngữ của bạn, nên không có gì để dịch. Khi đó trang *Live Translator* ghi "Already in Vietnamese". Nếu muốn đọc một ngôn ngữ khác, hãy chọn nó làm ngôn ngữ của bạn ở trang này |
 | Phụ đề đến chậm | Làm theo [Để có độ trễ thấp nhất](#để-có-độ-trễ-thấp-nhất) |
 | Giọng đọc tụt lại phía sau | Kiểm tra xem *Catch up* trong *Settings › Voice providers* có đang bật không (mặc định là bật), hoặc chọn một giọng có nhãn *Fast* trong *Voice Library* |
 | Sai ngôn ngữ | Tự chọn ngôn ngữ đang nói thay vì *Auto detect* |
-| Mất cửa sổ phụ đề | `Ctrl+Shift+H`, hoặc *Settings › Subtitle appearance › Position* |
+| Cửa sổ phụ đề nằm ở màn hình khác, hoặc ra ngoài tầm nhìn | *Settings › Subtitle appearance › Position* đưa nó về cuối màn hình đang có cửa sổ LINGUA |
 | Không kéo được cửa sổ phụ đề | Cửa sổ đang khóa. Nhấn `Ctrl+Shift+K` |
 | Nhạc bị nhận nhầm thành lời nói | Giảm *Voice sensitivity* trong *Settings › Advanced* |
 | Phím tắt không có tác dụng | Chương trình khác đang dùng phím đó. Chọn phím khác trong *Settings › Keyboard shortcuts* |

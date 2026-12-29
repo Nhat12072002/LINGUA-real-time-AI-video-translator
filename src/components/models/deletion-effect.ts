@@ -5,7 +5,7 @@ import { getBackend } from "@/stores/backend";
 import { requiredServices } from "@/stores/setup";
 import type { LocalModel } from "@/types";
 import { knows } from "./describe";
-import { AUTOMATIC, localChoice, type LocalJob, QUICK_TRANSLATION } from "./local-translation";
+import { AUTOMATIC, localChoice, type LocalJob, QUICK_TRANSLATION, quickLanguages } from "./local-translation";
 
 const UNTIL = "until you download a model again or choose another provider.";
 const OTHER_LANGUAGES = "LINGUA does not use it for the languages that you have chosen.";
@@ -50,28 +50,16 @@ function withoutInstantText(model: LocalModel): string {
   return "Words then appear later, and a few at a time. The finished lines stay as good as they are.";
 }
 
-/** The languages that the packs translate into the chosen one. Only one that may be spoken counts. */
-function quickLanguages(models: readonly LocalModel[]): string[] {
-  const { settings } = getBackend();
-  const { sourceLanguage: source } = settings.recognition;
-  const { targetLanguage: target } = settings.translation;
-  const known = new Set(models.filter(({ kind }) => kind === "quick_translation").flatMap(({ languages }) => languages));
-  // No pack turns one script of Chinese into the other.
-  const isChinese = (code: string) => code.startsWith("zh-");
-  const reaches = (code: string) => code !== target && !(isChinese(code) && isChinese(target));
-  return known.has(target) ? [...known].filter((code) => reaches(code) && (source === null || source === code)) : [];
-}
-
 function withoutLargeModel(left: readonly LocalModel[]): string {
-  return quickLanguages(left).length > 0
+  return quickLanguages(left, getBackend().settings).length > 0
     ? "LINGUA then translates with the quick translation. It sees one line at a time, and it knows only English and the languages of your packs."
     : `It translates right now. Translation stops ${UNTIL}`;
 }
 
 function withoutPack(pack: LocalModel, left: readonly LocalModel[]): string {
   const { settings, languages } = getBackend();
-  const others = quickLanguages(left);
-  const lost = quickLanguages([...left, pack]).filter((code) => !others.includes(code));
+  const others = quickLanguages(left, settings);
+  const lost = quickLanguages([...left, pack], settings).filter((code) => !others.includes(code));
   if (lost.length === 0) return OTHER_LANGUAGES;
 
   const lines = others.length === 0 ? "All lines" : `Lines in ${joinWords(lost.map((code) => formatLanguage(code, languages)))}`;

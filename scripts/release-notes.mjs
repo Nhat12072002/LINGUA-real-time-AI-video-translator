@@ -21,7 +21,7 @@ const { GITHUB_REPOSITORY = "Nhat12072002/LINGUA-real-time-AI-video-translator" 
 const file = (path) => `https://github.com/${GITHUB_REPOSITORY}/blob/v${version}/${path}`;
 const film = `https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/v${version}/docs/images/live-subtitles.webp`;
 
-console.log(`**Live translation of everything your computer plays.** Subtitles above any video, in your language, while it plays, and an AI voice if you like. It runs on Windows 10 and 11, 64 bit.
+console.log(`**Live translation of everything your computer plays.** Subtitles above any video, in your language, while it plays, and an AI voice if you like. It needs Windows 11, or Windows 10 from version 2004 on, 64 bit. It was developed and tested on one laptop with Windows 11. Nobody has tried Windows 10, other sound cards or processors without AVX2 yet, so you may be the first.
 
 [User guide](${file("README.md")}) · [Hướng dẫn tiếng Việt](${file("docs/HUONG_DAN.md")})
 

@@ -1,4 +1,5 @@
 /** How the translator works. Only what the chosen provider supports can be changed. */
+import { usePrefersQuick } from "@/components/models/local-translation";
 import { useTranslatorCapability } from "@/components/providers/chosen-capabilities";
 import { joinWords, LOCAL_CONNECTION } from "@/components/providers/services";
 import { Button } from "@/components/ui/button";
@@ -56,6 +57,7 @@ const lines = (count: number) => (count === 0 ? "None" : count === 1 ? "1 line" 
 export function ContextLinesSetting({ compact }: CompactProps) {
   const [{ contextLines, service }, setTranslation] = useSection("translation");
   const { name, supported, isSlower } = useTranslatorCapability("context");
+  const prefersQuick = usePrefersQuick();
   const max = service.connectionId === LOCAL_CONNECTION ? MAX_LINES.local : MAX_LINES.others;
   if (!supported) {
     return (
@@ -72,6 +74,9 @@ export function ContextLinesSetting({ compact }: CompactProps) {
         isSlower
           ? "Earlier lines that the large model reads along. They help with names, pronouns and jokes. The quick models see one line at a time."
           : "Earlier lines that the translator reads along. They help with names, pronouns and jokes. Fast takes half as many lines, and Accurate twice as many. A cloud service gets more text with every line."
+      }
+      note={
+        compact && prefersQuick && "Only the large model reads earlier lines. The quick models see one line at a time."
       }
     >
       <Slider

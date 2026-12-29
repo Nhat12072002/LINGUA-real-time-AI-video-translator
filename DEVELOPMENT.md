@@ -198,7 +198,7 @@ Close LINGUA before you build, because Windows does not replace a program that i
    git push origin v0.2.0
    ```
 
-GitHub then runs all tests, builds the setup program and the portable folder on a clean computer and starts the program once. When everything has passed, it publishes the files with their checksums, the source code and the changes of that version ([release.yml](.github/workflows/release.yml)). A branch `ci/…` does the same without publishing.
+GitHub then runs all tests, builds the setup program and the portable folder on a clean computer, starts the program, and installs, starts and removes it with the setup program. When everything has passed, it publishes the files with their checksums, the source code and the changes of that version ([release.yml](.github/workflows/release.yml)). A branch `ci/…` does the same without publishing.
 
 ### Sign it
 

@@ -46,23 +46,20 @@ jobs:
 
       # The finished files belong together: the program finds its libraries, opens its window and ends when that is closed.
       - name: Start the program once
+        run: .github/scripts/start-once.ps1 release/LINGUA/LINGUA.exe
+
+      - name: Install LINGUA, start it and remove it
         run: |
-          $env:LINGUA_HOME = "$env:RUNNER_TEMP\lingua"
-          $program = Start-Process release/LINGUA/LINGUA.exe -PassThru
-          $program.Handle | Out-Null # Without it, PowerShell forgets the exit code.
-          for ($i = 0; $i -lt 60 -and !$program.HasExited -and !$program.MainWindowHandle; $i++) {
-            Start-Sleep -Milliseconds 500
-            $program.Refresh()
-          }
-          Start-Sleep 8
-          $log = Get-Content "$env:LINGUA_HOME\local\logs\lingua.log"
-          $log
-          if ($program.HasExited) { throw "LINGUA has ended by itself with the code $($program.ExitCode)." }
-          if ($program.MainWindowTitle -ne "LINGUA") { throw "There is no window, only '$($program.MainWindowTitle)'." }
-          if ($log -match " ERROR ") { throw "LINGUA has written an error into its log." }
-          $program.CloseMainWindow() | Out-Null
-          if (!$program.WaitForExit(20000)) { throw "LINGUA is still running after its window was closed." }
-          if ($program.ExitCode -ne 0) { throw "LINGUA has ended with the code $($program.ExitCode)." }
+          $folder = "$env:LOCALAPPDATA\LINGUA"
+          $entry = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\LINGUA.lnk"
+          $setup = Start-Process (Get-Item release/*-setup.exe) /S -PassThru -Wait
+          if ($setup.ExitCode -ne 0) { throw "The setup program has ended with the code $($setup.ExitCode)." }
+          if (!(Test-Path $entry)) { throw "LINGUA is not in the Start menu." }
+          .github/scripts/start-once.ps1 "$folder\lingua.exe"
+          Start-Process "$folder\uninstall.exe" /S -Wait
+          # The uninstaller goes on in a copy of itself.
+          for ($i = 0; $i -lt 60 -and (Test-Path $folder); $i++) { Start-Sleep -Milliseconds 500 }
+          foreach ($path in $folder, $entry) { if (Test-Path $path) { throw "The uninstaller has left $path." } }
 
       - name: Pack the portable folder and write the checksums
         run: |
