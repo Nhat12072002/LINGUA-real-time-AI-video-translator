@@ -11,6 +11,7 @@ import {
 import { IconButton } from "@/components/ui/button";
 import { StatusDot } from "@/components/ui/badge";
 import { Tooltip } from "@/components/ui/tooltip";
+import { type Message, msg, t, tr } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { useBackend } from "@/stores/backend";
@@ -21,14 +22,14 @@ import { ServiceStatus } from "./ServiceStatus";
 /** Below this width the sidebar shows only icons. */
 const NARROW = "(max-width: 1119px)";
 
-const ITEMS: { page: Exclude<PageName, "setup">; label: string; icon: LucideIcon }[] = [
-  { page: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { page: "live", label: "Live Translator", icon: AudioLines },
-  { page: "voices", label: "Voice Library", icon: MicVocal },
-  { page: "history", label: "Translation History", icon: History },
-  { page: "studio", label: "Subtitle Studio", icon: Captions },
-  { page: "glossary", label: "Glossary", icon: BookA },
-  { page: "settings", label: "Settings", icon: Settings },
+const ITEMS: { page: Exclude<PageName, "setup">; label: Message; icon: LucideIcon }[] = [
+  { page: "dashboard", label: msg("Dashboard"), icon: LayoutDashboard },
+  { page: "live", label: msg("Live Translator"), icon: AudioLines },
+  { page: "voices", label: msg("Voice Library"), icon: MicVocal },
+  { page: "history", label: msg("Translation History"), icon: History },
+  { page: "studio", label: msg("Subtitle Studio"), icon: Captions },
+  { page: "glossary", label: msg("Glossary"), icon: BookA },
+  { page: "settings", label: msg("Settings"), icon: Settings },
 ];
 
 export function Sidebar() {
@@ -38,14 +39,14 @@ export function Sidebar() {
   const narrow = useMediaQuery(NARROW);
   return (
     <aside className={cn("flex shrink-0 flex-col justify-between pt-2 pb-3", narrow ? "w-15 px-2.5" : "w-60 px-3")}>
-      <nav aria-label="Pages">
+      <nav aria-label={t("Pages")}>
         <ul className="flex flex-col gap-1">
           {ITEMS.map(({ page, label, icon: Icon }) => (
             <li key={page}>
-              <Tooltip label={narrow && label} side="right">
+              <Tooltip label={narrow && tr(label)} side="right">
                 <button
                   type="button"
-                  aria-label={label}
+                  aria-label={tr(label)}
                   aria-current={page === current ? "page" : undefined}
                   onClick={() => navigate({ page })}
                   className={cn(
@@ -62,8 +63,8 @@ export function Sidebar() {
                       <StatusDot tone="teal" className="-top-0.5 -right-1 absolute size-1.5" />
                     )}
                   </span>
-                  {!narrow && <span className="flex-1 text-left">{label}</span>}
-                  {!narrow && page === "live" && running && <StatusDot tone="teal" label="Listening" />}
+                  {!narrow && <span className="flex-1 text-left">{tr(label)}</span>}
+                  {!narrow && page === "live" && running && <StatusDot tone="teal" label={t("Listening")} />}
                 </button>
               </Tooltip>
             </li>
@@ -73,12 +74,12 @@ export function Sidebar() {
       <div className="flex flex-col gap-2">
         <ServiceStatus compact={narrow} />
         <div className={cn("flex items-center text-ink-3 text-xs", narrow ? "justify-center" : "justify-between pl-3")}>
-          {!narrow && <span>Version {version}</span>}
+          {!narrow && <span>{t("Version {version}", { version })}</span>}
           <IconButton
             icon={Settings}
             size="sm"
             // The only place for the version when there is no room for its text.
-            label={narrow ? `Open settings, version ${version}` : "Open settings"}
+            label={narrow ? t("Open settings, version {version}", { version }) : t("Open settings")}
             side={narrow ? "right" : "top"}
             onClick={() => navigate({ page: "settings" })}
           />
