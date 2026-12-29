@@ -9,8 +9,9 @@ LINGUA contains changed parts of two speech models, and libraries of others. Thi
 | Silero VAD | [MIT](Silero-VAD.txt) |
 | List of frequent words in 32 languages, `src-tauri/crates/lingua-engine/src/words.txt` | Counted in the sentences of the contributors of [Tatoeba](https://tatoeba.org), [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/). It contains no sentence |
 | German and French words with their sounds, `german.txt.gz` and `french.txt.gz` in `src-tauri/crates/lingua-local/assets` | From gruut-lang-de and gruut-lang-fr, [MIT](gruut.txt) |
-| ONNX Runtime | [MIT](ONNX-Runtime.txt) |
-| All other libraries | `THIRD-PARTY.txt`, which `scripts/licenses.mjs` writes for every release |
+| ONNX Runtime, `onnxruntime.dll` | [MIT](ONNX-Runtime.txt), and the [notices](ONNX-Runtime-ThirdPartyNotices.txt) of the libraries inside |
+| sherpa-onnx, `sherpa-onnx-c-api.dll` | Apache-2.0, and the [licences](sherpa-onnx-libraries.txt) of the libraries inside |
+| All libraries from Cargo and npm | `THIRD-PARTY.txt`, which `scripts/licenses.mjs` writes for every release |
 
 ## Supertonic 3
 
