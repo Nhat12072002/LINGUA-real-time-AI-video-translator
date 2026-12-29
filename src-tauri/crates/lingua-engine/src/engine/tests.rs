@@ -561,6 +561,37 @@ async fn a_line_is_finished_in_the_language_that_was_chosen_in_its_pause() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn live_words_do_not_follow_the_text_of_another_language() {
+    let takes = [Speech(1_600), Silence(128), Gate, Speech(1_600), Gate, Silence(800)];
+    let careful = ["I told you.", "神谷さん、元気ですか。"];
+    let (engine, fakes) = drafted(&takes, vec![vec![(200, " eye told you")]], &careful);
+    engine.start().await.unwrap();
+    eventually("the careful text", || texts(&engine) == ["I told you."]).await;
+    *fakes.script.dialogue.lock().unwrap() = Some(vec![vec![(200, "神谷"), (2_300, "さん")]]);
+    hear(&engine, "ja").await;
+    fakes.sound.go_on();
+    eventually("the words of the chosen language", || texts(&engine) == ["神谷さん"]).await;
+    fakes.sound.go_on();
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert_eq!(texts(&engine), ["神谷さん、元気ですか。"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cut_sentence_does_not_go_on_in_another_language() {
+    let takes = [Speech(6_000), Murmur(64), Speech(2_000), Gate, Speech(1_000), Silence(900)];
+    let (engine, fakes) = engine(&takes, settings(false));
+    fakes.say(&["I told you not to come here again. But you", "神谷さん。"]);
+    engine.start().await.unwrap();
+    eventually("the first sentence", || done(&engine, 1)).await;
+    hear(&engine, "ja").await;
+    fakes.sound.go_on();
+    eventually("three translated lines", || done(&engine, 3)).await;
+    assert_eq!(texts(&engine), ["I told you not to come here again.", "But you", "神谷さん。"]);
+    let languages: Vec<_> = engine.segments().into_iter().filter_map(|line| line.source_language).collect();
+    assert_eq!(languages, ["en", "en", "ja"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn previews_help_where_nobody_writes_along() {
     // The writer does not know the language, for example.
     let (engine, fakes) = drafted(&[Speech(1_600), Gate, Silence(800)], vec![vec![]], &["Where are you?"]);

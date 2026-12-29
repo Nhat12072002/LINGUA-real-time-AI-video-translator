@@ -76,6 +76,8 @@ struct Carried {
     sequence: i64,
     /// Index of the audio that continues the sentence.
     next: u64,
+    /// The spoken language that the user had chosen. In another one, the audio does not continue it.
+    chosen: Option<String>,
     text: String,
     start_ms: i64,
     end_ms: i64,
@@ -190,8 +192,10 @@ impl Desk {
         if heard.index < self.done || !settings.recognition.live_preview {
             return;
         }
+        let stage = self.session.recognition();
+        let is_beginning = |early: &&Early| early.heard.index == heard.index && early.chosen == stage.language;
         // The careful text is better, as far as it goes.
-        match self.early.iter().rfind(|early| early.heard.index == heard.index) {
+        match self.early.iter().rfind(is_beginning) {
             Some(early) if early.heard.speech_end_ms >= heard.speech_end_ms => {}
             Some(early) => {
                 let after_ms = early.heard.speech_end_ms - heard.start_ms;
@@ -259,11 +263,15 @@ impl Desk {
         if text.is_empty() {
             return;
         }
+        let stage = session.recognition();
+        if self.carried.as_ref().is_some_and(|c| c.next == heard.index && c.chosen != stage.language) {
+            self.publish_carried();
+        }
         let (text, start_ms) = match &self.carried {
             Some(c) if c.next == heard.index => (text::join(&c.text, &text), c.start_ms),
             _ => (text, heard.start_ms),
         };
-        let language = session.recognition().language.clone().or_else(|| {
+        let language = stage.language.clone().or_else(|| {
             let known = || session.book().language.current().map(Into::into);
             language::certain(recognition.language.as_ref())
                 .or_else(known)
@@ -328,12 +336,12 @@ impl Desk {
     async fn line(&mut self, mut heard: Heard, end: SegmentEnd) {
         let session = self.session.clone();
         let settings = session.settings();
+        let stage = session.recognition();
         self.drop_partials(first_line(heard.index));
-        if self.carried.as_ref().is_some_and(|c| c.next != heard.index) {
+        if self.carried.as_ref().is_some_and(|c| c.next != heard.index || c.chosen != stage.language) {
             self.publish_carried();
         }
 
-        let stage = session.recognition();
         let is_answer = |e: &Early| e.heard.has_words_of(&heard) && e.chosen == stage.language;
         let early = self.early.iter().position(is_answer).map(|at| self.early.remove(at));
         let samples = early.as_ref().map_or(&heard.samples, |early| &early.heard.samples).clone();
@@ -402,6 +410,7 @@ impl Desk {
             self.carried = Some(Carried {
                 sequence,
                 next: heard.index + 1,
+                chosen: stage.language.clone(),
                 text: unfinished.to_owned(),
                 start_ms: end_ms,
                 end_ms: heard.end_ms,
