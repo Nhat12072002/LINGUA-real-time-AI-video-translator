@@ -269,6 +269,9 @@ impl Sound for FakeSound {
         device_id: Option<String>,
         on_event: Box<dyn FnMut(PlayerEvent) + Send>,
     ) -> AppResult<Box<dyn VoiceOutput>> {
+        if lock(&self.devices).is_empty() {
+            return Err(problem(lingua_types::ErrorCode::NoAudioDevice).retryable(true));
+        }
         let on_event = Arc::new(Mutex::new(on_event));
         *lock(&self.on_event) = Some(on_event.clone());
         if device_id.is_some_and(|id| !lock(&self.devices).contains(&id.as_str())) {

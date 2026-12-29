@@ -1652,6 +1652,18 @@ async fn a_missing_device_for_the_voice_does_not_stop_the_start() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_voice_comes_with_the_first_device_for_it() {
+    let (engine, fakes) = engine(&[&LINE[..], &[Gate], &LINE[..]].concat(), settings(true));
+    fakes.sound.connect(&[]);
+    assert_eq!(engine.start().await.unwrap().speech, None);
+    eventually("a line without a voice", || done(&engine, 1)).await;
+    fakes.sound.connect(&["headset"]);
+    eventually("there is a voice", || engine.status().speech.is_some()).await;
+    fakes.sound.go_on();
+    eventually("the next line is spoken", || fakes.sound.played.lock().unwrap().len() == 1).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_device_that_came_back_is_heard_again_once_it_stays() {
     let mut s = settings(false);
     s.audio.source = device("tv");
