@@ -12,6 +12,7 @@ import { App } from "./App";
 import { describePrivacy } from "./CaptureIndicator";
 import { PageBoundary } from "./PageBoundary";
 import { preloadPages } from "./pages";
+import { Sidebar } from "./Sidebar";
 import { TitleBar } from "./TitleBar";
 
 beforeEach(() => {
@@ -37,6 +38,21 @@ it("opens every page from the sidebar", async () => {
     await heading(button.getAttribute("aria-label") ?? "");
     expect(button).toHaveAttribute("aria-current", "page");
   }
+});
+
+it("shows the version beside the settings, or in their tooltip when there is room only for icons", async () => {
+  await startApp();
+  const { unmount } = render(<Sidebar />, { wrapper: TooltipProvider });
+  expect(screen.getByText("Version 0.2.0")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Open settings" })).toBeVisible();
+  unmount();
+
+  const wide = window.matchMedia;
+  vi.spyOn(window, "matchMedia").mockImplementation((media) => ({ ...wide(media), matches: media.includes("max-width") }));
+  render(<Sidebar />, { wrapper: TooltipProvider });
+  expect(screen.queryByText("Version 0.2.0")).not.toBeInTheDocument();
+  act(() => screen.getByRole("button", { name: "Open settings, version 0.2.0" }).focus());
+  expect(await screen.findByRole("tooltip")).toHaveTextContent("Open settings, version 0.2.0");
 });
 
 it("says on every page what it listens to, and stops with one click", async () => {

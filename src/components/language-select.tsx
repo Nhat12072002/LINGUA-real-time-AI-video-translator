@@ -38,7 +38,8 @@ function toggleFavorite(code: string) {
   });
 }
 
-function remember(code: string) {
+/** Puts a language first among the recent ones. */
+export function rememberLanguage(code: string) {
   void updateSettings(({ general }) => {
     const others = general.recentLanguages.filter((other) => other !== code);
     return { general: { ...general, recentLanguages: [code, ...others].slice(0, RECENT_LIMIT) } };
@@ -102,7 +103,7 @@ export function LanguageSelect({
       value={value ?? NONE}
       options={options}
       onChange={(next) => {
-        if (next !== NONE) remember(next);
+        if (next !== NONE) rememberLanguage(next);
         onChange(next === NONE ? null : next);
       }}
       placeholder={value === null ? "Choose a language" : value}

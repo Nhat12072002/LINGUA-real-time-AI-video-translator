@@ -11,7 +11,7 @@ export interface CapabilityWords {
 const ALL: Record<ServiceKind, CapabilityWords[]> = {
   recognition: [
     { key: "languageDetection", label: "Detects the language", meaning: "You do not have to choose the spoken language." },
-    { key: "wordTimestamps", label: "Word times", meaning: "Knows when each word was spoken. On this computer and on your own server that depends on the model." },
+    { key: "wordTimestamps", label: "Word times", meaning: "Knows when each word was spoken. On this computer and on your own server that depends on the model. Some online services send the times only when you have chosen Accurate." },
     { key: "streaming", label: "Streaming", meaning: "Shows the words while somebody still speaks." },
   ],
   translation: [
