@@ -45,7 +45,7 @@ export function CaptureIndicator() {
       aria-label="Audio capture"
       className="fade-in-0 flex h-7.5 min-w-0 animate-in items-center gap-2 rounded-full border border-line bg-raised pr-1 pl-3 text-xs shadow-raised duration-150"
     >
-      {running ? <StatusDot tone="teal" pulse /> : <Spinner className="text-ink-2 [&_svg]:size-3.5" />}
+      {running ? <StatusDot tone="teal" active /> : <Spinner className="text-ink-2 [&_svg]:size-3.5" />}
       {/* Limited, so that enough of the title bar is left to move the window. */}
       <span role="status" className="min-w-0 max-w-80 truncate">
         {starting && (status.detail ?? "Starting")}

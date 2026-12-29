@@ -158,7 +158,7 @@ function SessionHeader({ session, onDialog }: SessionHeaderProps) {
       </div>
       {running ? (
         <p className="flex items-center gap-2 text-teal text-xs">
-          <StatusDot tone="teal" pulse />
+          <StatusDot tone="teal" active />
           Running now
         </p>
       ) : (

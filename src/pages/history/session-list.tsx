@@ -209,7 +209,7 @@ const SessionRow = memo(function SessionRow({ id, session, now, selected, active
       <PairLabel source={session.sourceLanguage} target={session.targetLanguage} className="max-w-full text-ink-2 text-xs" />
       {running ? (
         <p className="flex items-center gap-2 text-teal text-xs">
-          <StatusDot tone="teal" pulse />
+          <StatusDot tone="teal" active />
           Running now
         </p>
       ) : (
