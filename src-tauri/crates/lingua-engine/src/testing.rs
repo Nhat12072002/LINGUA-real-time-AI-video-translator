@@ -529,7 +529,10 @@ impl Services for FakeServices {
     }
     fn synthesizer(&self, settings: &Settings) -> AppResult<Service<dyn SpeechSynthesizer>> {
         let worker = Arc::new(Worker(self.0.clone(), "Voice".into())) as Arc<dyn SpeechSynthesizer>;
-        self.service(worker, "Voice", &settings.dubbing.service.connection_id, settings)
+        // The provider of a chosen voice speaks, unless it is forbidden.
+        let chosen = settings.dubbing.voices.get(&settings.translation.target_language);
+        let own = chosen.and_then(|v| self.service(worker.clone(), "Voice", &v.connection_id, settings).ok());
+        own.map_or_else(|| self.service(worker, "Voice", &settings.dubbing.service.connection_id, settings), Ok)
     }
     fn voice_detector(&self, _: &Settings) -> AppResult<Box<dyn VoiceDetector>> {
         Ok(Box::new(LoudnessDetector))

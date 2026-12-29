@@ -3,7 +3,7 @@
 //! One task owns the player, the schedule and the volume of the original sound.
 //! Voices are generated beside it and handed over while they are still arriving.
 
-use super::{Book, Breaker, Session, blocking};
+use super::{Book, Breaker, Session, VOICE_LIMIT, blocking};
 use crate::board::Work;
 use crate::ports::{OriginalSound, Service, VoiceOutput};
 use crate::recordings::Recording;
@@ -82,6 +82,14 @@ struct Audio {
 }
 
 impl Voice {
+    /// Like [`Self::open`], but nobody waits long for a provider that does not answer.
+    pub async fn open_in_time(session: &Arc<Session>, service: Service<dyn SpeechSynthesizer>) -> AppResult<Arc<Self>> {
+        let limit = if service.info.is_local { Duration::MAX } else { VOICE_LIMIT };
+        let message = format!("{} did not answer in time.", service.info.name);
+        let late = AppError::new(ErrorCode::Timeout, message).with_hint("LINGUA tries again by itself.");
+        tokio::time::timeout(limit, Self::open(session, service)).await.unwrap_or(Err(late))
+    }
+
     /// Loads the voice, opens the playback device and starts to wait for lines. Gives up as soon as the
     /// user does not want to hear it any more.
     pub async fn open(session: &Arc<Session>, service: Service<dyn SpeechSynthesizer>) -> AppResult<Arc<Self>> {

@@ -163,8 +163,14 @@ async fn adopt(session: &Arc<Session>, old: &Settings, new: &Settings, renewals:
     };
     let renewed = match session.voice() {
         // Everybody hears when it breaks off, so it goes on whenever it can. An online voice that the
-        // user has just forbidden is silent already.
-        Slot::On(stage) => has_other_threads || is_stale(&stage.service.info, &[]),
+        // user has just forbidden is silent already, and the chosen one comes back when it is allowed again.
+        Slot::On(stage) => {
+            let belongs_to_another = || {
+                let service = session.ports.services.synthesizer(new);
+                service.is_ok_and(|s| s.info.connection_id != stage.service.info.connection_id)
+            };
+            has_other_threads || is_stale(&stage.service.info, &[]) || (general && belongs_to_another())
+        }
         Slot::Broken(_) => general || !renewals.is_empty() || old.dubbing != new.dubbing,
         Slot::Off => new.features.voice,
     };
@@ -250,7 +256,7 @@ async fn change_voice(session: &Arc<Session>, settings: &Settings) {
     if !settings.features.voice {
         return;
     }
-    let opened = async { Voice::open(session, session.ports.services.synthesizer(settings)?).await };
+    let opened = async { Voice::open_in_time(session, session.ports.services.synthesizer(settings)?).await };
     session.put_voice(opened.await);
 }
 

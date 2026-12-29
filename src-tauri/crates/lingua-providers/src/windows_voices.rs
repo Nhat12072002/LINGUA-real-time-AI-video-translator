@@ -133,14 +133,19 @@ impl SpeechSynthesizer for WindowsSpeech {
     }
 
     async fn release(&self) {
-        // A line that is being generated holds the lock.
-        let released = blocking(|| {
-            ENGINE.lock().unwrap_or_else(|e| e.into_inner()).take();
-            Ok(())
-        });
-        if let Err(error) = released.await {
-            tracing::warn!(%error, "could not release the Windows voice");
-        }
+        release().await;
+    }
+}
+
+/// Frees the engine of the voices. The next line creates it again.
+pub async fn release() {
+    // A line that is being generated holds the lock.
+    let released = blocking(|| {
+        ENGINE.lock().unwrap_or_else(|e| e.into_inner()).take();
+        Ok(())
+    });
+    if let Err(error) = released.await {
+        tracing::warn!(%error, "could not release the Windows voice");
     }
 }
 

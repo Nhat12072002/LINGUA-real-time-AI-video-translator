@@ -1419,6 +1419,23 @@ async fn a_voice_goes_on_whatever_is_installed_or_forbidden() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_chosen_online_voice_comes_back_when_it_is_allowed_again() {
+    let mut s = settings(true);
+    s.privacy.local_only = true;
+    s.dubbing.voices.insert("vi".into(), VoiceRef { connection_id: "cloud".into(), voice_id: "zoe".into() });
+    let (engine, fakes) = engine(&[Gate], s.clone());
+    engine.start().await.unwrap();
+    let speaker = || engine.status().speech.map(|service| service.connection_id);
+    assert_eq!(speaker().as_deref(), Some("local"));
+    s.privacy.local_only = false;
+    engine.apply(&s);
+    eventually("the chosen voice", || speaker().as_deref() == Some("cloud")).await;
+
+    fakes.sound.go_on();
+    engine.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_audio_source_can_change_while_listening() {
     let (engine, fakes) = engine(&LINE, settings(false));
     engine.start().await.unwrap();
