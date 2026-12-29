@@ -227,3 +227,27 @@ it("shows the measured numbers during a session", async () => {
   expect(await screen.findByText("23%")).toBeInTheDocument();
   expect(screen.queryByText("Nothing is running")).not.toBeInTheDocument();
 });
+
+it("lists only the delays that the session can measure", async () => {
+  const backend = await openSection("performance");
+  const listen = (originalSubtitles: boolean, translatedSubtitles: boolean, voice: boolean) => {
+    const features = { originalSubtitles, translatedSubtitles, voice };
+    return act(() => backend.emit({ type: "status", status: exampleStatus("listening", { features }) }));
+  };
+  const steps = () => screen.getAllByRole("rowheader").map((step) => step.textContent);
+  const [recognition, translation] = ["Recognition Sound to text", "Translation Text to your language"];
+  const [live, subtitle] = ["Live text From a spoken word to its text", "Subtitle From the end of the line"];
+  await listen(true, true, false);
+  await act(() => backend.emit({ type: "metrics", metrics: data.metrics }));
+  expect(steps()).toEqual([recognition, translation, live, subtitle]);
+  expect(screen.getByRole("row", { name: /^Live text/ })).toHaveTextContent(`${live}380 ms410 ms646 ms`);
+
+  await listen(true, false, false);
+  expect(steps()).toEqual([recognition, live]);
+  await listen(false, false, true);
+  expect(steps()).toEqual([recognition, translation, "Voice Until its first sound", "Spoken line From the end of the line"]);
+
+  await listen(true, true, false);
+  await userEvent.click(screen.getByRole("switch", { name: "Live preview" }));
+  expect(steps()).toEqual([recognition, translation, subtitle]);
+});

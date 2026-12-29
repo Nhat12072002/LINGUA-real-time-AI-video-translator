@@ -1,12 +1,12 @@
 //! The whole pipeline with fake devices and fake providers.
 
 use super::*;
-use crate::testing::{Dialogue, Fakes, Take, Take::*, eventually, problem};
+use crate::testing::{Dialogue, FakeWriter, Fakes, Take, Take::*, eventually, problem};
 use lingua_audio::playback::PlayerEvent;
 use lingua_audio::volume::VolumeTarget;
 use lingua_types::{
     CaptureSource, ErrorCode, LanguageGuess, LatencyMode, LocalModelKind, OperatingMode, OriginalAudio, OutputFeatures,
-    PreviewState, TranscriptionStatus, TranslationStatus, VoiceRef, VoiceStatus,
+    PreviewState, StageLatency, TranscriptionStatus, TranslationStatus, VoiceRef, VoiceStatus,
 };
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -191,6 +191,7 @@ async fn a_translation_that_began_in_the_pause_is_used() {
     fakes.sound.go_on();
     let is_spoken = |l: &TranscriptSegment| l.voice_status == VoiceStatus::Played;
     eventually("both lines are spoken", || engine.segments().iter().filter(|l| is_spoken(l)).count() == 2).await;
+    assert_eq!(translations(&engine), 2, "each line counts once");
     engine.stop().await;
     let lines = engine.segments();
     assert_eq!((lines.len(), &lines[0].id), (2, &line.id));
@@ -290,6 +291,11 @@ fn shows(engine: &Engine, text: &str) -> bool {
     engine.segments().first().is_some_and(|l| l.translated_text.as_deref() == Some(text))
 }
 
+/// Number of measured translations.
+fn translations(engine: &Engine) -> u32 {
+    engine.session().unwrap().stats().translation.snapshot().samples
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn words_are_translated_while_they_are_spoken() {
     let dialogue = vec![vec![(200, " Where"), (900, " are"), (2_000, " you?")]];
@@ -329,6 +335,26 @@ async fn a_quick_translator_can_be_the_chosen_one() {
     assert!(lines.iter().all(|l| l.latency.subtitle_delay_ms.is_some()));
     let requests = fakes.script.translated.lock().unwrap();
     assert!(requests.iter().all(|r| r.text != "Where have you been?"), "the line was translated twice");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_time_of_a_quick_translation_counts_once_for_each_line() {
+    // The first line has a draft while it is spoken. The second one is written only at its end.
+    let dialogue = vec![vec![(200, " Where"), (700, " are you?")], vec![(2_150, " Here.")]];
+    let (engine, fakes) = sketched(&[&LINE[..], &[Gate], &LINE[..]].concat(), dialogue, "Tongue");
+    engine.start().await.unwrap();
+    eventually("the first line", || translations(&engine) == 1).await;
+    let requests = || fakes.script.translated.lock().unwrap().len();
+    let before = requests();
+    fakes.script.hold_translation.store(true, Ordering::Relaxed);
+    engine.retranslate(&engine.segments()[0].id).unwrap();
+    eventually("the chosen translator is busy", || requests() > before).await;
+    fakes.sound.go_on();
+    eventually("the second line", || done(&engine, 1) && translations(&engine) == 2).await;
+    let line = engine.segments().remove(1);
+    assert_eq!(line.translated_text.as_deref(), Some("quick: Here."));
+    let states = fakes.recorder.segments().into_iter().filter(|l| l.id == line.id);
+    assert!(states.map(|l| l.transcription_status).all(|status| status == TranscriptionStatus::Final));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -378,6 +404,7 @@ async fn live_text_can_be_hidden() {
         let shown = fakes.recorder.segments();
         assert_eq!(shown.iter().any(|l| l.transcription_status == TranscriptionStatus::Partial), live_preview);
         assert_eq!(fakes.script.sketched.lock().unwrap().is_empty(), !live_preview);
+        assert_eq!(live_text(&engine).samples > 0, live_preview);
     }
 }
 
@@ -390,6 +417,94 @@ fn drafted(takes: &[Take], dialogue: Dialogue, careful: &[&str]) -> (Engine, Fak
     *fakes.script.dialogue.lock().unwrap() = Some(dialogue);
     fakes.say(careful);
     (engine, fakes)
+}
+
+/// Measured delay of the words that were visible while somebody spoke.
+fn live_text(engine: &Engine) -> StageLatency {
+    engine.session().unwrap().stats().live_text.snapshot()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn live_text_is_as_late_as_its_newest_word() {
+    let began = Instant::now();
+    let takes = [Speech(704), Gate, Speech(864), Gate, Silence(800)];
+    let dialogue = vec![vec![(100, " wear"), (1_200, " are you")]];
+    let (engine, fakes) = drafted(&takes, dialogue, &["Where are you?"]);
+    engine.start().await.unwrap();
+    for (samples, said_ms, heard_ms) in [(1, 100, 704), (2, 1_200, 1_568)] {
+        eventually("a new word", || live_text(&engine).samples == samples).await;
+        // The sound comes quicker than in real life. The time goes on by itself only at the gate.
+        let most_ms = heard_ms - said_ms + began.elapsed().as_millis() as i64;
+        let last_ms = i64::from(live_text(&engine).last_ms.unwrap());
+        assert!((FakeWriter::DELAY_MS..=most_ms).contains(&last_ms), "{last_ms} ms, but at most {most_ms}");
+        fakes.sound.go_on();
+    }
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert_eq!(texts(&engine), ["Where are you?"]);
+    assert_eq!(live_text(&engine).samples, 2, "the careful text has no new words");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn words_that_move_to_another_line_are_measured_once() {
+    // Nonstop speech is cut at its quietest moment, here before the last words.
+    let first = [Speech(704), Gate, Speech(5_184), Gate, Speech(96), Murmur(64), Speech(672), Gate];
+    let takes = [&first[..], &[Speech(800), Gate]].concat();
+    let words = vec![(100, " eye told you not to come hear again."), (5_500, " but you"), (6_200, " never listen")];
+    let (engine, fakes) = drafted(&takes, vec![words], &["I told you not to come here again. But you"]);
+    fakes.script.hold_recognition.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    for samples in 1..=3 {
+        eventually("a new word", || live_text(&engine).samples == samples).await;
+        fakes.sound.go_on();
+    }
+    let draft = ["eye told you not to come hear again. but you", "never listen"];
+    eventually("the words of both lines", || texts(&engine) == draft).await;
+    fakes.script.hold_recognition.store(false, Ordering::Relaxed);
+    let joined = ["I told you not to come here again.", "But you never listen"];
+    eventually("the sentence is whole", || texts(&engine) == joined).await;
+    let session = engine.session().unwrap();
+    engine.stop().await;
+    assert_eq!(session.stats().live_text.snapshot().samples, 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn words_after_the_end_of_a_line_are_not_live() {
+    // The writer has not written the last word yet when the speaker pauses.
+    let dialogue = vec![vec![(100, " Where are"), (3_950, " you")]];
+    let takes = [Speech(704), Gate, Speech(3_296), Silence(800)];
+    let (engine, fakes) = drafted(&takes, dialogue, &["Where are you?"]);
+    fakes.script.hold_recognition.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    eventually("the first words", || live_text(&engine).samples == 1).await;
+    fakes.sound.go_on();
+    eventually("the last word", || texts(&engine) == ["Where are you"]).await;
+    fakes.script.hold_recognition.store(false, Ordering::Relaxed);
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert_eq!(live_text(&engine).samples, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn previews_are_as_late_as_the_end_of_their_sound() {
+    for (careful, samples) in [("So far.", 1), ("So far, so good.", 2)] {
+        let began = Instant::now();
+        let mut s = settings(false);
+        s.recognition.live_preview = true;
+        let (engine, fakes) = engine(&[Speech(1_600), Gate, Silence(128), Gate, Silence(640)], s);
+        fakes.say(&[careful]);
+        fakes.script.recognition_ms.store(60, Ordering::Relaxed);
+        engine.start().await.unwrap();
+        eventually("a preview", || live_text(&engine).samples == 1).await;
+        // It has the first 960 ms, and nobody knows when a word was said.
+        let most_ms = 1_600 - 960 + began.elapsed().as_millis() as i64;
+        assert!(i64::from(live_text(&engine).last_ms.unwrap()) <= most_ms);
+        fakes.sound.go_on();
+        eventually("the text of the pause", || texts(&engine) == [careful]).await;
+        fakes.sound.go_on();
+        eventually("a translated line", || done(&engine, 1)).await;
+        let time = live_text(&engine);
+        assert_eq!(time.samples, samples, "{careful}");
+        assert!(samples == 1 || time.last_ms.unwrap() >= 60, "the recogniser needs time as well");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2106,14 +2221,18 @@ async fn a_slow_translator_loses_the_oldest_lines() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn measurements_arrive_every_second() {
-    let (engine, fakes) = engine(&LINE, settings(false));
+    let mut s = settings(false);
+    s.recognition.live_preview = true;
+    let (engine, fakes) = engine(&[Speech(1_600), Gate, Silence(800)], s);
     engine.start().await.unwrap();
+    eventually("the first words", || !texts(&engine).is_empty()).await;
+    fakes.sound.go_on();
     eventually("measurements of a line", || {
-        fakes.recorder.metrics().last().is_some_and(|m| m.translation.samples == 1)
+        fakes.recorder.metrics().last().is_some_and(|m| m.subtitle_delay.samples == 1)
     })
     .await;
     let metrics = fakes.recorder.metrics().pop().unwrap();
-    assert!(metrics.memory_mb > 0 && metrics.subtitle_delay.last_ms.is_some());
+    assert!(metrics.memory_mb > 0 && metrics.translation.last_ms.is_some() && metrics.live_text.last_ms.is_some());
     assert_eq!(metrics.network, lingua_types::NetworkState::NotNeeded);
 }
 

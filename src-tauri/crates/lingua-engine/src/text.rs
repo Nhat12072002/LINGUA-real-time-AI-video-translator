@@ -153,6 +153,22 @@ pub fn same_words(a: &str, b: &str) -> bool {
     comparable(a) == comparable(b)
 }
 
+/// The words of a text, without case and punctuation. In a script without spaces, every letter is one.
+fn words(text: &str) -> Vec<String> {
+    let mut spaced = String::new();
+    for c in comparable(text).chars() {
+        if is_dense_script(c) { spaced.extend([' ', c, ' ']) } else { spaced.push(c) }
+    }
+    spaced.split_whitespace().map(Into::into).collect()
+}
+
+/// True when somebody has said more since `before` was written. A recogniser that hears a line again also
+/// changes what it wrote, and a word that it finds in the middle is not a new one.
+pub fn goes_further(before: &str, text: &str) -> bool {
+    let (before, words) = (words(before), words(text));
+    words.len() > before.len() && words.last() != before.last()
+}
+
 /// A piece of a line with its share of the time.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Piece {
@@ -465,5 +481,21 @@ mod tests {
     fn comparison_ignores_case_and_punctuation() {
         assert!(same_words("Hello, there!", "hello there"));
         assert!(!same_words("Hello", "Help"));
+    }
+
+    #[test]
+    fn a_text_goes_further_only_with_a_new_word_at_its_end() {
+        for (before, text, want) in [
+            ("", "Where", true),
+            ("Where", "Where have you", true),
+            ("where are you", "Where are you?", false),
+            ("Where you been", "Where have you been?", false),
+            ("Where have you bean", "Where have you been?", false),
+            ("Where have you been", "Where have you", false),
+            ("昨日は", "昨日は、東京", true),
+            ("昨日は東京に行った", "昨日は、東京に行きました。", false),
+        ] {
+            assert_eq!(goes_further(before, text), want, "{before} | {text}");
+        }
     }
 }

@@ -197,6 +197,7 @@ pub(crate) struct Stats {
     pub recognition: Stage,
     pub translation: Stage,
     pub voice: Stage,
+    pub live_text: Stage,
     pub subtitle_delay: Stage,
     pub voice_delay: Stage,
     pub dropped_lines: u32,

@@ -49,6 +49,7 @@ pub(super) async fn run(session: Arc<Session>) {
         partials: BTreeMap::new(),
         done: 0,
         latest: None,
+        newest_ms: i64::MIN,
         before: None,
         carried: None,
         early: vec![],
@@ -120,6 +121,8 @@ struct Desk {
     done: u64,
     /// The newest words that somebody has written along.
     latest: Option<Heard>,
+    /// When the newest of the written words was said that were visible so far.
+    newest_ms: i64,
     /// The line that was recognised last.
     before: Option<Before>,
     carried: Option<Carried>,
@@ -201,7 +204,7 @@ impl Desk {
                 let after_ms = early.heard.speech_end_ms - heard.start_ms;
                 let news = recognition.words.iter().skip_while(|w| w.start_ms < after_ms).map(|w| w.text.as_str());
                 let text = news.fold(early.recognition.text.clone(), |text, word| text::append(&text, word));
-                self.show(&heard, &Recognition { text, words: vec![], ..recognition.clone() }, false, &settings);
+                self.show(&heard, &Recognition { text, ..recognition.clone() }, false, &settings);
             }
             None => self.show(&heard, recognition, false, &settings),
         }
@@ -282,11 +285,14 @@ impl Desk {
         let partial = self.partials.remove(&sequence);
         let is_visible = partial.is_some();
         let mut guess = partial.flatten();
+        let mut has_news = false;
         let fill = |line: &mut TranscriptSegment| {
             line.start_ms = start_ms;
             line.end_ms = heard.end_ms;
             line.source_language = language;
             if line.original_text != text {
+                // Somebody who writes along knows when each word was said, and that tells it better.
+                has_news = heard.written.is_some() || text::goes_further(&line.original_text, &text);
                 line.original_text = text;
                 line.translation_status = waiting(line);
                 line.latency = SegmentLatency::default();
@@ -299,6 +305,9 @@ impl Desk {
         } else {
             session.add(&mut session.book(), sequence, fill);
         }
+        if has_news {
+            self.measure_live_text(heard, recognition);
+        }
         // The words so far are not the whole line. In the cloud a guess would be paid as well.
         let is_wanted = || {
             let is_free = session.translation().on().is_some_and(|t| t.service.info.is_local);
@@ -310,6 +319,26 @@ impl Desk {
             guess = Some(translate::guess(&session, sequence));
         }
         self.partials.insert(sequence, guess);
+    }
+
+    /// Measures how late the newest word of a text has appeared.
+    fn measure_live_text(&mut self, heard: &Heard, recognition: &Recognition) {
+        let is_word = |w: &&Word| w.text.contains(char::is_alphanumeric);
+        let newest = recognition.words.iter().rfind(is_word);
+        let said_ms = newest.map_or(heard.end_ms, |w| heard.start_ms + w.start_ms);
+        if heard.written.is_some() {
+            // After a cut, words appear again that were visible in the line before.
+            if said_ms <= self.newest_ms {
+                return;
+            }
+            self.newest_ms = said_ms;
+        }
+        // The last words can come after the end of a line. They belong to the finished text, which is
+        // measured by itself.
+        if !self.session.heard.has_ended(heard.index) {
+            let delay_ms = (self.session.clock.now_ms() - said_ms).max(0) as u32;
+            self.session.stats().live_text.record(delay_ms);
+        }
     }
 
     fn measure(&mut self, heard: &Heard, started: Instant) {
@@ -532,6 +561,7 @@ impl Desk {
             book.conversation.add(line.sequence, piece.end_ms, name, &piece.text);
             line
         };
+        let is_sketched = guess.is_none();
         if let Some(guess) = guess {
             guess.disarm();
         }
@@ -539,6 +569,10 @@ impl Desk {
             translate::spawn(&session, line.sequence, true);
         } else if guessed && line.translation_status == TranslationStatus::Done {
             session.stats().subtitle_delay.record(line.latency.subtitle_delay_ms.unwrap_or_default());
+            // The chosen translator has recorded its work itself. Of the quick one, only the last draft counts.
+            if let Some(translation_ms) = line.latency.translation_ms.filter(|_| is_sketched) {
+                session.stats().translation.record(translation_ms);
+            }
             translate::complete(&session, &line);
         }
     }

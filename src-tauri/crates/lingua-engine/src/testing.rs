@@ -447,7 +447,7 @@ pub struct FakeWriter {
 
 impl FakeWriter {
     /// A word is written so long after it was said.
-    const DELAY_MS: i64 = 300;
+    pub const DELAY_MS: i64 = 300;
 
     pub fn new(dialogue: Dialogue) -> Self {
         let dialogue = dialogue.into();
