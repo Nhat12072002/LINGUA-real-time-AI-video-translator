@@ -114,7 +114,7 @@ pub struct TranscriptSegment {
 
 impl TranscriptSegment {
     /// Takes the translation of a line that looked like `asked` when the translator got it. When the
-    /// user has written something since then, his words stay and the answer is false. Counting the
+    /// user has written something since then, these words stay and the answer is false. Counting the
     /// revision is up to the caller.
     pub fn accept_translation(&mut self, asked: &Self, translation: &str) -> bool {
         if self.original_text != asked.original_text || self.translated_text != asked.translated_text {
