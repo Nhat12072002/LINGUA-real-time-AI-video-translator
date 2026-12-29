@@ -67,6 +67,8 @@ struct State {
     /// The newest text of every open line that somebody writes along. It must neither wait for the
     /// sound of a line nor replace it.
     texts: VecDeque<Heard>,
+    /// Number after the last line that is over. The line itself may still wait.
+    ended: u64,
     closed: bool,
 }
 
@@ -104,6 +106,9 @@ impl HeardQueue {
             }
             // Anything newer makes a waiting preview pointless.
             state.items.retain(|i| !matches!(i.kind, HeardKind::Preview { .. }));
+            if !matches!(item.kind, HeardKind::Preview { .. }) {
+                state.ended = item.index + 1;
+            }
             state.items.push_back(item);
             while state.items.iter().filter(|i| matches!(i.kind, HeardKind::Final { .. })).count() > MAX_WAITING {
                 let oldest = state.items.iter().position(|i| matches!(i.kind, HeardKind::Final { .. }));
@@ -146,6 +151,11 @@ impl HeardQueue {
                 None => self.written.notified().await,
             }
         }
+    }
+
+    /// True when nobody speaks this line any more, although its last words may still have to be written.
+    pub fn has_ended(&self, index: u64) -> bool {
+        index < self.lock().ended
     }
 
     /// Completes when something waits that makes the `running` preview pointless. As soon as its line is
@@ -240,6 +250,19 @@ mod tests {
         q.push(text(2, 3));
         q.close();
         assert_eq!(q.next().await, None);
+    }
+
+    #[test]
+    fn a_line_is_over_as_soon_as_its_end_is_known() {
+        let q = HeardQueue::default();
+        q.push(item(0, SETTLED));
+        q.push(text(0, 1));
+        assert!(!q.has_ended(0), "it may still get more words");
+        q.push(item(0, FINAL));
+        assert!(q.has_ended(0) && !q.has_ended(1));
+        q.push(text(1, 1));
+        q.push(item(1, HeardKind::Discarded));
+        assert!(q.has_ended(0) && q.has_ended(1), "noise is over as well");
     }
 
     #[tokio::test]

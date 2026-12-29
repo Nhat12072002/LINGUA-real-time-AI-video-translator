@@ -48,6 +48,7 @@ fn metrics(session: &Session, cpu_percent: f32, memory_mb: u32, connected: bool)
         recognition: stats.recognition.snapshot(),
         translation: stats.translation.snapshot(),
         voice: stats.voice.snapshot(),
+        live_text: stats.live_text.snapshot(),
         subtitle_delay: stats.subtitle_delay.snapshot(),
         voice_delay: stats.voice_delay.snapshot(),
         audio_buffer_ms: session.heard.waiting_ms(),

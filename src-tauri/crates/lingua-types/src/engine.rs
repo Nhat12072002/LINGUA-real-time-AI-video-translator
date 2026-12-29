@@ -107,6 +107,10 @@ pub struct EngineMetrics {
     pub translation: StageLatency,
     /// Until the first audio of a voice line.
     pub voice: StageLatency,
+    /// From a spoken word to its text, while its line is still being spoken. Whenever a text with new words
+    /// appears, this is the time since the newest of them was said. A recogniser that does not know when that
+    /// was counts from the end of the sound that it has heard.
+    pub live_text: StageLatency,
     /// End of the spoken line to translated subtitle.
     pub subtitle_delay: StageLatency,
     /// End of the spoken line to start of the translated voice.

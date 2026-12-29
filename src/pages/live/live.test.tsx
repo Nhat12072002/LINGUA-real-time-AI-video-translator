@@ -52,6 +52,7 @@ const metrics: EngineMetrics = {
   recognition: stage(335),
   translation: stage(null),
   voice: stage(null),
+  liveText: stage(380),
   subtitleDelay: stage(1500),
   voiceDelay: stage(null),
   audioBufferMs: 0,

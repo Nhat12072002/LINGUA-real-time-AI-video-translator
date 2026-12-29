@@ -200,8 +200,9 @@ impl Ears {
             let heard = heard(event, &mut self.loudest);
             match &self.writer {
                 Some(writer) if writer.is_draft => {
-                    writer.line(heard.clone());
-                    session.hand_over(heard);
+                    // The end of a line must be known before the last words of its draft arrive.
+                    session.hand_over(heard.clone());
+                    writer.line(heard);
                 }
                 Some(writer) => writer.line(heard),
                 None => session.hand_over(heard),
