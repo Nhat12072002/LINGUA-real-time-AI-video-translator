@@ -1,4 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
+import { chosenLanguage } from "@/i18n/languages";
+import { showLanguage } from "@/i18n/load";
 import { listen } from "@/lib/events";
 import { ipc } from "@/lib/ipc";
 import type { AppEvent, Settings } from "@/types";
@@ -28,6 +30,12 @@ export function useOverlay() {
   }, []);
 
   const { settings, running, ended, now, moment } = state;
+  const language = settings && chosenLanguage(settings.general.interfaceLanguage);
+
+  useEffect(() => {
+    if (language) void showLanguage(language);
+  }, [language]);
+
   const end = ended ? ended.at + (ended.error ? FAILURE_MS : ENDING_MS) : 0;
   const endingUntil = now < end ? end : null;
   const next = Math.min(moment?.next ?? Infinity, endingUntil ?? Infinity);

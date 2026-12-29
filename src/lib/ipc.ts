@@ -60,6 +60,8 @@ export interface MouseArea {
   height: number;
 }
 
+export type TrayTexts = Record<"open" | "start" | "stop" | "subtitles" | "lock" | "quit" | "listening", string>;
+
 export const ipc = {
   bootstrap: () => call<Bootstrap>("bootstrap"),
 
@@ -127,6 +129,8 @@ export const ipc = {
   hideOverlay: () => call("hide_overlay"),
   /** Where the overlay needs the mouse. `null` lets it through everywhere. */
   setOverlayMouseArea: (area: MouseArea | null) => call("set_overlay_mouse_area", { area }),
+  /** The words of the menu beside the clock, in the language of LINGUA. */
+  setTrayTexts: (texts: TrayTexts) => call("set_tray_texts", { texts }),
   openFolder: (folder: Folder) => call("open_folder", { folder }),
   /** Opens a page of a provider or a model in the browser. The backend refuses every other address. */
   openUrl: (url: string) => call("open_url", { url }),

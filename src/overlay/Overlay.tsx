@@ -2,6 +2,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AArrowDown, AArrowUp, CircleAlert, EyeOff, Lock, LockOpen } from "lucide-react";
 import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { SubtitleView } from "@/components/subtitles/SubtitleView";
+import { useInterfaceLanguage } from "@/i18n";
 import { onFirstClick } from "@/lib/click";
 import { ipc } from "@/lib/ipc";
 import { useMouseArea } from "./useMouseArea";
@@ -12,7 +13,8 @@ type Model = NonNullable<ReturnType<typeof useOverlay>>;
 
 export function Overlay() {
   const model = useOverlay();
-  return model && <OverlayWindow {...model} />;
+  const language = useInterfaceLanguage();
+  return model && <OverlayWindow key={language} {...model} />;
 }
 
 function OverlayWindow({ settings, lines, problem, applySettings }: Model) {
