@@ -3,7 +3,7 @@ import { translateInto } from "@/components/language-pair";
 import { useLocalModels } from "@/components/models/store";
 import { languagesOf, nameSpoken } from "@/components/providers/language-support";
 import { useConnection, useProvider } from "@/components/providers/services";
-import { isBeingTranslated, isOriginalOnly, isSpeaking, isTargetLanguage } from "@/components/transcript/line";
+import { isOriginalOnly, isSpeaking, isTargetLanguage } from "@/components/transcript/line";
 import { Button } from "@/components/ui/button";
 import { formatLanguage } from "@/lib/format";
 import { type Backend, useBackend } from "@/stores/backend";
@@ -14,12 +14,8 @@ import type { TranscriptSegment } from "@/types";
 /** One line in the language of the user is nothing special in a foreign film. */
 const ENOUGH_LINES = 3;
 
-/**
- * Decides nothing, because nobody was understood, or because it is too early: while somebody speaks, the language is
- * only a guess, and a line in another language counts from its first translated words on.
- */
-const isUndecided = (line: TranscriptSegment) =>
-  isSpeaking(line) || line.originalText.trim() === "" || (isBeingTranslated(line) && !line.translatedText);
+/** Decides nothing: nobody was understood, or somebody still speaks, and until the end the language is only a guess. */
+const isUndecided = (line: TranscriptSegment) => isSpeaking(line) || line.originalText.trim() === "";
 
 /**
  * The language that the speakers use and the user reads, as soon as enough lines in a row have shown it. A single text,
@@ -35,7 +31,8 @@ function sharedLanguage({ status, settings, lineIds, lines }: Backend): string |
   for (let index = lineIds.length - 1; index >= 0; index -= 1) {
     const line = lines[lineIds[index] ?? ""];
     if (!line || isUndecided(line)) continue;
-    // A line keeps the language into which it should have been translated.
+    // A line in another language counts before it is translated: while it waits, there is something to translate.
+    // Every line keeps the language into which it should have been translated.
     if (!isOriginalOnly(line) || !isTargetLanguage(line) || line.targetLanguage !== targetLanguage) return null;
     count += 1;
     if (count === ENOUGH_LINES) return targetLanguage;

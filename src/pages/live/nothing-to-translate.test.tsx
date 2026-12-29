@@ -24,6 +24,10 @@ const said = (sequence: number, change: Partial<TranscriptSegment> = {}) =>
     ...change,
   });
 
+/** Nobody was understood, and so the line has no words and no language. */
+const unheard = (sequence: number) =>
+  said(sequence, { originalText: "", sourceLanguage: null, transcriptionStatus: "failed" });
+
 const threeLines = (language = "vi") =>
   [1, 2, 3].map((sequence) => said(sequence, { sourceLanguage: language, targetLanguage: language }));
 
@@ -74,21 +78,27 @@ const settings = () => getBackend().settings;
 it("says after three finished lines in the language of the user why nothing is translated", async () => {
   const { say } = await open({ lines: [] });
   await say(said(1));
-  await say(said(2));
-  await say(said(3, { transcriptionStatus: "partial" }));
+  await say(unheard(2));
+  await say(said(3));
+  await say(said(4, { transcriptionStatus: "partial" }));
   expect(notice()).not.toBeInTheDocument();
-  await say(said(3, { revision: 2 }));
+  await say(said(4, { revision: 2 }));
   expect(notice()).toHaveTextContent(
     /^This is already Vietnamese\. There is nothing to translate and nothing to speak\.$/,
   );
   expect(offer()).toBe("Translate to English");
 });
 
-it("counts only lines in a row", async () => {
-  const foreign = said(2, { sourceLanguage: "en", translatedText: "Chào", translationStatus: "done" });
-  const { say } = await open({ lines: [said(1), foreign, said(3), said(4)] });
+it.each<[string, Partial<TranscriptSegment>]>([
+  ["is translated", { translatedText: "Chào", translationStatus: "done" }],
+  ["waits for its translation", { translationStatus: "pending" }],
+  ["could not be translated", { translationStatus: "failed" }],
+])("counts only lines in a row when one in another language %s", async (_, change) => {
+  const { say } = await open({ lines: [said(1), said(2), said(3, { sourceLanguage: "en", ...change }), said(4)] });
   expect(notice()).not.toBeInTheDocument();
   await say(said(5));
+  expect(notice()).not.toBeInTheDocument();
+  await say(said(6));
   expect(notice()).toBeInTheDocument();
 });
 
@@ -106,32 +116,33 @@ it("translates into the offered language like the picker, which also remembers i
   expect(backend.argsOf("update_settings")).toHaveLength(1);
 });
 
-it("stays while words arrive, and ends with the first translation", async () => {
+it("stays while words arrive, and ends as soon as a finished line needs a translation", async () => {
   const { say, drawn } = await open();
   const before = drawn.mock.calls.length;
   const english = (revision: number, change: Partial<TranscriptSegment>) =>
-    say(said(4, { originalText: "Where have you been?", sourceLanguage: "en", revision, ...change }));
+    say(said(5, { originalText: "Where have you been?", sourceLanguage: "en", revision, ...change }));
 
-  // The language is only a guess while somebody speaks, and the finished line waits for its translation.
+  await say(unheard(4));
+  // While somebody speaks, the language is only a guess.
   await english(1, { originalText: "Where", transcriptionStatus: "partial", translationStatus: "pending" });
   await english(2, { transcriptionStatus: "partial", translatedText: "Anh", translationStatus: "draft" });
-  await english(3, { translationStatus: "pending" });
-  await english(4, { translationStatus: "translating" });
-  await say(said(5, { originalText: "", sourceLanguage: null, transcriptionStatus: "failed" }));
-  await say(said(6, { originalText: "Câu", transcriptionStatus: "partial" }));
   expect(notice()).toBeInTheDocument();
   expect(drawn).toHaveBeenCalledTimes(before);
 
-  await english(5, { translatedText: "Anh đã", translationStatus: "translating" });
+  // The row of this line says "Waiting for translation" now.
+  await english(3, { translationStatus: "pending" });
   expect(notice()).not.toBeInTheDocument();
-  await say(said(6, { revision: 2 }));
+  await english(4, { translatedText: "Anh đã ở đâu?", translationStatus: "done" });
+  await say(said(6));
   expect(notice()).not.toBeInTheDocument();
 });
 
-it("ends when a line in another language could not be translated", async () => {
+it("stays away while a line that could not be translated is tried again", async () => {
   const { say } = await open();
   expect(notice()).toBeInTheDocument();
   await say(said(4, { sourceLanguage: "en", translationStatus: "failed" }));
+  expect(notice()).not.toBeInTheDocument();
+  await say(said(4, { sourceLanguage: "en", translationStatus: "pending", revision: 2 }));
   expect(notice()).not.toBeInTheDocument();
 });
 
