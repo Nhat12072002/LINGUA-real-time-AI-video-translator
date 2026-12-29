@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { keysOf } from "@/components/controls/shortcuts";
 import { Button, IconButton } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
+import { rich, t } from "@/i18n";
 import { onFirstClick } from "@/lib/click";
 import { appStore, getBackend } from "@/stores/backend";
 import { useSession } from "@/stores/session";
@@ -38,18 +39,18 @@ export function HiddenSubtitles() {
     <div className="flex shrink-0 items-center gap-4 rounded-lg border border-line bg-surface py-2.5 pr-3 pl-4">
       <EyeOff className="size-4 shrink-0 text-ink-2" aria-hidden />
       <p role="status" className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1">
-        <span className="font-medium">The subtitle window is hidden.</span>{" "}
+        <span className="font-medium">{t("The subtitle window is hidden.")}</span>{" "}
         {keys && (
           <span className="inline-flex items-center gap-1.5 text-ink-2">
-            <Kbd keys={keys} /> brings it back.
+            {rich("{keys} brings it back.", { keys: <Kbd keys={keys} /> })}
           </span>
         )}
       </p>
       <div className="flex gap-2">
         <Button size="sm" onClick={onFirstClick(() => void updateSection("overlay", { visible: true }))}>
-          Show it
+          {t("Show it")}
         </Button>
-        <IconButton size="sm" icon={X} label="Leave it hidden" onClick={leaveHidden} />
+        <IconButton size="sm" icon={X} label={t("Leave it hidden")} onClick={leaveHidden} />
       </div>
     </div>
   );
