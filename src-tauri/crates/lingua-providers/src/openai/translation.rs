@@ -664,6 +664,7 @@ data: {"choices":null}
     #[tokio::test]
     async fn the_next_line_uses_the_same_connection() {
         let (listener, translator) = by_hand().await;
+        let (ended, mut end) = tokio::sync::mpsc::channel(2);
         let server = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             for _ in 0..2 {
@@ -672,13 +673,18 @@ data: {"choices":null}
                 let answer = "data: {\"choices\":[{\"delta\":{\"content\":\"Anh biết.\"}}]}\n\ndata: [DONE]\n\n";
                 stream.write_all(&chunk(answer)).await.unwrap();
                 // Many servers end the answer a moment after its last word.
-                tokio::time::sleep(Duration::from_millis(100)).await;
+                tokio::time::sleep(Duration::from_millis(20)).await;
                 stream.write_all(b"0\r\n\r\n").await.unwrap();
+                ended.send(()).await.unwrap();
             }
         });
         for _ in 0..2 {
             assert_eq!(watch(&translator).await.0.unwrap(), "Anh biết.");
-            tokio::time::sleep(Duration::from_millis(300)).await;
+            end.recv().await.unwrap();
+            // The translator reads the end between these steps, also when the computer has no time for this test.
+            for _ in 0..5 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
         }
         server.await.unwrap();
     }
