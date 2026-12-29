@@ -4,6 +4,7 @@ use super::{
     Breaker, Recognition, Session, Sketch, Slot, Translation, Voice, blocking, listen, listening_source, retire,
     sketch, wants_translation,
 };
+use crate::language::LanguageTracker;
 use lingua_types::{
     ActiveService, AppResult, CaptureSource, LOCAL_CONNECTION_ID, LocalModelKind, NoticeLevel, Settings,
 };
@@ -207,6 +208,11 @@ async fn change_recognition(session: &Session, settings: &Settings) {
         Ok((service, live)) => {
             session.board.update(|s| s.recognition = Some(service.info.clone()));
             let language = settings.recognition.source_language.clone();
+            // What was detected before the user chose a language says nothing about now.
+            if language != session.recognition().language {
+                session.book().language = LanguageTracker::default();
+                session.board.update(|s| s.detected_language = None);
+            }
             let recognition = Arc::new(Recognition { service, breaker: Breaker::default(), language });
             retire(std::mem::replace(&mut session.stages_mut().recognition, recognition));
             session.tell_ears(listen::Command::Write(live));

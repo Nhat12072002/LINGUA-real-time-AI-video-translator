@@ -592,6 +592,25 @@ async fn a_cut_sentence_does_not_go_on_in_another_language() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn detection_begins_afresh_after_a_chosen_language() {
+    let mut s = settings(false);
+    s.recognition.source_language = None;
+    let (engine, fakes) = engine(&[&LINE[..], &[Gate, Speech(800), Silence(800)]].concat(), s.clone());
+    let guess = LanguageGuess { code: "en".into(), confidence: Some(0.99) };
+    fakes.script.guesses.lock().unwrap().push_back(guess);
+    engine.start().await.unwrap();
+    eventually("the first line", || done(&engine, 1)).await;
+    assert_eq!(engine.status().detected_language.as_deref(), Some("en"));
+    hear(&engine, "ja").await;
+    engine.apply(&s);
+    eventually("the first recogniser", || engine.status().recognition.is_some_and(|r| r.name == "Ears")).await;
+    eventually("no language is known", || engine.status().detected_language.is_none()).await;
+    fakes.sound.go_on();
+    eventually("a short line", || done(&engine, 2)).await;
+    assert_eq!(fakes.script.hints.lock().unwrap()[1].language, None, "English was spoken long ago");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn previews_help_where_nobody_writes_along() {
     // The writer does not know the language, for example.
     let (engine, fakes) = drafted(&[Speech(1_600), Gate, Silence(800)], vec![vec![]], &["Where are you?"]);
