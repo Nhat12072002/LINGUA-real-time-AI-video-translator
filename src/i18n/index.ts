@@ -84,6 +84,13 @@ export function plural<const One extends string, const Many extends string>(
   return fill(form ?? english(count === 1 ? one : many), { ...values, count: numbers.format(count) });
 }
 
+/** What stands between two whole sentences. Chinese and Japanese write no space there. */
+export const sentenceGap = () => (/^(zh|ja)/.test(language) ? "" : " ");
+
+/** Puts whole sentences behind each other: `sentences(problem, hint)`. */
+export const sentences = (...parts: readonly (string | false | null | undefined)[]) =>
+  parts.filter(Boolean).join(sentenceGap());
+
 /** A text with elements in it: `rich("Press {keys} to stop.", { keys: <Kbd keys="Esc" /> })`. */
 export function rich<const T extends string>(text: T, values: Readonly<Record<Names<T>, ReactNode>>): ReactNode {
   // Every second part is the name of an element.

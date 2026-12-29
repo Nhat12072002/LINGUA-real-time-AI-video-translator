@@ -1,7 +1,18 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { allLanguages } from "@/test/backend";
-import { interfaceLanguage, msg, onLanguage, plural, rich, setWords, t, tr, useInterfaceLanguage } from ".";
+import {
+  interfaceLanguage,
+  msg,
+  onLanguage,
+  plural,
+  rich,
+  sentences,
+  setWords,
+  t,
+  tr,
+  useInterfaceLanguage,
+} from ".";
 import { fromBackend, setBackendTexts } from "./backend";
 import { chosenLanguage, INTERFACE_LANGUAGES, matchLanguage } from "./languages";
 import { inSentence, nameLanguages, translateName } from "./names";
@@ -37,6 +48,14 @@ describe("the texts", () => {
     expect([1, 3, 5, 21, 1.5].map(lines)).toEqual(["1 строка", "3 строки", "5 строк", "21 строка", "1,5 строки"]);
     setWords("vi", { "{count} lines": "{count} dòng" });
     expect([lines(1), lines(2)]).toEqual(["1 dòng", "2 dòng"]);
+  });
+
+  it("stand behind each other the way the language does it", () => {
+    expect(sentences("No internet.", null, false, "Try again.")).toBe("No internet. Try again.");
+    setWords("ja", {});
+    expect(sentences("接続がありません。", "もう一度お試しください。")).toBe("接続がありません。もう一度お試しください。");
+    setWords("ko", {});
+    expect(sentences("연결이 없습니다.", "다시 시도하세요.")).toBe("연결이 없습니다. 다시 시도하세요.");
   });
 
   it("take elements into a sentence, in the order of the language", () => {
@@ -140,5 +159,17 @@ describe("the sentences of the backend", () => {
     expect(fromBackend("DeepL did not answer: Try again.")).toBe("DeepL không trả lời: Hãy thử lại.");
     expect(fromBackend("This model does not know Vietnamese.")).toBe("Mô hình này không biết tiếng Việt.");
     expect(fromBackend("A sentence that nobody knows.")).toBe("A sentence that nobody knows.");
+  });
+
+  it("are translated when a message and its hint arrive in one text", () => {
+    nameLanguages(allLanguages());
+    setBackendTexts(keys, words);
+    setWords("vi", words);
+    expect(fromBackend("DeepL needs a key. Try again.")).toBe("DeepL cần có khoá. Hãy thử lại.");
+    // The answer of a server is in no list. The hint behind it is.
+    expect(fromBackend("Quota exceeded. See the docs. Try again.")).toBe("Quota exceeded. See the docs. Hãy thử lại.");
+    expect(fromBackend("DeepL did not answer: Quota exceeded. Try again.")).toBe(
+      "DeepL không trả lời: Quota exceeded. Hãy thử lại.",
+    );
   });
 });
