@@ -67,16 +67,26 @@ pub trait SpeechRecognizer: Send + Sync {
 
     async fn transcribe(&self, request: RecognitionRequest, cancel: &CancellationToken) -> AppResult<Recognition>;
 
-    /// Writes along while somebody speaks. `None` when the service needs the whole line first.
-    async fn listen(&self) -> AppResult<Option<Live>> {
-        Ok(None)
+    /// Writes along while somebody speaks. An error means that nothing can be recognised. Whoever only
+    /// misses a draft answers [`Listening::WithoutDraft`].
+    async fn listen(&self) -> AppResult<Listening> {
+        Ok(Listening::WholeLines)
     }
 
     /// Frees memory. The next call to `prepare` or `transcribe` loads again.
     async fn release(&self) {}
 }
 
-/// A recogniser that writes along, see [`SpeechRecognizer::listen`].
+/// The answer to [`SpeechRecognizer::listen`].
+pub enum Listening {
+    /// The service needs the whole line first.
+    WholeLines,
+    Live(Live),
+    /// There should be a draft, but it cannot be written for this reason. The finished lines do not need it.
+    WithoutDraft(AppError),
+}
+
+/// A recogniser that writes along.
 pub struct Live {
     pub writer: Box<dyn LiveRecognizer>,
     /// The text is only for the eyes while somebody speaks. [`SpeechRecognizer::transcribe`]

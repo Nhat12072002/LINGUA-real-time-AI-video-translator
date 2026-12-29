@@ -29,7 +29,7 @@ use crate::recordings::Recordings;
 use crate::speakers::SpeakerTracker;
 use async_trait::async_trait;
 use lingua_audio::capture::{CaptureControl, CaptureStream};
-use lingua_providers::{Live, RecognitionRequest, SpeakerIdentifier, SpeechRecognizer};
+use lingua_providers::{Listening, Live, RecognitionRequest, SpeakerIdentifier, SpeechRecognizer};
 use lingua_types::{
     AppError, AppEvent, AppResult, Capabilities, CaptureInfo, CaptureSource, EngineState, ErrorCode, GlossaryEntry,
     OperatingMode, PreviewState, SegmentLatency, Settings, SpeakerProfile, TranscriptSegment, TranscriptionStatus,
@@ -411,7 +411,7 @@ impl Session {
         if let Some(voice) = voice {
             session.put_voice(voice);
         }
-        let live = recognizer.worker.listen().await?;
+        let live = session.writer(recognizer.worker.listen().await?);
         guard.disarm();
         session.run(stream, detector, live, settings);
         Ok(session)
@@ -541,6 +541,18 @@ impl Session {
                     self.board.problem("The voice is not available", &error);
                     stages.voice = Slot::Broken(error);
                 }
+            }
+        }
+    }
+
+    /// Who writes along. The lines do not need a draft, so when there is none, the user only learns why.
+    fn writer(&self, listening: Listening) -> Option<Live> {
+        match listening {
+            Listening::WholeLines => None,
+            Listening::Live(live) => Some(live),
+            Listening::WithoutDraft(error) => {
+                self.board.problem_once("Instant text is not available", &error);
+                None
             }
         }
     }

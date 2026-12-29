@@ -7,7 +7,7 @@ use lingua_audio::dsp::rms;
 use lingua_audio::playback::{PlayerEvent, VoiceLine};
 use lingua_audio::volume::VolumeTarget;
 use lingua_providers::{
-    Live, LiveRecognizer, Recognition, RecognitionRequest, ShowDraft, SpeakerIdentifier, SpeechRecognizer,
+    Listening, Live, LiveRecognizer, Recognition, RecognitionRequest, ShowDraft, SpeakerIdentifier, SpeechRecognizer,
     SpeechRequest, SpeechStream, SpeechSynthesizer, Token, TranslationRequest, Translator, VoiceDetector,
 };
 use lingua_types::{
@@ -382,6 +382,10 @@ pub struct Script {
     pub dialogue: Mutex<Option<Dialogue>>,
     /// `transcribe` writes the finished lines, although somebody writes along.
     pub is_draft: AtomicBool,
+    /// As long as this is set, nobody can write a draft.
+    pub no_draft: Mutex<Option<AppError>>,
+    /// The next recogniser that should write along is of no use at all.
+    pub refuse_listening: Mutex<Option<AppError>>,
     /// Lines wait to be recognised as long as this is set.
     pub hold_recognition: AtomicBool,
     /// Errors for translations. When it is empty, translation works.
@@ -618,10 +622,16 @@ impl SpeechRecognizer for Worker {
         let text = lock(&self.0.texts).pop_front().unwrap_or_else(|| Ok(format!("This is line {number}.")))?;
         Ok(Recognition { text, language: lock(&self.0.guesses).pop_front(), ..Default::default() })
     }
-    async fn listen(&self) -> AppResult<Option<Live>> {
+    async fn listen(&self) -> AppResult<Listening> {
+        if let Some(error) = lock(&self.0.refuse_listening).take() {
+            return Err(error);
+        }
+        if let Some(error) = &*lock(&self.0.no_draft) {
+            return Ok(Listening::WithoutDraft(error.clone()));
+        }
+        let Some(dialogue) = lock(&self.0.dialogue).take() else { return Ok(Listening::WholeLines) };
         let is_draft = self.0.is_draft.load(Ordering::Relaxed);
-        let dialogue = lock(&self.0.dialogue).take();
-        Ok(dialogue.map(|d| Live { writer: Box::new(FakeWriter::new(d)), is_draft }))
+        Ok(Listening::Live(Live { writer: Box::new(FakeWriter::new(dialogue)), is_draft }))
     }
 }
 

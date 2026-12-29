@@ -1438,6 +1438,49 @@ async fn a_start_does_not_depend_on_who_tells_speakers_apart() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_start_does_not_depend_on_the_instant_text() {
+    let mut s = settings(false);
+    let (engine, fakes) = engine(&[&LINE[..], &[Gate], &LINE[..]].concat(), s.clone());
+    let error = problem(ErrorCode::ModelLoadFailed).with_hint("Close other programs.");
+    *fakes.script.no_draft.lock().unwrap() = Some(error);
+    engine.start().await.unwrap();
+    eventually("a translated line", || done(&engine, 1)).await;
+    let told = || fakes.recorder.notices().into_iter().map(|n| (n.title, n.message.unwrap())).collect::<Vec<_>>();
+    let once = [("Instant text is not available".into(), "ModelLoadFailed happened. Close other programs.".into())];
+    assert_eq!(told(), once);
+
+    // The next recogniser has no draft either, and the user knows that already.
+    s.recognition.service.model = Some("New ears".into());
+    engine.apply(&s);
+    eventually("the other recogniser", || engine.status().recognition.is_some_and(|r| r.name == "New ears")).await;
+    fakes.sound.go_on();
+    eventually("its first line", || done(&engine, 2)).await;
+    assert_eq!(told(), once);
+
+    engine.stop().await;
+    engine.start().await.unwrap();
+    assert_eq!(told().len(), 2, "every session says it once");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recogniser_that_cannot_listen_is_not_used() {
+    let mut s = settings(false);
+    let (engine, fakes) = engine(&[], s.clone());
+    let refuse = || *fakes.script.refuse_listening.lock().unwrap() = Some(problem(ErrorCode::ModelLoadFailed));
+    refuse();
+    assert_eq!(engine.start().await.unwrap_err().code, ErrorCode::ModelLoadFailed);
+    assert_eq!(engine.status().state, EngineState::Failed);
+
+    engine.start().await.unwrap();
+    refuse();
+    s.recognition.service.model = Some("New ears".into());
+    engine.apply(&s);
+    eventually("the reason", || !fakes.recorder.notices().is_empty()).await;
+    assert_eq!(fakes.recorder.notices()[0].title, "The speech recognition was not changed");
+    assert_eq!(engine.status().recognition.unwrap().name, "Ears");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_line_without_a_speaker_says_why() {
     let (engine, fakes) = engine(&[&[Gate], &LINE[..]].concat(), settings(false));
     engine.start().await.unwrap();
