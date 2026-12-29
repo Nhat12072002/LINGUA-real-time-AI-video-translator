@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use lingua_engine::ports::{Service, Services};
 use lingua_local::runtime::{self, LocalRuntime, TranslationJob};
 use lingua_providers::network::is_loopback;
-use lingua_providers::windows_voices::WindowsVoices;
+use lingua_providers::windows_voices::{self, WindowsVoices};
 use lingua_providers::{
     ConnectionConfig, Provider, SpeakerIdentifier, SpeechRecognizer, SpeechSynthesizer, Translator, VoiceDetector,
     registry,
@@ -309,6 +309,7 @@ impl Services for Desk {
     /// Everything else is in memory only as long as somebody uses it.
     async fn release(&self) {
         self.runtime.release().await;
+        windows_voices::release().await;
     }
 }
 
