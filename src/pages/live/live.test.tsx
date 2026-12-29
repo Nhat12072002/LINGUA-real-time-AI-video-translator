@@ -206,6 +206,13 @@ it("shows a dash until something is measured, and marks lines that were given up
   expect(screen.queryByLabelText("Performance")).not.toBeInTheDocument();
 });
 
+it("forgets a deleted session also while the next one is still loading", async () => {
+  await openPage({ state: { status: exampleStatus("starting", { sessionId: null }), segments: [exampleLine()] } });
+  expect(getBackend().lineIds).toHaveLength(1);
+  act(() => forgetSession("s1"));
+  expect(getBackend().lineIds).toHaveLength(0);
+});
+
 it("does not call a time the slowest when single lines took longer", async () => {
   const { backend } = await openPage({ state: { status: exampleStatus("listening") } });
   const recognition = { lastMs: 3200, averageMs: 700, p95Ms: 1400, samples: 60 };

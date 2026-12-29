@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { beforeAll, expect, it } from "vitest";
+import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { dropStrayClicks } from "./click";
 
 beforeAll(dropStrayClicks);
@@ -62,4 +64,25 @@ it("lets a button that stays the same be clicked as fast as one likes", () => {
   render(<Counter />);
   [1, 2, 3].forEach((detail) => click("Larger", detail));
   expect(screen.getByRole("status")).toHaveTextContent("3");
+});
+
+it("counts from the second click when the first one has only closed a menu", async () => {
+  render(
+    <>
+      <Key />
+      <DropdownMenu trigger={<button type="button">More</button>} items={[{ label: "Rename", onSelect: () => {} }]} />
+    </>,
+  );
+  const key = screen.getByText("Remove the key");
+  await userEvent.click(screen.getByText("More"));
+  const press = (target: Element, detail: number) => {
+    fireEvent.pointerDown(target, { button: 0, pointerType: "mouse" });
+    fireEvent.click(target, { detail });
+  };
+  // The open menu keeps the page from taking the click.
+  press(document.documentElement, 1);
+  await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  press(key, 2);
+  press(key, 3);
+  expect(key).toHaveTextContent("Keep the key");
 });

@@ -1,7 +1,7 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Star } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type FormEvent, type ReactNode, useState } from "react";
 import { expect, it, vi } from "vitest";
 import { appError } from "@/test/backend";
 import { routerStore } from "@/stores/router";
@@ -118,7 +118,6 @@ it("clears a search with Escape before the dialog around it closes", async () =>
 });
 
 it("keeps a dialog open when the second click of a double click lands beside it", async () => {
-  vi.useFakeTimers({ toFake: ["performance"] });
   const onOpenChange = vi.fn();
   show(
     <Dialog trigger={<Button>Add</Button>} title="Add a term" onOpenChange={onOpenChange}>
@@ -127,12 +126,30 @@ it("keeps a dialog open when the second click of a double click lands beside it"
   );
   await userEvent.click(screen.getByRole("button", { name: "Add" }));
   const beside = (await screen.findByRole("dialog")).previousElementSibling as Element;
-  await userEvent.click(beside);
+  const click = async (detail: number) => {
+    fireEvent.pointerDown(beside, { button: 0, pointerType: "mouse" });
+    await act(async () => fireEvent.click(beside, { detail }));
+  };
+  // The first one can also have chosen something from a list that hangs over the edge of the dialog.
+  await click(2);
   expect(screen.getByRole("dialog")).toBeInTheDocument();
-  vi.advanceTimersByTime(500);
-  await userEvent.click(beside);
+  await click(1);
   expect(onOpenChange.mock.calls).toEqual([[true], [false]]);
-  vi.useRealTimers();
+});
+
+it("does not send off the form of a dialog with the key that has opened it", async () => {
+  const save = vi.fn((event: FormEvent) => event.preventDefault());
+  show(
+    <Dialog open title="Add a term">
+      <form onSubmit={save}>
+        <Input label="Term" value="cat" onChange={() => {}} />
+        <Button type="submit">Save</Button>
+      </form>
+    </Dialog>,
+  );
+  await waitFor(() => expect(screen.getByRole("textbox", { name: "Term" })).toHaveFocus());
+  await userEvent.keyboard("{Enter>3/}");
+  expect(save).toHaveBeenCalledTimes(1);
 });
 
 it("lets a select hold null as a value", async () => {

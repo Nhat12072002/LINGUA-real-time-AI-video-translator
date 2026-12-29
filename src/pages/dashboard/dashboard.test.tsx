@@ -9,7 +9,7 @@ import { settingsSaved } from "@/stores/settings";
 import { disconnect } from "@/stores/start";
 import { exampleLine, exampleStatus, readySetup, startApp } from "@/test/app";
 import { appError, defaultSettings } from "@/test/backend";
-import type { DownloadState, ServiceState, Session, UsageStatistics } from "@/types";
+import type { Connection, DownloadState, ServiceState, Session, UsageStatistics } from "@/types";
 import DashboardPage from "./index";
 
 beforeEach(() => {
@@ -50,6 +50,22 @@ const usage = (...minutes: number[]): UsageStatistics => ({
     lines: 0,
   })),
 });
+
+const HERE: Connection = {
+  id: "local",
+  kind: "local",
+  name: "This computer",
+  endpoint: null,
+  region: null,
+  timeoutMs: 20_000,
+  maxRetries: 2,
+  models: { recognition: null, translation: null, speech: null },
+  hasKey: false,
+  builtin: true,
+  status: "ready",
+  statusMessage: null,
+  checkedAt: null,
+};
 
 type Options = NonNullable<Parameters<typeof startApp>[0]>;
 
@@ -195,6 +211,14 @@ it("does not claim to translate while the online services wait for the internet"
   await open({ state: { status: exampleStatus("listening", { offline: true }) } });
   expect(screen.getByRole("heading", { name: /Waiting for the internet/ })).toBeInTheDocument();
   expect(screen.queryByText("LINGUA is translating")).not.toBeInTheDocument();
+});
+
+it("does not call a provider ready for a voice that the session has to go on without", async () => {
+  const features = { originalSubtitles: true, translatedSubtitles: true, voice: true };
+  await open({ state: { status: exampleStatus("listening", { features }), connections: [HERE] } });
+  const provider = await screen.findByRole("button", { name: /Recognition, translation and voice/ });
+  expect(provider).toHaveTextContent("Voice not available");
+  expect(provider).not.toHaveTextContent("Ready");
 });
 
 it("opens an earlier session and brings back its languages", async () => {

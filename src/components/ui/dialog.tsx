@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { AlertDialog, Dialog as Radix } from "radix-ui";
-import { type ReactNode, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { isSecondClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { toAppError } from "@/lib/ipc";
 import type { AppError } from "@/types";
@@ -11,9 +12,6 @@ import { FieldBoundary } from "./field";
 const backdrop = "fade-in-0 fixed inset-0 z-40 animate-in bg-backdrop duration-150";
 const sheet =
   "fade-in-0 zoom-in-98 -translate-x-1/2 -translate-y-1/2 fixed top-[calc(50%+20px)] left-1/2 z-40 flex max-h-[calc(100vh-88px)] w-[calc(100vw-48px)] animate-in flex-col rounded-xl bg-popup shadow-popup duration-150 focus-visible:outline-none";
-
-/** The longest time between the two clicks of a double click, as Windows sets it. */
-const DOUBLE_CLICK_MS = 500;
 
 /** The title bar and toasts stay usable while a dialog is open. A click there must not close it. */
 function keepOpen(event: CustomEvent<{ originalEvent: Event }>) {
@@ -26,6 +24,11 @@ function clearSearchFirst(event: KeyboardEvent) {
   const { activeElement } = document;
   const inSearch = activeElement instanceof HTMLInputElement && activeElement.getAttribute("role") === "searchbox";
   if (inSearch && activeElement.value) event.preventDefault();
+}
+
+/** The key that has opened the dialog may still be held down. It must not send off the form in it. */
+function pressOnce(event: ReactKeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && event.target instanceof HTMLInputElement) event.preventDefault();
 }
 
 /** The first field gets the focus, not the close button, which would also show its tooltip. */
@@ -93,7 +96,6 @@ export function Dialog({
   size = "md",
 }: DialogProps) {
   const { remember, onCloseAutoFocus } = useReturnFocus();
-  const openedAt = useRef(0);
   return (
     <Radix.Root open={open} onOpenChange={onOpenChange}>
       {trigger && <Radix.Trigger asChild>{trigger}</Radix.Trigger>}
@@ -101,12 +103,12 @@ export function Dialog({
         <Radix.Overlay className={backdrop} />
         <Radix.Content
           onInteractOutside={(event) => {
-            // The second click of a double click on the button that has opened the dialog.
-            if (performance.now() - openedAt.current < DOUBLE_CLICK_MS) event.preventDefault();
+            // The first one has opened the dialog, or closed a list or a message above it.
+            if (isSecondClick()) event.preventDefault();
             else keepOpen(event);
           }}
+          onKeyDown={pressOnce}
           onOpenAutoFocus={(event) => {
-            openedAt.current = performance.now();
             remember();
             focusContent(event);
           }}
