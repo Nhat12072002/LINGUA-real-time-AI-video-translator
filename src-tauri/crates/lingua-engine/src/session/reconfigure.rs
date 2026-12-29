@@ -213,9 +213,11 @@ async fn change_recognition(session: &Session, settings: &Settings) {
                 session.book().language = LanguageTracker::default();
                 session.board.update(|s| s.detected_language = None);
             }
+            let worker = service.worker.clone();
             let recognition = Arc::new(Recognition { service, breaker: Breaker::default(), language });
             retire(std::mem::replace(&mut session.stages_mut().recognition, recognition));
             session.tell_ears(listen::Command::Write(live));
+            worker.free_others().await;
         }
         // The old provider may go on in the old language, unless the user has just forbidden it.
         Err(error) if settings.privacy.local_only && !session.recognition().service.info.is_local => {

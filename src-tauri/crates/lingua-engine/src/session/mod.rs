@@ -372,7 +372,10 @@ impl Session {
         let quick = sketch::wanted(&session, &settings);
         let (stream, (), (), translation, sketch, voice) = tokio::try_join!(
             session.open_capture(),
-            recognizer.worker.prepare(),
+            async {
+                recognizer.worker.free_others().await;
+                recognizer.worker.prepare().await
+            },
             async {
                 if let Some(identifier) = identifier
                     && let Err(error) = identifier.prepare().await

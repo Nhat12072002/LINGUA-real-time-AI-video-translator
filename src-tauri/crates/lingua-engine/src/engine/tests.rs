@@ -648,6 +648,20 @@ async fn another_recogniser_can_take_over() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_old_recogniser_works_until_the_new_one_has_its_place() {
+    let (engine, fakes) = engine(&[&[Gate], &LINE[..]].concat(), settings(false));
+    engine.start().await.unwrap();
+    fakes.script.hold_memory.store(true, Ordering::Relaxed);
+    hear(&engine, "ja").await;
+    let memory = ["only Ears", "load Ears", "load New ears", "only New ears"];
+    eventually("the memory is freed at the end", || *fakes.script.memory.lock().unwrap() == memory).await;
+    fakes.sound.go_on();
+    eventually("a line from the new recogniser", || done(&engine, 1)).await;
+    assert_eq!(fakes.script.hints.lock().unwrap()[0].language.as_deref(), Some("ja"));
+    fakes.script.hold_memory.store(false, Ordering::Relaxed);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn cloud_recognition_is_never_asked_for_previews() {
     let mut s = settings(false);
     s.recognition.live_preview = true;

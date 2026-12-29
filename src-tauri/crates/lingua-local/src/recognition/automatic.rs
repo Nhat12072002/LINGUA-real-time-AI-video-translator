@@ -77,14 +77,11 @@ impl SpeechRecognizer for AutomaticRecognizer {
         Capabilities { language_detection: detects, ..chosen }
     }
 
-    /// Loads the model for the preferred language and frees the others, which can take a gigabyte each.
+    /// Loads the model for the preferred language.
     async fn prepare(&self) -> AppResult<()> {
         let chosen = self.preferred()?;
         if let Some(opinion) = &self.opinion {
             opinion.reset().await;
-        }
-        for other in self.models.iter().filter(|m| !Arc::ptr_eq(m, chosen)) {
-            other.release().await;
         }
         let writes_along = async {
             // Everything works without it, only later. The reason is in the log already.
@@ -93,6 +90,14 @@ impl SpeechRecognizer for AutomaticRecognizer {
             }
         };
         tokio::join!(chosen.prepare(), writes_along).0
+    }
+
+    /// Frees the models for other languages, which can take a gigabyte each.
+    async fn free_others(&self) {
+        let Ok(chosen) = self.preferred() else { return };
+        for other in self.models.iter().filter(|m| !Arc::ptr_eq(m, chosen)) {
+            other.release().await;
+        }
     }
 
     async fn transcribe(&self, request: RecognitionRequest, cancel: &CancellationToken) -> AppResult<Recognition> {
@@ -182,15 +187,26 @@ mod tests {
         let line = automatic.transcribe(request(2, Some("th")), &CancellationToken::new()).await.unwrap();
         assert_eq!(line.text, "th.");
         assert_eq!(*log.lock().unwrap(), ["load qwen3-asr-0.6b", "qwen3-asr-0.6b auto 1", "qwen3-asr-0.6b th 2"]);
+    }
 
-        // The next session needs another model, so the first one gives its memory back.
-        log.lock().unwrap().clear();
-        automatic.prefer(None);
-        automatic.prepare().await.unwrap();
-        automatic.prefer(Some("th"));
-        automatic.prepare().await.unwrap();
-        let loads: Vec<_> = log.lock().unwrap().iter().filter(|l| l.starts_with("load")).cloned().collect();
-        assert_eq!(loads, ["load cohere-transcribe-2-nano", "load qwen3-asr-0.6b"]);
+    #[tokio::test]
+    async fn a_model_stays_until_nobody_needs_it_any_more() {
+        let (automatic, log) = automatic(&[Cohere, QwenAsr]);
+        let loads = || std::mem::take(&mut *log.lock().unwrap()).into_iter().filter(|l| l.starts_with("load")).count();
+        for language in [None, Some("th")] {
+            automatic.prefer(language);
+            automatic.prepare().await.unwrap();
+            assert_eq!(loads(), 1);
+        }
+        // Whoever got the lines until now can go on with the first model.
+        automatic.models[0].transcribe(request(2, None), &CancellationToken::new()).await.unwrap();
+        assert_eq!(loads(), 0);
+        // After that it gives its memory back.
+        automatic.free_others().await;
+        automatic.models[1].transcribe(request(2, None), &CancellationToken::new()).await.unwrap();
+        assert_eq!(loads(), 0);
+        automatic.models[0].transcribe(request(2, None), &CancellationToken::new()).await.unwrap();
+        assert_eq!(loads(), 1);
     }
 
     #[tokio::test]

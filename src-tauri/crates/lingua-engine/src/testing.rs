@@ -400,6 +400,10 @@ pub struct Script {
     pub refuse_identifier: Mutex<Option<AppError>>,
     /// How often the memory was to be freed.
     pub released: AtomicUsize,
+    /// What the recognisers did with the memory, in this order.
+    pub memory: Mutex<Vec<String>>,
+    /// The recogniser before is busy with its last line as long as this is set.
+    pub hold_memory: AtomicBool,
     /// It takes as long as this is set, because a model is still loading.
     pub hold_release: AtomicBool,
 }
@@ -558,8 +562,15 @@ impl SpeechRecognizer for Worker {
         Capabilities::default()
     }
     async fn prepare(&self) -> AppResult<()> {
+        lock(&self.0.memory).push(format!("load {}", self.1));
         pause(&self.0.loading_ms).await;
         Ok(())
+    }
+    async fn free_others(&self) {
+        lock(&self.0.memory).push(format!("only {}", self.1));
+        while self.0.hold_memory.load(Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
     }
     async fn transcribe(&self, request: RecognitionRequest, _: &CancellationToken) -> AppResult<Recognition> {
         if request.preview {

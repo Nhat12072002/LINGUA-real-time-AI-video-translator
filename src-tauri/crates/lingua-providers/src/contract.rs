@@ -61,6 +61,10 @@ pub trait SpeechRecognizer: Send + Sync {
         Ok(())
     }
 
+    /// Frees what only other recognisers of the same provider need. Call this when they get no more lines,
+    /// because with the next one they would load it again.
+    async fn free_others(&self) {}
+
     async fn transcribe(&self, request: RecognitionRequest, cancel: &CancellationToken) -> AppResult<Recognition>;
 
     /// Writes along while somebody speaks. `None` when the service needs the whole line first.
