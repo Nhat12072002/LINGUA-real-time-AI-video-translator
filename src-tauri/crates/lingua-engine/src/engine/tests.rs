@@ -2117,6 +2117,65 @@ async fn measurements_arrive_every_second() {
     assert_eq!(metrics.network, lingua_types::NetworkState::NotNeeded);
 }
 
+/// More than a capture keeps for somebody who does not listen.
+const TOO_MUCH: Take = Silence(20_000);
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_user_learns_once_that_sound_was_lost() {
+    let (engine, fakes) = engine(&[Gate, TOO_MUCH], settings(false));
+    let is_busy = |busy| fakes.script.hold_listening.store(busy, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    is_busy(true);
+    fakes.sound.go_on();
+    eventually("a notice", || !fakes.recorder.notices().is_empty()).await;
+    let notice = fakes.recorder.notices().remove(0);
+    assert_eq!(notice.title, "LINGUA did not hear everything");
+    let message = "Some words may be missing, because the computer was too busy. \
+                   Choose a faster speech model, or close other programs that keep the computer busy.";
+    assert_eq!(notice.message.as_deref(), Some(message));
+    is_busy(false);
+
+    // Another source is lost in the same way.
+    *fakes.sound.takes.lock().unwrap() = vec![Gate, TOO_MUCH];
+    let mut s = settings(false);
+    s.audio.source = CaptureSource::Microphone { device_id: None };
+    engine.apply(&s);
+    eventually("the other source", || source(&engine) == s.audio.source).await;
+    is_busy(true);
+    fakes.sound.go_on();
+    let control = engine.session().unwrap().capture_control().unwrap();
+    eventually("more sound is lost", || !control.lost().is_zero()).await;
+    let looks = fakes.recorder.metrics().len();
+    eventually("LINGUA has seen it", || fakes.recorder.metrics().len() > looks + 1).await;
+    assert_eq!(fakes.recorder.notices().len(), 1);
+    is_busy(false);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sound_that_is_lost_just_before_the_end_is_reported() {
+    let (engine, fakes) = engine(&[Gate, TOO_MUCH], settings(false));
+    engine.start().await.unwrap();
+    eventually("a measurement, so the next one is a second away", || !fakes.recorder.metrics().is_empty()).await;
+    fakes.script.hold_listening.store(true, Ordering::Relaxed);
+    fakes.sound.go_on();
+    let control = engine.session().unwrap().capture_control().unwrap();
+    eventually("sound is lost", || !control.lost().is_zero()).await;
+    fakes.script.hold_listening.store(false, Ordering::Relaxed);
+    engine.stop().await;
+    assert_eq!(fakes.recorder.notices().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_misses_the_sound_from_before_the_session() {
+    let (engine, fakes) = engine(&[], settings(false));
+    fakes.sound.early_blocks.store(600, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    let control = engine.session().unwrap().capture_control().unwrap();
+    assert!(!control.lost().is_zero(), "nothing was lost, so this test proves nothing");
+    eventually("a measurement", || !fakes.recorder.metrics().is_empty()).await;
+    assert_eq!(fakes.recorder.notices().len(), 0);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_memory_is_free_when_nobody_needs_the_models() {
     let mut s = settings(false);

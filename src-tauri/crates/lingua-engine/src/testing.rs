@@ -140,6 +140,8 @@ pub struct FakeSound {
     on_event: Mutex<Option<OnEvent>>,
     /// Error for the next attempt to capture.
     pub refuse: Mutex<Option<AppError>>,
+    /// So many blocks are heard before the engine knows that the source is open.
+    pub early_blocks: AtomicUsize,
     pub opened: Mutex<Vec<CaptureSource>>,
     pub played: Arc<Mutex<Vec<Played>>>,
     /// The speeds that lines got while they were spoken.
@@ -195,7 +197,9 @@ impl Sound for FakeSound {
         let takes = std::mem::take(&mut *lock(&self.takes));
         let (running, gate, live) = (self.running.clone(), self.gate.clone(), self.live.clone());
         let at_gate = self.at_gate.clone();
+        let early_blocks = self.early_blocks.load(Ordering::Relaxed);
         CaptureStream::spawn(move |mut out, control, ready| {
+            (0..early_blocks).for_each(|_| out.audio(vec![0.1; 512]));
             ready.send(Ok(info.clone()));
             running.fetch_add(1, Ordering::Relaxed);
             // The engine ignores what it hears before the session starts.
@@ -348,10 +352,13 @@ impl Drop for FakeVolume {
     }
 }
 
-struct LoudnessDetector;
+struct LoudnessDetector(Arc<Script>);
 
 impl VoiceDetector for LoudnessDetector {
     fn is_speech(&mut self, frame: &[f32]) -> bool {
+        while self.0.hold_listening.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         rms(frame) > 0.01
     }
     fn reset(&mut self) {}
@@ -360,6 +367,8 @@ impl VoiceDetector for LoudnessDetector {
 /// Providers that answer from a script.
 #[derive(Default)]
 pub struct Script {
+    /// The analysis of the sound stands still as long as this is set.
+    pub hold_listening: AtomicBool,
     /// Answers for finished lines. When it is empty, lines are numbered.
     pub texts: Mutex<VecDeque<AppResult<String>>>,
     /// What the recogniser says about the language of the finished lines. When it is empty, nothing.
@@ -561,7 +570,7 @@ impl Services for FakeServices {
         own.map_or_else(|| self.service(worker, "Voice", &settings.dubbing.service.connection_id, settings), Ok)
     }
     fn voice_detector(&self, _: &Settings) -> AppResult<Box<dyn VoiceDetector>> {
-        Ok(Box::new(LoudnessDetector))
+        Ok(Box::new(LoudnessDetector(self.0.clone())))
     }
     fn speaker_identifier(&self, _: &Settings) -> Option<Arc<dyn SpeakerIdentifier>> {
         Some(Arc::new(Worker(self.0.clone(), "Memory".into())))

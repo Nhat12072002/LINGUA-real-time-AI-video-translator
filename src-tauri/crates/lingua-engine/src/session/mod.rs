@@ -61,6 +61,8 @@ const VOICE_LIMIT: Duration = Duration::from_millis(if cfg!(test) { 500 } else {
 const MAX_LINES: usize = 5_000;
 /// What LINGUA plays echoes in the room for a moment.
 const ECHO_MS: i64 = 300;
+/// What the user can do when the computer has too much work.
+const LESS_WORK: &str = "Choose a faster speech model, or close other programs that keep the computer busy.";
 
 pub(crate) struct Session {
     pub id: String,
@@ -85,7 +87,7 @@ pub(crate) struct Session {
     stages: RwLock<Stages>,
     /// The error that ended the session.
     failure: watch::Sender<Option<AppError>>,
-    capture: Mutex<Option<Arc<CaptureControl>>>,
+    capture: Mutex<monitor::Capture>,
     ears: Mutex<Option<std::sync::mpsc::Sender<listen::Command>>>,
     /// Session time until which the voice of LINGUA is in the air.
     speaking_until_ms: AtomicI64,
@@ -361,7 +363,7 @@ impl Session {
                 voice: Slot::Off,
             }),
             failure: watch::Sender::new(None),
-            capture: Mutex::new(None),
+            capture: Mutex::default(),
             ears: Mutex::new(None),
             speaking_until_ms: AtomicI64::new(0),
             sample_until_ms: AtomicI64::new(0),
@@ -473,9 +475,9 @@ impl Session {
         chosen.filter(|id| !is_replaced && sound.is_connected(id)).or_else(|| sound.default_playback())
     }
 
-    /// A new capture was opened.
+    /// A new capture was opened, or the open one hears something else.
     fn capture_changed(&self, info: CaptureInfo, control: Arc<CaptureControl>) {
-        *self.capture.lock().unwrap_or_else(|e| e.into_inner()) = Some(control);
+        self.capture().follow(control);
         self.board.update(|s| s.capture = Some(info));
         if let Slot::On(voice) = self.voice() {
             voice.capture_changed();
@@ -483,7 +485,7 @@ impl Session {
     }
 
     pub fn capture_control(&self) -> Option<Arc<CaptureControl>> {
-        self.capture.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.capture().control.clone()
     }
 
     pub fn settings(&self) -> Arc<Settings> {
@@ -558,6 +560,10 @@ impl Session {
 
     pub fn stats(&self) -> MutexGuard<'_, Stats> {
         self.stats.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn capture(&self) -> MutexGuard<'_, monitor::Capture> {
+        self.capture.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn record(&self) -> MutexGuard<'_, lingua_types::Session> {
@@ -737,8 +743,7 @@ impl Session {
             return;
         }
         self.stats().dropped_lines += lost as u32;
-        let error = AppError::new(ErrorCode::Timeout, "Some lines were skipped.")
-            .with_hint("Choose a faster speech model, or close other programs that keep the computer busy.");
+        let error = AppError::new(ErrorCode::Timeout, "Some lines were skipped.").with_hint(LESS_WORK);
         self.board.problem("LINGUA cannot keep up", &error);
     }
 

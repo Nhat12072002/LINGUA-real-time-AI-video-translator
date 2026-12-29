@@ -79,12 +79,21 @@ impl Board {
 
     /// Reports an error, but not once per line while the problem lasts.
     pub fn problem(&self, title: &str, error: &AppError) {
+        self.report(title, error, REPEAT_NOTICE);
+    }
+
+    /// Reports an error only once per session, because LINGUA goes on and the user has heard the advice.
+    pub fn problem_once(&self, title: &str, error: &AppError) {
+        self.report(title, error, Duration::MAX);
+    }
+
+    /// `pause` is the time in which the same problem is not reported again.
+    fn report(&self, title: &str, error: &AppError, pause: Duration) {
         if error.is_cancelled() {
             return;
         }
         let key = (title.to_owned(), error.code);
-        let repeated =
-            self.lock().noticed.insert(key, Instant::now()).is_some_and(|last| last.elapsed() < REPEAT_NOTICE);
+        let repeated = self.lock().noticed.insert(key, Instant::now()).is_some_and(|last| last.elapsed() < pause);
         if !repeated {
             self.events.event(AppEvent::Notice { notice: Notice::from_error(title, error) });
         }
@@ -177,5 +186,25 @@ mod tests {
         board.problem("Translation failed", &AppError::new(ErrorCode::Timeout, "No answer."));
         board.problem("Translation failed", &AppError::cancelled());
         assert_eq!(events.notices().len(), 2);
+    }
+
+    #[test]
+    fn some_problems_are_reported_once_per_session() {
+        let events = Arc::new(Recorder::default());
+        let board = Board::new(events.clone());
+        let busy = AppError::new(ErrorCode::Timeout, "The computer was too busy.");
+        let count = |title| events.notices().iter().filter(|notice| notice.title == title).count();
+        let twice = || {
+            for _ in 0..2 {
+                board.problem("A line is late", &busy);
+                board.problem_once("Words are missing", &busy);
+                // The next time is much later.
+                board.lock().noticed.values_mut().for_each(|last| *last -= REPEAT_NOTICE);
+            }
+            [count("A line is late"), count("Words are missing")]
+        };
+        assert_eq!(twice(), [2, 1]);
+        board.reset();
+        assert_eq!(twice(), [4, 2]);
     }
 }

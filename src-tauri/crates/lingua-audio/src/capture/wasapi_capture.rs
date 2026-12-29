@@ -103,6 +103,20 @@ fn find(source: &CaptureSource, processes: &ProcessTable) -> AppResult<CaptureSo
     Ok(CaptureSource::Application { process_id, executable: executable.clone(), name: name.clone() })
 }
 
+/// Stands in for all applications when Windows does not let LINGUA hear them, whatever the reason is.
+fn default_device() -> CaptureInfo {
+    CaptureInfo {
+        source: CaptureSource::System,
+        label: "Default playback device".into(),
+        excludes_own_voice: false,
+        warning: Some(
+            "LINGUA cannot leave its own voice out of what it hears. \
+             Send the translated voice to another device to avoid an echo."
+                .into(),
+        ),
+    }
+}
+
 struct Open {
     info: CaptureInfo,
     client: AudioClient,
@@ -127,17 +141,12 @@ impl Open {
                 let started = AudioClient::new_application_loopback_client(own, false)
                     .map_err(|e| wasapi_error(e, "opening the capture of all applications"))
                     .and_then(|client| Self::start(client, info("All applications".into(), true), None));
-                started.or_else(|_| {
-                    // Windows before version 2004 has no process loopback.
+                started.or_else(|error| {
+                    let reason = error.full_text();
+                    tracing::warn!(reason, "all applications cannot be heard, the default playback device is tried");
                     let client = AudioClient::new_default_device_client(Direction::Render)
                         .map_err(|e| wasapi_error(e, "opening the default playback device"))?;
-                    let mut info = info("Default playback device".into(), false);
-                    info.warning = Some(
-                        "This Windows version cannot exclude LINGUA's own voice from the capture. \
-                         Send the translated voice to another device to avoid an echo."
-                            .into(),
-                    );
-                    Self::start(client, info, None)
+                    Self::start(client, default_device(), None)
                 })
             }
             CaptureSource::Application { process_id, name, .. } => {
@@ -297,6 +306,15 @@ mod tests {
         let closed = find(&vlc(50), &table(&[(1, 0, "explorer.exe")])).unwrap_err();
         assert_eq!(closed.code, ErrorCode::ApplicationNotFound);
         assert_eq!(find(&CaptureSource::System, &processes).unwrap(), CaptureSource::System);
+    }
+
+    #[test]
+    fn a_device_that_stands_in_for_all_applications_warns_of_an_echo() {
+        let CaptureInfo { source, excludes_own_voice, warning, .. } = default_device();
+        assert_eq!((source, excludes_own_voice), (CaptureSource::System, false));
+        let warning = warning.unwrap();
+        assert!(warning.contains("another device to avoid an echo"), "{warning}");
+        assert!(!warning.contains("Windows"), "the version of Windows is not the reason: {warning}");
     }
 
     #[test]
