@@ -78,8 +78,8 @@ Download one of these two from the **[releases page](https://github.com/Nhat1207
 
 | | File | What it does |
 | --- | --- | --- |
-| **Setup** | `LINGUA_0.2.0_x64-setup.exe` | Installs LINGUA for your Windows account, with an entry in the Start menu |
-| **Portable** | `LINGUA_0.2.0_x64-portable.zip` | Needs no installation. Unpack the folder and open `LINGUA.exe` in it |
+| **Setup** | `LINGUA_0.3.0_x64-setup.exe` | Installs LINGUA for your Windows account, with an entry in the Start menu |
+| **Portable** | `LINGUA_0.3.0_x64-portable.zip` | Needs no installation. Unpack the folder and open `LINGUA.exe` in it |
 
 > [!NOTE]
 > The program is not signed with a paid certificate, so Windows may show "Windows protected your PC" at the first start. **More info** and then **Run anyway** opens it.
@@ -370,7 +370,7 @@ An AI has written the translations of the interface, and no native speaker has c
 | Problem | Reason and solution |
 | --- | --- |
 | No subtitles although a video plays | Look at the level meter on the live page. When it does not move, check that the player is not muted and that *Listen to* names the right source. To hear only the translation, choose *Mute* under *Original sound* instead of muting the player. If the meter still does not move, the program may protect its sound from capture, and LINGUA receives silence. Another program can help, for example a browser instead of a store app. |
-| The subtitles are gone, or were hidden by accident | Press `Ctrl+Shift+H`. Or switch on *Live Translator › Subtitle window › Show the subtitle window* in the column on the right. Or right-click the LINGUA icon beside the clock and choose *Show subtitles*. Versions after 0.2.0 also name the keys for a few seconds when you press **Hide subtitles**, with an **Undo** button, and the live page offers to show the window again. |
+| The subtitles are gone, or were hidden by accident | Press `Ctrl+Shift+H`. Or switch on *Live Translator › Subtitle window › Show the subtitle window* in the column on the right. Or right-click the LINGUA icon beside the clock and choose *Show subtitles*. When you press **Hide subtitles**, the window names the keys for a few seconds and offers **Undo**, and the live page offers to show the window again. |
 | There are subtitles, but no translation | The video probably speaks your language already, so there is nothing to translate. The live page then says "Already in Vietnamese", for example. To read another language, choose it as your language on the live page. |
 | Subtitles come late | Choose *Fast* in *Settings › Performance*. In *Settings › Advanced*, install the quick translation for your language, and for the spoken one if that is not English. With 16 GB of memory or more, install Nemotron 3.5 Streaming as well. Close programs that need the whole processor. |
 | The voice falls behind | Speech in one language can take longer than in another. Leave *Catch up* on, or choose a faster voice in the voice library. |

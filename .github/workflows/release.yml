@@ -1,6 +1,6 @@
 # Checks LINGUA, builds it on a clean computer of GitHub and publishes it.
 #
-# A tag such as v0.2.0 makes a release with the setup program, the portable folder and their checksums.
+# A tag such as v0.3.0 makes a release with the setup program, the portable folder and their checksums.
 # GitHub adds the source code of the tag by itself.
 # A branch ci/… does everything except publishing, to try a change of this file. The files stay with the run for a week.
 name: Release
