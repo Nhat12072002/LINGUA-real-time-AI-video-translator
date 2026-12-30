@@ -176,7 +176,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null, l
       }
       if (!isMissing(id)) return { ...state, optionalModels: extra };
       const name = data.localModels.find((model) => model.id === id)?.name ?? id;
-      const problem = appError("model_not_installed", `${name} is not installed.`, "Download it in the setup.");
+      const problem = appError("model_not_installed", `${name} is not installed.`);
       return { ...state, ready: false, problem, missingModels: [id], optionalModels: extra };
     };
     const { recognition, translation, dubbing } = settings;

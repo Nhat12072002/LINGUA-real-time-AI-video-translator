@@ -51,9 +51,9 @@ const withStar = (voice: Voice): Voice => {
   return favorite === undefined ? voice : { ...voice, favorite };
 };
 
-/** The voices of this computer are called after their sound: "Calm (F1)". All others have a name of their own. */
+/** The voices of this computer are called after their sound: "Calm (F1)". A server that names none has a "Default". */
 const named = (voice: Voice): Voice =>
-  voice.connectionId === "local" ? { ...voice, name: fromBackend(voice.name) } : voice;
+  voice.connectionId === "local" || voice.name === "Default" ? { ...voice, name: fromBackend(voice.name) } : voice;
 
 async function load(refresh: boolean): Promise<void> {
   latest += 1;

@@ -33,7 +33,9 @@ interface Job {
 const nameOf = ({ name, isLocal }: ActiveService) => (isLocal ? fromBackend(name) : name);
 
 function describe(service: ActiveService): string {
-  const { model, isLocal } = service;
+  const { isLocal } = service;
+  // "Quick translation" is no product.
+  const model = isLocal ? fromBackend(service.model) : service.model;
   const provider = nameOf(service);
   if (isLocal) return model ? t("{provider}, {model}", { provider, model }) : provider;
   return model ? t("{provider}, {model} (cloud)", { provider, model }) : t("{provider} (cloud)", { provider });

@@ -54,7 +54,7 @@ function State({ model }: { model: LocalModel }) {
       <span className="inline-flex items-center gap-1.5 text-ink-2 [&_svg]:size-3.5">
         {download.state !== "queued" && <Spinner />}
         {loading
-          ? t("{percent} %", { percent: Math.floor((download.downloadedBytes / download.totalBytes) * 100) })
+          ? t("{percent}%", { percent: Math.floor((download.downloadedBytes / download.totalBytes) * 100) })
           : describeDownload(download)}
       </span>
     );

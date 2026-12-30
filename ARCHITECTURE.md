@@ -250,6 +250,7 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 | `reset_overlay_position` | | |
 | `set_overlay_locked` | `locked` | |
 | `hide_overlay` | | |
+| `set_overlay_goodbye` | `goodbye: boolean` | |
 | `set_overlay_mouse_area` | `area: MouseArea \| null` | |
 | `open_folder` | `folder: "data" \| "models" \| "logs"` | |
 | `open_url` | `url` | |
@@ -262,8 +263,9 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 - `pause_shortcuts` is for the field that records new keys: known ones would do their work instead of reaching the page.
 - `open_url` accepts only the addresses that LINGUA itself shows: pages of the providers and the models, and the speech settings of Windows. Explorer opens them. A browser that LINGUA starts would be one of its child processes, and LINGUA does not listen to those.
 - `hide_overlay` switches the subtitles off while a session runs. Without a session it only closes the window, so the next session shows subtitles again. The shortcut for the window follows the same rule. Without a session it shows the window for a few seconds, or closes it again.
+- After a click on the eye, the window says for 6 seconds which keys bring the subtitles back, and only then calls `hide_overlay`. Meanwhile it has reported `set_overlay_goodbye(true)`: the shortcut then sends `lingua:stay` to the window, and the subtitles stay.
 - `set_overlay_mouse_area` names the part of the subtitle window that needs the mouse. Everywhere else the mouse reaches the video below.
-- The overlay window may call only `bootstrap`, `update_settings` (only the section `subtitles`), `set_overlay_locked`, `hide_overlay` and `set_overlay_mouse_area`.
+- The overlay window may call only `bootstrap`, `update_settings` (only the section `subtitles`), `set_overlay_locked`, `hide_overlay`, `set_overlay_goodbye` and `set_overlay_mouse_area`.
 
 ## Interface
 

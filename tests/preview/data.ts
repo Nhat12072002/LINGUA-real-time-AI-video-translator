@@ -49,7 +49,7 @@ export const setupWithoutModels: SetupStatus = {
   recognition: {
     ...setup.recognition,
     ready: false,
-    problem: appError("model_not_installed", "The speech model is not installed.", "Download it in the setup."),
+    problem: appError("model_not_installed", "Speech recognition on this computer needs a model that is not installed yet."),
     missingModels: ["cohere-transcribe-2-nano"],
   },
   translation: {
@@ -309,7 +309,7 @@ export const liveLines: TranscriptSegment[] = [
   dialogueLine(10, {
     translatedText: null,
     translationStatus: "failed",
-    error: "The translation service did not answer in time.",
+    error: "DeepL did not answer in time.",
   }),
   dialogueLine(11, { translatedText: null, translationStatus: "translating" }),
   dialogueLine(12, {
@@ -344,11 +344,11 @@ export const stateLines: TranscriptSegment[] = (
   [
     {},
     { translatedText: "Tôi nói là tôi sẽ quay lại mà.", translationStatus: "edited", voiceStatus: "played" },
-    { translatedText: null, translationStatus: "failed", error: "The translation service did not answer in time." },
+    { translatedText: null, translationStatus: "failed", error: "DeepL did not answer in time." },
     { sourceLanguage: "vi", originalText: "Ngọn hải đăng vẫn sáng.", translatedText: null, translationStatus: "skipped" },
-    { originalText: "", translatedText: null, transcriptionStatus: "failed", translationStatus: "skipped", sourceLanguage: null, speakerId: null, error: "The speech model did not answer." },
+    { originalText: "", translatedText: null, transcriptionStatus: "failed", translationStatus: "skipped", sourceLanguage: null, speakerId: null, error: "OpenAI did not answer in time." },
     { voiceStatus: "skipped" },
-    { voiceStatus: "failed", error: "The voice service rejected the request." },
+    { voiceStatus: "failed", error: "ElevenLabs refused the request." },
     { voiceStatus: "generating" },
     { voiceStatus: "ready" },
     { voiceStatus: "playing" },

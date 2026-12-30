@@ -26,7 +26,7 @@ function Pack({ pack, language, chosen }: PackProps) {
   const active = !pack.installed && isActive(download);
   const percent =
     active && download.state === "downloading" && download.totalBytes > 0
-      ? t("{percent} %", { percent: Math.floor((download.downloadedBytes / download.totalBytes) * 100) })
+      ? t("{percent}%", { percent: Math.floor((download.downloadedBytes / download.totalBytes) * 100) })
       : null;
   const size = formatBytes(pack.downloadBytes);
   const name = fromBackend(pack.name);

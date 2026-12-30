@@ -12,7 +12,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 
 /** Where a text for people stands, besides whole sentences: the calls, the fields and the lists. */
 const SHOWN = [
-  /\b(AppError::(new|internal)|with_hint|with_key_advice|Notice::\w+|notice|problem|report)\(/,
+  /\b(AppError::(new|internal)|with_hint|with_key_advice|Notice::\w+|notice|problem(_once)?|report)\(/,
   // These put their argument into an error or into the description of the audio source.
   /\b(audio_error|bad|disk_error|info|missing|not_offered|(or_)?not_found|unusable|wasapi_error|windows_error)\(/,
   /\b(accent: |(description|detail|hint|label|message|summary|title|warning)(:| \+?=) )(Some\(|format!\()+$/,
