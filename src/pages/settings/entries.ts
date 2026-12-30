@@ -73,7 +73,7 @@ const WORDS = {
     "Stay on screen": msg("hold duration time##search words"),
   },
   shortcuts: {
-    "Start or stop translating": msg("keys hotkey##search words"),
+    "Start or stop translating": msg("keys hotkey listening##search words"),
     "Next mode": msg("keys hotkey##search words"),
     "Original subtitles on or off": msg("keys hotkey dual##search words"),
     "Show or hide the subtitle window": msg("keys hotkey overlay##search words"),

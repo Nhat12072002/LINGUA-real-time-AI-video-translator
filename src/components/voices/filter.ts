@@ -65,8 +65,19 @@ function isFound(voice: Voice, query: string, provider: string | undefined): boo
   if (gender === "female" && words.includes("male")) return false;
   // The words of the backend also count in English.
   const facts = [provider, description, accent, age, ...tags];
-  const translated = facts.map((fact) => fromBackend(fact));
-  return matches(words.join(" "), name, providerName, age && ageName(age), ...facts, ...translated);
+  const texts = [name, providerName, age && ageName(age), ...facts, ...facts.map((fact) => fromBackend(fact))];
+  return !asksForOther(gender, words, texts) && matches(words.join(" "), ...texts);
+}
+
+/**
+ * Whether the query names the other gender in the language of LINGUA. In Vietnamese that is "nam", which without its
+ * accents is also in "nằm" and "Vietnamese". A female voice "miền Nam", from the south, has it as a word of its own.
+ */
+function asksForOther(gender: Gender, words: readonly string[], texts: readonly (string | null | undefined)[]): boolean {
+  const other = gender === "female" ? genderName("male") : gender === "male" ? genderName("female") : null;
+  if (!other || !words.includes(fold(other))) return false;
+  const written = (text: string) => text.normalize("NFC").toLowerCase();
+  return !texts.some((text) => text && written(text).split(/[^\p{L}\p{M}]+/u).includes(written(other)));
 }
 
 export interface VoiceChoices {
