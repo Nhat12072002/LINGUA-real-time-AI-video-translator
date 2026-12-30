@@ -8,6 +8,7 @@ import { disconnect, start } from "@/stores/start";
 import { exampleStatus, startApp } from "@/test/app";
 import { appError, emptyBootstrap, mockBackend } from "@/test/backend";
 import type { ActiveService } from "@/types";
+import { version } from "../../package.json";
 import { App } from "./App";
 import { describePrivacy } from "./CaptureIndicator";
 import { PageBoundary } from "./PageBoundary";
@@ -43,16 +44,16 @@ it("opens every page from the sidebar", async () => {
 it("shows the version beside the settings, or in their tooltip when there is room only for icons", async () => {
   await startApp();
   const { unmount } = render(<Sidebar />, { wrapper: TooltipProvider });
-  expect(screen.getByText("Version 0.2.0")).toBeVisible();
+  expect(screen.getByText(`Version ${version}`)).toBeVisible();
   expect(screen.getByRole("button", { name: "Open settings" })).toBeVisible();
   unmount();
 
   const wide = window.matchMedia;
   vi.spyOn(window, "matchMedia").mockImplementation((media) => ({ ...wide(media), matches: media.includes("max-width") }));
   render(<Sidebar />, { wrapper: TooltipProvider });
-  expect(screen.queryByText("Version 0.2.0")).not.toBeInTheDocument();
-  act(() => screen.getByRole("button", { name: "Open settings, version 0.2.0" }).focus());
-  expect(await screen.findByRole("tooltip")).toHaveTextContent("Open settings, version 0.2.0");
+  expect(screen.queryByText(`Version ${version}`)).not.toBeInTheDocument();
+  act(() => screen.getByRole("button", { name: `Open settings, version ${version}` }).focus());
+  expect(await screen.findByRole("tooltip")).toHaveTextContent(`Open settings, version ${version}`);
 });
 
 it("says on every page what it listens to, and stops with one click", async () => {

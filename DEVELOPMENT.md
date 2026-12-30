@@ -170,7 +170,7 @@ In `npm run preview:ui`, `&language=vi` shows a page in Vietnamese, and `&langua
 
 1. Add a line to `INTERFACE_LANGUAGES` in `src/i18n/languages.ts`.
 2. Write `src/i18n/locales/<code>.json`. A text with a number gets an object with the plural forms of the language, such as `{ "one": "…", "other": "…" }`.
-3. Look at every page: `node scripts/screenshots.mjs --language <code>`. Some languages need more room than English.
+3. Look at every page: `node scripts/screenshots.mjs --language <code> --page all --out pictures`. Some languages need more room than English.
 4. Add the language to `nsis.languages` in `src-tauri/tauri.bundle.conf.json` if the setup program knows it.
 
 ### Add a command
@@ -220,8 +220,8 @@ Close LINGUA before you build, because Windows does not replace a program that i
 3. When everything is merged into `main`, push a tag with that version:
 
    ```powershell
-   git tag -a v0.2.0 -m "LINGUA 0.2.0"
-   git push origin v0.2.0
+   git tag -a v0.3.0 -m "LINGUA 0.3.0"
+   git push origin v0.3.0
    ```
 
 GitHub then runs all tests, builds the setup program and the portable folder on a clean computer, starts the program, and installs, starts and removes it with the setup program. When everything has passed, it publishes the files with their checksums, the source code and the changes of that version ([release.yml](.github/workflows/release.yml)). A branch `ci/…` does the same without publishing.

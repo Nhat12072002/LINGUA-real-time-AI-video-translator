@@ -4,7 +4,7 @@ Read this first when you continue work on LINGUA. It says what exists, what was 
 
 ## State
 
-Version 0.2.0, December 2026. All phases of the plan are finished.
+Version 0.3.0, December 2026. All phases of the plan are finished.
 
 | Phase | Content | State |
 | --- | --- | --- |
@@ -25,6 +25,7 @@ Version 0.2.0, December 2026. All phases of the plan are finished.
 - **Voices**: 32 local voices for 33 of the 48 languages, and the voices of Windows, OpenAI, ElevenLabs, Google Cloud, Azure and compatible servers. One can be chosen for each language and, where a language has several, for each speaker, with samples, speed, pitch and volume.
 - **Subtitles**: a window above all others, which can be moved, resized, locked and clicked through, with styles, original and translation.
 - **Afterwards**: history, search, corrections, names for speakers, new translations and voices for single lines, export as SRT, WebVTT and text.
+- **Interface**: 16 languages. A check in the tests finds texts without a translation, also those that the backend writes.
 - **Control**: setup with four steps, shortcuts that work everywhere, icon beside the clock, performance panel with measured numbers, tables that compare the providers, privacy settings.
 - **Failures**: a missing voice, a lost network, a wrong key, a removed sound device or a crash of the program lose neither the original text nor the volume of the other programs.
 
@@ -32,6 +33,7 @@ Version 0.2.0, December 2026. All phases of the plan are finished.
 
 - **Cloud providers were tested only against simulated servers** that follow their documentation. Nobody has used a paid account yet.
 - **The voices were checked by a recogniser, not by ear.** It understood every line. How pleasant a voice is, only a listener can say.
+- **An AI has translated the interface.** Nobody who grew up with one of the languages has read all of its texts yet.
 - **The programs are not signed**, so Windows warns when somebody downloads them.
 - **Nonstop speech costs accuracy, most of all in *Fast*.** LINGUA cuts it into short lines so that nobody has to wait, and the recogniser hears less context then. *Balanced* and *Accurate* recognise such a line together with the one before it, which leaves 6.1 % wrong words in Vietnamese and in English instead of 8.1 % and 6.9 %. In *Fast* that would take too long.
 - **The quick packs see one line at a time.** In *Fast* and *Balanced* they also write the finished line of many pairs, such as English into Vietnamese, so a pronoun can be wrong there. *Accurate* gives every line to the large model, which reads the lines before.
@@ -51,7 +53,7 @@ Nothing of the plan is open. These steps would help most:
 2. Let people who speak the language listen to the voices, Vietnamese first.
 3. Sign the programs.
 4. Choose a licence for the repository.
-5. Offer the interface in other languages, Vietnamese first.
+5. Let native speakers read the interface, one language after the other.
 6. A streaming recogniser as good as Cohere Transcribe would make the final text as quick as the live text.
 
 ## Next concrete action

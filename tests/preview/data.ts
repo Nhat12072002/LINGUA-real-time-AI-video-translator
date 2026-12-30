@@ -584,8 +584,9 @@ export const voices: Voice[] = [
   voice("local", "piper-vi-vais1000/vais1000", "VAIS1000", "Piper Vietnamese", { gender: "female", languages: ["vi"], accent: "Northern", description: "Vietnamese voice with a northern accent. Needs little computing power.", tags: ["fast"], modelId: "piper-vi-vais1000", license: "CC-BY-4.0", installed: false }),
   voice("windows", "vi-VN-An", "Microsoft An", "Windows", { gender: "male", languages: ["vi"], description: null, favorite: true }),
   voice("windows", "en-US-Zira", "Microsoft Zira", "Windows", { gender: "female", languages: ["en"], accent: "American" }),
-  voice("openai", "coral", "Coral", "OpenAI", { gender: "female", description: "Warm and friendly.", tags: ["conversational"] }),
-  voice("openai", "onyx", "Onyx", "OpenAI", { gender: "male", description: "Deep and cinematic.", tags: ["deep", "cinematic"] }),
+  // OpenAI tells nothing about its voices but their names.
+  voice("openai", "marin", "Marin", "OpenAI", { description: "Recommended by OpenAI for the best quality." }),
+  voice("openai", "onyx", "Onyx", "OpenAI", {}),
   voice("elevenlabs", "xK9d", "Nguyễn Hoàng Phương – kể chuyện miền Bắc", "ElevenLabs", { gender: "female", languages: ["vi", "en"], accent: "Northern", age: "old", description: "Giọng kể chuyện ấm áp, truyền cảm.", tags: ["narrator", "soft"], styles: ["calm", "sad", "excited"] }),
 ];
 

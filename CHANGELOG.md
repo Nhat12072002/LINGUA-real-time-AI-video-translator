@@ -2,6 +2,33 @@
 
 What changed for people who use LINGUA. The version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.3.0
+
+### In your language
+
+- LINGUA itself is available in 16 languages: Vietnamese, English, Chinese (simplified and traditional), Japanese, Korean, Thai, Indonesian, Malay, Hindi, French, German, Spanish, Portuguese, Italian and Russian. It starts in the language of Windows, and *Settings › General › Display language* changes it at once. When you read your subtitles in one of these languages, the Dashboard offers it.
+- The translation reaches everything that LINGUA says: errors and hints, the descriptions of models and voices, the tools of the subtitle window, and the menu beside the clock. Dates, numbers and the names of languages follow as well.
+- The setup program speaks the language of Windows, if it is one of 12 of them.
+
+An AI has translated these texts and checked them, but nobody who grew up with the language has read all of them yet. If something sounds wrong, tell us in an issue.
+
+### Easier to use
+
+- When you hide the subtitles in their own window, it tells you for a few seconds which keys bring them back, with an **Undo** button. The live page offers to show them again as well.
+- When a video already speaks your language, the live page says that there is nothing to translate, and offers another language.
+- *Live text* in the measured times says how long a word takes from the speaker to the screen while a line is still spoken.
+- The version is also visible while the sidebar shows only icons.
+- Many texts say more plainly what they mean, because several readers misread them. *Live text* is now the only name of what was called "Live preview" and "Instant text", and the comparison of the providers has an *Early start* where it said "Streaming".
+
+### Fixed
+
+- Words that were lost because the computer was too busy went missing without a trace. LINGUA now says so, and what helps.
+- A model for live text that cannot be loaded is reported. Before, the text only came later.
+- The measured time of a translation also counts quick drafts, and the delay of the subtitles is measured only where there is a translation.
+- An exported file has its name and the names of its speakers in the language of the interface, and messages with numbers write them the way your language does.
+- *Context* says when the quick models ignore earlier lines.
+- ElevenLabs sends the time of every word with each line, and LINGUA keeps them in every mode.
+
 ## 0.2.0
 
 After the update, press **Download** in the card *LINGUA can be faster* on the Dashboard. Most of the new speed comes with a few more models. If you use the Vietnamese voice VAIS1000, download it again, because it has a new file. Version 0.1.0 does not start any more afterwards, because it cannot read the new database.
