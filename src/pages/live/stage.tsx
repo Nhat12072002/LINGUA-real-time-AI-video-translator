@@ -175,7 +175,7 @@ function Resting() {
       detail={<Privacy>{describeSource(source)}</Privacy>}
     >
       {keys && (
-        <p className="ml-auto flex shrink-0 items-center gap-2 text-ink-3 text-xs">
+        <p className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 text-right text-ink-3 text-xs">
           {rich("{keys} works in every program", { keys: <Kbd keys={keys} /> })}
         </p>
       )}
