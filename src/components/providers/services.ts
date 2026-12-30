@@ -39,13 +39,23 @@ const LISTS = { and: "conjunction", or: "disjunction" } as const;
 export function joinWords(words: readonly string[], list: keyof typeof LISTS | "plain" = "and"): string {
   const language = interfaceLanguage();
   if (list === "plain") return words.join(/^(zh|ja)/.test(language) ? "、" : ", ");
-  if (list === "and" && language === "th") {
-    // The "and" of Thai has no spaces around it and would run into names such as "DeepL". Its "or" has them.
-    const parts = new Intl.ListFormat("th", { type: "disjunction" }).formatToParts(words);
-    return parts.map(({ type, value }) => (type === "literal" ? value.replace("หรือ", "และ") : value)).join("");
+  if (!/^(zh|th)/.test(language)) {
+    // American English has a comma before the "and".
+    return new Intl.ListFormat(language === "en" ? "en-GB" : language, { type: LISTS[list] }).format(words);
   }
-  // American English has a comma before the "and".
-  return new Intl.ListFormat(language === "en" ? "en-GB" : language, { type: LISTS[list] }).format(words);
+  // Chinese and Thai write no spaces, but the texts of LINGUA have one beside Latin letters. Otherwise "and" would run
+  // into names such as "DeepL". The "and" of Thai also leaves out the commas before it, which its "or" has.
+  const isThai = language === "th";
+  const latin = /[A-Za-z0-9()]/;
+  return new Intl.ListFormat(language, { type: isThai ? "disjunction" : LISTS[list] })
+    .formatToParts(words)
+    .map(({ type, value }, index, parts) => {
+      if (type !== "literal" || !/\p{L}/u.test(value)) return value;
+      const before = latin.test(parts[index - 1]?.value.at(-1) ?? "") ? " " : "";
+      const after = latin.test(parts[index + 1]?.value.at(0) ?? "") ? " " : "";
+      return before + (isThai && list === "and" ? "และ" : value.trim()) + after;
+    })
+    .join("");
 }
 
 /** "recognition, translation and voice" */
