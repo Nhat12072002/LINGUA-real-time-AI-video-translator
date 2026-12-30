@@ -579,8 +579,8 @@ const voice = (connectionId: string, voiceId: string, name: string, providerName
 });
 
 export const voices: Voice[] = [
-  voice("local", "F1", "Calm (F1)", "This computer", { gender: "female", age: "middle_aged", description: "Calm and composed, with a slightly low tone. Suits instructions and professional narration.", tags: ["calm", "composed"], modelId: "supertonic-3", favorite: true }),
-  voice("local", "M2", "Deep (M2)", "This computer", { gender: "male", age: "middle_aged", description: "Deep and robust, calm and serious. Suits documentaries and formal content.", tags: ["deep", "serious"], modelId: "supertonic-3" }),
+  voice("local", "F1", "Calm (F1)", "This computer", { gender: "female", age: "middle-aged", description: "Calm and composed, with a slightly low tone. Suits instructions and professional narration.", tags: ["calm", "composed"], modelId: "supertonic-3", favorite: true }),
+  voice("local", "M2", "Deep (M2)", "This computer", { gender: "male", age: "middle-aged", description: "Deep and robust, calm and serious. Suits documentaries and formal content.", tags: ["deep", "serious"], modelId: "supertonic-3" }),
   voice("local", "piper-vi-vais1000/vais1000", "VAIS1000", "Piper Vietnamese", { gender: "female", languages: ["vi"], accent: "Northern", description: "Vietnamese voice with a northern accent. Needs little computing power.", tags: ["fast"], modelId: "piper-vi-vais1000", license: "CC-BY-4.0", installed: false }),
   voice("windows", "vi-VN-An", "Microsoft An", "Windows", { gender: "male", languages: ["vi"], description: null, favorite: true }),
   voice("windows", "en-US-Zira", "Microsoft Zira", "Windows", { gender: "female", languages: ["en"], accent: "American" }),

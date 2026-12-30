@@ -2,18 +2,21 @@
  * Mounts the real application on sample data. The address chooses what is shown:
  * `?scenario=running&page=live&theme=light`, with `sessionId` or `section` where the page takes one.
  * `&language=vi` translates it, and `&language=marked` puts every translated text between ⟦ and ⟧, so that a text
- * that was forgotten stands out.
+ * that was forgotten stands out. `await showLanguage("de")` in the console changes it without loading the page again.
  * `?scenario=running&page=overlay` shows the subtitle window over a drawn film.
  * Without a scenario there is a list to choose from, `?gallery` shows the building blocks
  * and `?gallery=voices` the voice parts.
  */
 import { createRoot } from "react-dom/client";
+import { showLanguage } from "@/i18n/load";
 import { appStore } from "@/stores/backend";
 import { navigate, type PageName, type Route, SETTINGS_SECTIONS } from "@/stores/router";
 import { installPreviewBackend } from "./backend";
 import { markTexts } from "./marked";
 import { isScenario, SCENARIOS } from "./scenarios";
 import "./preview.css";
+
+Object.assign(window, { showLanguage });
 
 const PAGES: PageName[] = ["dashboard", "live", "voices", "history", "studio", "glossary", "settings", "setup"];
 const params = new URLSearchParams(window.location.search);
