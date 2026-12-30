@@ -25,6 +25,11 @@
     overflow-wrap: break-word;
   }
 
+  /* Lines of a dialogue in these languages have no spaces where a row could end. */
+  :root:lang(ko) :is(:lang(ja), :lang(zh), :lang(yue)) {
+    word-break: normal;
+  }
+
   :root:lang(ja) {
     word-break: auto-phrase;
   }
