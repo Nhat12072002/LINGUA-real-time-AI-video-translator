@@ -174,8 +174,10 @@ describe("another display language", () => {
       setBackendTexts(Object.keys(words), words);
       setWords("de", words);
     });
+    const settings = defaultSettings();
+    settings.general.interfaceLanguage = "de";
     const languages = [{ code: "th", name: "Thai", nativeName: "ไทย" }] as Bootstrap["languages"];
-    const { send } = await open({ ...running(), languages });
+    const { send } = await open({ ...running(), settings, languages });
     await send(status("failed", null, appError("unsupported_language", "Nano does not understand Thai.")));
     expect(screen.getByRole("alert")).toHaveTextContent("Nano versteht kein Thailändisch.");
   });
