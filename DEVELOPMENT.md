@@ -170,7 +170,7 @@ In `npm run preview:ui`, `&language=vi` shows a page in Vietnamese, and `&langua
 
 1. Add a line to `INTERFACE_LANGUAGES` in `src/i18n/languages.ts`.
 2. Write `src/i18n/locales/<code>.json`. A text with a number gets an object with the plural forms of the language, such as `{ "one": "…", "other": "…" }`.
-3. Look at every page: `node scripts/screenshots.mjs --language <code>`. Some languages need more room than English.
+3. Look at every page: `node scripts/screenshots.mjs --language <code> --page all --out pictures`. Some languages need more room than English.
 4. Add the language to `nsis.languages` in `src-tauri/tauri.bundle.conf.json` if the setup program knows it.
 
 ### Add a command

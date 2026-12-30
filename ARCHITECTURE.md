@@ -240,7 +240,7 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 | `update_speaker` | `id`, `patch: SpeakerPatch` | `SpeakerProfile` |
 | `add_speaker` | `sessionId`, `name` | `SpeakerProfile` |
 | `render_export` | `sessionId`, `options: ExportOptions` | `string` |
-| `export_session` | `sessionId`, `options: ExportOptions`, `kind` (name of the format in the window that asks for a file name) | path, or `null` when cancelled |
+| `export_session` | `sessionId`, `options: ExportOptions`, `kind` (name of the format in the window that asks for a file name), `title` (of the session, for the file name) | path, or `null` when cancelled |
 | `statistics` | | `UsageStatistics` |
 | `list_glossary` | | `GlossaryEntry[]` |
 | `save_glossary_entry` | `input: GlossaryInput` | `GlossaryEntry` |
