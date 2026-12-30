@@ -111,9 +111,9 @@ export function VoiceFilters({ voices, value, onChange, className }: VoiceFilter
             </Row>
           )}
           {choices.genders.length > 0 && (
-            <Row label={t("Voice")}>
+            <Row label={t("Voice##of a woman or a man")}>
               <Select
-                label={t("Voice")}
+                label={t("Voice##of a woman or a man")}
                 value={gender}
                 onChange={(next) => change({ gender: next })}
                 options={[

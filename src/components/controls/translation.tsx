@@ -64,7 +64,8 @@ export function TranslationStyleSetting({ compact }: CompactProps) {
 /** The most lines that a translator reads along. The model on this computer looks at no more than six. */
 const MAX_LINES = { local: 6, others: 20 };
 
-const lines = (count: number) => (count === 0 ? t("None") : plural(count, "{count} line", "{count} lines"));
+const lines = (count: number) =>
+  count === 0 ? t("None##earlier lines") : plural(count, "{count} line", "{count} lines");
 
 export function ContextLinesSetting({ compact }: CompactProps) {
   const [{ contextLines, service }, setTranslation] = useSection("translation");

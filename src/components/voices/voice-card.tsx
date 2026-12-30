@@ -207,7 +207,7 @@ function VoiceDetails({ voice, language }: { voice: Voice; language: string }) {
       </div>
       <dl className="flex flex-col gap-2.5">
         <Fact name={t("From")}>{isHere ? t("{source}. Works without internet.", { source }) : source}</Fact>
-        {facts.length > 0 && <Fact name={t("Voice")}>{joinWords(facts, "plain")}</Fact>}
+        {facts.length > 0 && <Fact name={t("Voice##of a woman or a man")}>{joinWords(facts, "plain")}</Fact>}
         {voice.tags.length > 0 && <Fact name={t("Traits")}>{joinWords(voice.tags.map(toWords), "plain")}</Fact>}
         {voice.styles.length > 0 && (
           <Fact name={t("Speaking styles")}>{joinWords(voice.styles.map(toWords), "plain")}</Fact>

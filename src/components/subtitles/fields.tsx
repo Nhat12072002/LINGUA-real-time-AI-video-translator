@@ -57,7 +57,7 @@ const pixels = (value: number) => t("{pixels} px", { pixels: formatNumber(value)
 const percent = (value: number) => t("{percent}%", { percent: value });
 const seconds = (value: number) =>
   value === 0
-    ? t("None")
+    ? t("None##seconds to wait")
     : t("{seconds} s", { seconds: value.toLocaleString(interfaceLanguage(), { minimumFractionDigits: 1 }) });
 
 export const FontSizeSetting = ({ compact }: CompactProps) => (
@@ -72,7 +72,7 @@ export const OutlineWidthSetting = () => (
     min={0}
     max={6}
     step={0.5}
-    format={(value) => (value === 0 ? t("None") : pixels(value))}
+    format={(value) => (value === 0 ? t("None##outline") : pixels(value))}
   />
 );
 
@@ -86,7 +86,7 @@ export const BackgroundOpacitySetting = ({ compact }: CompactProps) => (
     max={100}
     step={5}
     unit={0.01}
-    format={(value) => (value === 0 ? t("None") : percent(value))}
+    format={(value) => (value === 0 ? t("None##background") : percent(value))}
   />
 );
 

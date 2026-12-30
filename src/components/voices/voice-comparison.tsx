@@ -138,7 +138,7 @@ function Table({ voices, language, text, onChange }: TableProps) {
         return provider && (provider.isLocal ? t("On this computer") : t("On a server"));
       },
     ],
-    [t("Voice"), (voice) => genderName(voice.gender)],
+    [t("Voice##of a woman or a man"), (voice) => genderName(voice.gender)],
     [t("Age"), (voice) => voice.age && ageName(voice.age)],
     [t("Accent"), (voice) => fromBackend(voice.accent)],
     [t("Sounds"), (voice) => words(voice.tags.map(toWords))],
