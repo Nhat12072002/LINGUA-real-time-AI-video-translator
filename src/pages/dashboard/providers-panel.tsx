@@ -84,7 +84,7 @@ function Row({ connection, jobs }: { connection: Connection; jobs: readonly Serv
         <ProviderMark kind={connection.kind} name={connection.name} className="size-8" />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-medium">{connectionName(connection)}</span>
-          <span className="block truncate text-ink-3 text-xs">
+          <span className="block text-pretty text-ink-3 text-xs">
             {jobs.length > 0 ? capitalize(nameJobs(jobs)) : t("Not in use")}
           </span>
         </span>

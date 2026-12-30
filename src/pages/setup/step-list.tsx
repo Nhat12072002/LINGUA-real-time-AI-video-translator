@@ -39,7 +39,7 @@ export function StepList<T extends string>({ steps, current, onChange }: StepLis
               <span className="block font-medium text-ink-2 group-hover:text-ink group-aria-[current=step]:text-ink">
                 {label}
               </span>
-              <span className={cn("block truncate text-xs", open ? "text-warning" : "text-ink-3")}>{summary}</span>
+              <span className={cn("block text-pretty text-xs", open ? "text-warning" : "text-ink-3")}>{summary}</span>
             </span>
           </button>
         </li>

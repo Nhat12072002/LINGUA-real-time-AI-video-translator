@@ -32,6 +32,10 @@ interface Job {
 /** The backend has named "This computer". The other names belong to products or come from the user. */
 const nameOf = ({ name, isLocal }: ActiveService) => (isLocal ? fromBackend(name) : name);
 
+/** The same in as few letters as the language allows. */
+const shortNameOf = (service: ActiveService) =>
+  service.isLocal && service.name === "This computer" ? t("This computer##in a narrow place") : nameOf(service);
+
 function describe(service: ActiveService): string {
   const { isLocal } = service;
   // "Quick translation" is no product.
@@ -93,21 +97,25 @@ function Details({ jobs, connection }: { jobs: Job[]; connection: ReturnType<typ
             type="button"
             aria-label={t("{service}: {state}", { service: tr(label), state })}
             onClick={() => navigate({ page: "settings", section })}
-            className="flex h-7 min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs transition-colors duration-150 hover:bg-hover"
+            className="flex min-h-7 min-w-0 items-center gap-2 rounded-md px-2 py-0.5 text-left text-xs transition-colors duration-150 hover:bg-hover"
           >
             <StatusDot tone={tone} className="size-1.5" />
             <span className="min-w-18.5 shrink-0 text-ink-2">{tr(label)}</span>
-            <span className="min-w-0 flex-1 truncate">
-              {tone === "warning" && <span className="text-warning">{t("Needs setup")}</span>}
-              {tone !== "warning" && (provider ? nameOf(provider) : <span className="text-ink-3">{state}</span>)}
-            </span>
+            {tone === "warning" ? (
+              // Two short lines rather than half a word.
+              <span className="min-w-0 flex-1 text-pretty text-warning">{t("Needs setup")}</span>
+            ) : (
+              <span className="min-w-0 flex-1 truncate">
+                {provider ? shortNameOf(provider) : <span className="text-ink-3">{state}</span>}
+              </span>
+            )}
             {tone !== "warning" && provider && !provider.isLocal && <Cloud className="size-3 shrink-0 text-ink-3" aria-hidden />}
           </button>
         </Tooltip>
       ))}
-      <div className="mt-1 flex h-7 items-center gap-2 border-line border-t px-2 pt-1 text-ink-2 text-xs">
+      <div className="mt-1 flex min-h-7 items-center gap-2 border-line border-t px-2 pt-1 text-ink-2 text-xs">
         <StatusDot tone={error ? "warning" : connection.tone} className="size-1.5" />
-        <span className="flex-1 truncate">{error ? t("Providers could not be checked") : connection.text}</span>
+        <span className="min-w-0 flex-1 text-pretty">{error ? t("Providers could not be checked") : connection.text}</span>
         {error && <IconButton icon={RotateCw} size="sm" label={fromBackend(error.message)} onClick={() => void refresh()} />}
       </div>
     </div>

@@ -51,7 +51,7 @@ export function SettingsSearch() {
       label={t("Search settings")}
       shouldFilter={false}
       loop
-      className="relative w-64"
+      className="relative w-72"
       onBlur={(event) => !event.currentTarget.contains(event.relatedTarget) && setOpen(false)}
     >
       <Search className="pointer-events-none absolute top-2.25 left-2.5 size-4 text-ink-3" aria-hidden />
@@ -66,7 +66,7 @@ export function SettingsSearch() {
         onKeyDown={(event) => event.key === "Escape" && setQuery("")}
         placeholder={t("Search settings")}
         aria-expanded={showList}
-        className={cn(controlLook, "h-8.5 w-full rounded-md pr-16 pl-8.5 text-sm")}
+        className={cn(controlLook, "h-8.5 w-full rounded-md pr-16 pl-8.5 text-sm placeholder:text-ellipsis")}
       />
       {!query && <Kbd keys="Ctrl+F" className="pointer-events-none absolute top-1.75 right-2" />}
       <Command.List

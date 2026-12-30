@@ -19,7 +19,7 @@ const ROW_HEIGHT = 54;
 const HEAD_HEIGHT = 38;
 /** The date is the first thing to go in a narrow window. */
 const COLUMNS =
-  "grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_104px_196px_36px_60px] items-center gap-4 px-5 min-[1120px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_104px_204px_84px_36px_60px]";
+  "grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_104px_212px_36px_60px] items-center gap-4 px-5 min-[1120px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_104px_216px_84px_36px_60px]";
 const ONLY_WIDE = "hidden min-[1120px]:block";
 
 const HEADS: { key: SortKey; label: Message; className?: string }[] = [
@@ -304,7 +304,7 @@ const Row = memo(function Row({ entry, index, start, tabbable, marked, onFocus, 
           </span>
         )}
       </div>
-      <div role="gridcell" className="truncate text-ink-2 text-xs">
+      <div role="gridcell" className="line-clamp-2 text-pretty text-ink-2 text-xs">
         {kindLabel(kind)}
       </div>
       <div role="gridcell" className="flex min-w-0 items-center gap-1.5 text-ink-2 text-xs">

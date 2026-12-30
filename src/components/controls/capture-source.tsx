@@ -169,13 +169,15 @@ export function CaptureSourcePicker({ label, className }: { label?: string; clas
         title={warning ?? undefined}
         className={cn(
           controlLook,
-          "@container flex h-8.5 w-full min-w-0 items-center gap-2 rounded-md pr-2.5 pl-3 text-left text-sm",
+          "flex h-8.5 w-full min-w-0 items-center gap-2 rounded-md pr-2.5 pl-3 text-left text-sm",
+          // A container has no width of its own, and in a bar the name decides how wide the button is.
+          !label && "@container",
           className,
         )}
       >
         <span className="flex shrink-0 text-ink-2 [&_svg]:size-4">{shown.icon}</span>
         <span className="min-w-0 flex-1 truncate">{shown.label}</span>
-        {source.type === "microphone" && (
+        {source.type === "microphone" && !label && (
           // In a narrow place the name is more useful, and the icon says the same.
           <Badge tone="warning" className="hidden @xs:inline-flex">
             {t("Microphone")}

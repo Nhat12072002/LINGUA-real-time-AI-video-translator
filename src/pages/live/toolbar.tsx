@@ -18,8 +18,9 @@ export function Toolbar({ showMode }: { showMode: boolean }) {
   const [features, setFeatures] = useSection("features");
   return (
     <div role="group" aria-label={t("Translation")} className="flex shrink-0 flex-wrap items-center gap-3">
-      <LanguagePair className="max-w-112 grow-3 basis-78" />
-      <CaptureSourcePicker label={t("Listen to")} className="w-auto max-w-64 grow basis-40" />
+      {/* The names decide how wide the lists are. The mode takes the next line when they need its place. */}
+      <LanguagePair className="min-w-78 max-w-112 grow-3 [&>[role=combobox]]:w-auto [&>[role=combobox]]:flex-auto" />
+      <CaptureSourcePicker label={t("Listen to")} className="w-auto min-w-40 max-w-64 grow" />
       {showMode && (
         <SegmentedControl
           label={t("Mode")}

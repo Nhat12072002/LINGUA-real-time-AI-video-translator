@@ -105,7 +105,7 @@ export function SettingRow({
       </div>
       <div className={cn("flex min-w-0 items-center", stacked
             ? "w-full"
-            : "max-w-1/2 shrink-0 justify-end has-[[role=combobox],[role=slider],input,textarea]:w-64",
+            : "max-w-1/2 shrink-0 justify-end has-[[role=combobox],[role=slider],input,textarea]:w-64 has-[[role=radiogroup]]:max-w-2/3",
         )}>
         <FieldProvider ids={ids}>{children}</FieldProvider>
       </div>

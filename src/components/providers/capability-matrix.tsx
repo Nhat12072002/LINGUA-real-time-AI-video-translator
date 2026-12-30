@@ -46,7 +46,8 @@ export function CapabilityMatrix({ service: fixed }: { service?: ServiceKind }) 
       {!fixed && (
         <SegmentedControl label={t("Job")} value={service} options={views} onChange={setChosen} className="self-start" />
       )}
-      <div className="overflow-x-auto">
+      {/* "relative" keeps the words for screen readers inside, or the whole page could be moved sideways. */}
+      <div className="relative overflow-x-auto">
         <table className="w-full border-separate border-spacing-0 text-xs">
           <thead>
             <tr className="align-bottom text-ink-2">

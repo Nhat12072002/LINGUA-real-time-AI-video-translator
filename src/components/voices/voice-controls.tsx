@@ -133,13 +133,14 @@ export function VoiceControls({ compact, language: wanted }: VoiceControlsProps)
 
   if (compact) {
     return (
-      <div className="flex min-w-0 flex-col gap-1">
+      // The names decide how wide their column is, and the sliders of all rows begin at the same place.
+      <div className="grid min-w-0 grid-cols-[fit-content(7rem)_minmax(0,1fr)] gap-x-2 gap-y-1">
         {controls.map(({ name, description, control }) => (
           <CompactRow key={name} name={name} description={description}>
             {control}
           </CompactRow>
         ))}
-        <div className="mt-1 flex min-w-0 items-center gap-2">
+        <div className="col-span-2 mt-1 flex min-w-0 items-center gap-2">
           {voice?.installed && <VoicePreviewButton voice={voice} language={language} />}
           <p className="min-w-0 flex-1 truncate text-ink-2 text-xs">{voice?.installed ? voice.name : ""}</p>
           <IconButton
@@ -186,8 +187,8 @@ export function VoiceControls({ compact, language: wanted }: VoiceControlsProps)
 function CompactRow({ name, description, children }: { name: string; description: string; children: ReactNode }) {
   const ids = useFieldIds(true, false);
   return (
-    <div className="grid min-h-8 grid-cols-[68px_minmax(0,1fr)] items-center gap-2 [&_output]:min-w-13!">
-      <label id={ids.labelId} htmlFor={ids.id} title={description} className="truncate text-ink-2 text-xs">
+    <div className="col-span-2 grid min-h-8 grid-cols-subgrid items-center [&_output]:min-w-13!">
+      <label id={ids.labelId} htmlFor={ids.id} title={description} className="min-w-17 truncate text-ink-2 text-xs">
         {name}
       </label>
       <span id={ids.helpId} hidden>

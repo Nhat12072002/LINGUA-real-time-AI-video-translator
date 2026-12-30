@@ -42,7 +42,7 @@ function Privacy({ children }: { children?: string | false }) {
   return (
     <span className="flex min-w-0 items-start gap-1.5" title={text}>
       <Icon className={cn("mt-0.5 size-3.5 shrink-0", services.offline && "text-warning")} aria-hidden />
-      <span className="line-clamp-2 min-w-0">{sentences(children, text)}</span>
+      <span className="line-clamp-3 min-w-0">{sentences(children, text)}</span>
     </span>
   );
 }

@@ -85,7 +85,7 @@ export const VoiceCard = memo(function VoiceCard({
 
       <div className="mt-3 flex flex-1 flex-col gap-2">
         {voice.description && (
-          <p dir="auto" className="line-clamp-2 text-pretty text-ink-2 text-xs">
+          <p dir="auto" className="line-clamp-3 text-pretty text-ink-2 text-xs">
             {fromBackend(voice.description)}
           </p>
         )}
