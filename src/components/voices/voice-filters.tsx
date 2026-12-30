@@ -65,7 +65,7 @@ export function VoiceFilters({ voices, value, onChange, className }: VoiceFilter
         onChange={(language) => change({ language, accent: null })}
         none={anyLanguage}
         supported={spoken}
-        className="w-40 min-[1120px]:w-48"
+        className="w-44 min-[1120px]:w-48"
       />
       <Button
         icon={Star}

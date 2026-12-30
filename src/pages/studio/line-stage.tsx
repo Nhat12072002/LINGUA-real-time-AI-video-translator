@@ -42,7 +42,7 @@ export function LineStage({ line, speakers, width }: LineStageProps) {
       </div>
       <figcaption className="flex min-h-7 items-center justify-between gap-3 text-ink-2 text-xs tabular-nums">
         {line ? t("{start} to {end}", { start: formatClock(line.startMs), end: formatClock(line.endMs) }) : ""}
-        <Button variant="ghost" size="sm" className="-mr-2" onClick={() => showTab("appearance")}>
+        <Button variant="ghost" size="sm" onClick={() => showTab("appearance")}>
           {t("Change the look")}
         </Button>
       </figcaption>

@@ -19,7 +19,7 @@ const ROW_HEIGHT = 54;
 const HEAD_HEIGHT = 38;
 /** The date is the first thing to go in a narrow window. */
 const COLUMNS =
-  "grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_104px_212px_36px_60px] items-center gap-4 px-5 min-[1120px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_104px_216px_84px_36px_60px]";
+  "grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_104px_220px_36px_60px] items-center gap-4 px-5 min-[1120px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_104px_220px_96px_36px_60px]";
 const ONLY_WIDE = "hidden min-[1120px]:block";
 
 const HEADS: { key: SortKey; label: Message; className?: string }[] = [
@@ -163,7 +163,8 @@ export function GlossaryTable({ entries, sorting, onSort, marked, actions }: Glo
               className={className}
             />
           ))}
-          <span role="columnheader" className="text-ink-2 text-xs">
+          {/* The actions beside it have no visible name, so a longer word may reach into their column. */}
+          <span role="columnheader" className="whitespace-nowrap text-ink-2 text-xs">
             {t("In use")}
           </span>
           <span role="columnheader">

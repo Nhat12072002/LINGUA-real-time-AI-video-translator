@@ -86,7 +86,7 @@ export default function HistoryPage({ sessionId }: RouteParams<"history">) {
               onOpen={open}
               opensOnMove
               onKeyDown={onListKey}
-              className="w-70 shrink-0 border-line border-r"
+              className="w-72 shrink-0 border-line border-r min-[1120px]:w-80"
             />
             <section aria-label={t("Session")} className="min-w-0 flex-1">
               {selected !== null && (

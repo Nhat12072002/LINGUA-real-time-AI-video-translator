@@ -77,7 +77,7 @@ export function StartCard({ sessions }: { sessions: readonly Session[] | undefin
             <TotalProgress sum={sum} />
           </div>
         )}
-        <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-x-6 gap-y-3">
+        <div className="grid grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)] gap-x-6 gap-y-3">
           <div className="min-w-0">
             {/* Both controls have names of their own. */}
             <p aria-hidden className="mb-1.5 font-medium">
@@ -158,7 +158,7 @@ function PlaybackDevice() {
     ? t("Playing on {device}, the voice on {other}", { device: standard.name, other: output.name })
     : t("Playing on {device}", { device: standard.name });
   return (
-    <span title={text} className="line-clamp-1">
+    <span title={text} className="line-clamp-2">
       {text}
     </span>
   );

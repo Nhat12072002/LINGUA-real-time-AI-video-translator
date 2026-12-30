@@ -274,7 +274,7 @@ export function ServiceChoice({ service }: ServiceChoiceProps) {
                     <span className="wrap-anywhere min-w-0 font-medium">{connectionName(connection)}</span>
                     <PlaceBadge kind={connection.kind} local={isLocal(connection, provider)} />
                   </span>
-                  <span className={cn("mt-0.5 block text-pretty text-ink-2 text-xs", !selected && "line-clamp-2")}>
+                  <span className={cn("mt-0.5 block text-pretty text-ink-2 text-xs", !selected && "line-clamp-3")}>
                     {blocked
                       ? t("Not allowed: your privacy settings keep everything on this computer.")
                       : fromBackend(provider.summary)}

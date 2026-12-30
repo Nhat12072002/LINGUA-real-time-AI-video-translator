@@ -27,7 +27,7 @@ export function Input({ value, onChange, label, start, end, className, id, ref, 
         type="text"
         autoComplete="off"
         spellCheck={false}
-        className={cn(controlLook, "h-8.5 w-full rounded-md px-3 text-sm", start && "pl-8.5", end && "pr-9")}
+        className={cn(controlLook, "h-8.5 w-full rounded-md px-3 text-sm placeholder:text-ellipsis", start && "pl-8.5", end && "pr-9")}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         {...field}
