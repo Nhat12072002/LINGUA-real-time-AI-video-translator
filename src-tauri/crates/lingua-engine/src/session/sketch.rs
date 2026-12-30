@@ -107,6 +107,7 @@ fn write(session: &Session, sequence: i64, request: &TranslationRequest, transla
     let is_free = line.translation_status != TranslationStatus::Translating;
     let is_done = is_complete && is_free && !translated.is_empty() && is_final(session, request);
     let delay_ms = (session.clock.now_ms() - line.end_ms).max(0) as u32;
+    let translation_ms = started.elapsed().as_millis() as u32;
 
     book.drafts.insert(sequence, request.text.clone());
     let line = session.change_in(&mut book, sequence, |l| {
@@ -114,7 +115,7 @@ fn write(session: &Session, sequence: i64, request: &TranslationRequest, transla
         l.target_language = request.target_language.clone();
         if is_done {
             l.translation_status = TranslationStatus::Done;
-            l.latency.translation_ms = Some(started.elapsed().as_millis() as u32);
+            l.latency.translation_ms = Some(translation_ms);
         } else if is_free {
             l.translation_status = TranslationStatus::Draft;
         }
@@ -128,6 +129,7 @@ fn write(session: &Session, sequence: i64, request: &TranslationRequest, transla
     drop(book);
     // A line that is still being spoken is completed when it ends.
     if let Some(line) = line.filter(|_| is_done && !is_open) {
+        session.stats().translation.record(translation_ms);
         session.stats().subtitle_delay.record(delay_ms);
         translate::complete(session, &line);
     }

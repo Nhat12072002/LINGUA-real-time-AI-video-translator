@@ -378,6 +378,7 @@ export const metrics: EngineMetrics = {
   recognition: stage(310),
   translation: stage(940),
   voice: { lastMs: null, averageMs: null, p95Ms: null, samples: 0 },
+  liveText: stage(380),
   subtitleDelay: stage(1420),
   voiceDelay: { lastMs: null, averageMs: null, p95Ms: null, samples: 0 },
   audioBufferMs: 240,

@@ -18,6 +18,17 @@ export const speakerName = (speaker: Pick<SpeakerProfile, "name" | "number">) =>
 export const useLanguage = (code: string | null): Language | undefined =>
   useBackend((backend) => (code === null ? undefined : backend.languages.find((language) => language.code === code)));
 
+/**
+ * Whether words can appear while somebody still speaks. A cloud service gets only whole lines. A running session tells
+ * who recognises them, and without one the last check does.
+ */
+export const useHasLiveText = (): boolean =>
+  useBackend(({ settings, setup, status }) => {
+    const { originalSubtitles, translatedSubtitles } = status.features;
+    const service = status.recognition ?? setup.status?.recognition.provider;
+    return settings.recognition.livePreview && (originalSubtitles || translatedSubtitles) && service?.isLocal !== false;
+  });
+
 /** The name of a connection. A deleted one has no name any more. */
 export const useProviderName = (connectionId: string): string =>
   useBackend((backend) => backend.connections.find((c) => c.id === connectionId)?.name ?? "Removed provider");

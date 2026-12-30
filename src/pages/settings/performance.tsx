@@ -9,10 +9,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { formatBytes, formatLatency, formatNumber } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
+import { useHasLiveText } from "@/stores/hooks";
 import { navigate } from "@/stores/router";
 import { useSession } from "@/stores/session";
 import { useSection } from "@/stores/settings";
-import type { EngineMetrics, NetworkState, StageLatency } from "@/types";
+import type { EngineMetrics, NetworkState, OutputFeatures, StageLatency } from "@/types";
 import { Column } from "./column";
 import { SeeAlso } from "./see-also";
 import { useUsedServices } from "./use-services";
@@ -84,15 +85,30 @@ function Figure({ name, value, hint }: { name: string; value: string; hint: stri
   );
 }
 
-function Delays({ metrics, voice }: { metrics: EngineMetrics; voice: boolean }) {
+function Delays({ metrics, features }: { metrics: EngineMetrics; features: OutputFeatures }) {
+  const hasLiveText = useHasLiveText();
+  const { translatedSubtitles, voice } = features;
   const steps: { name: string; meaning: string; time: StageLatency; waiting: number | null }[] = [
     { name: "Recognition", meaning: "Sound to text", time: metrics.recognition, waiting: metrics.waitingRecognition },
-    { name: "Translation", meaning: "Text to your language", time: metrics.translation, waiting: metrics.waitingTranslation },
   ];
+  // Nothing is measured for a step that the session leaves out.
+  if (translatedSubtitles || voice) {
+    steps.push({
+      name: "Translation",
+      meaning: "Text to your language",
+      time: metrics.translation,
+      waiting: metrics.waitingTranslation,
+    });
+  }
   if (voice) {
     steps.push({ name: "Voice", meaning: "Until its first sound", time: metrics.voice, waiting: metrics.waitingVoice });
   }
-  steps.push({ name: "Subtitle", meaning: "From the end of the line", time: metrics.subtitleDelay, waiting: null });
+  if (hasLiveText) {
+    steps.push({ name: "Live text", meaning: "From a spoken word to its text", time: metrics.liveText, waiting: null });
+  }
+  if (translatedSubtitles) {
+    steps.push({ name: "Subtitle", meaning: "From the end of the line", time: metrics.subtitleDelay, waiting: null });
+  }
   if (voice) {
     steps.push({ name: "Spoken line", meaning: "From the end of the line", time: metrics.voiceDelay, waiting: null });
   }
@@ -178,7 +194,7 @@ function RightNow() {
         <Figure name="Sound waiting" value={formatLatency(metrics.audioBufferMs)} hint="Heard, not yet processed" />
         <Figure name="Internet" value={NETWORK[metrics.network]} hint="For your providers" />
       </dl>
-      <Delays metrics={metrics} voice={status.features.voice} />
+      <Delays metrics={metrics} features={status.features} />
       <GivenUp lines={metrics.droppedLines} voices={metrics.droppedVoices} />
     </Panel>
   );
