@@ -310,7 +310,7 @@ it("forgets a model that is not wanted any more, but not one that is loading", a
   await report(progress("b", "failed"));
   rerender(<DownloadPanel modelIds={["c"]} />);
   expect(screen.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
-    "Speech recognitionModel a50 %",
+    "Speech recognitionModel a50%",
     "Speech recognitionModel c500 MB",
   ]);
 });
@@ -328,7 +328,7 @@ it("lists the quick packs by language, and the ones for the chosen languages fir
   await userEvent.click(button("Download Quick vi translation"));
   expect(backend.argsOf("download_models")).toEqual([{ ids: ["quick-vi"] }]);
   await report({ ...progress("quick-vi", "downloading", 0.4), totalBytes: 400_000_000 });
-  expect(within(list).getByText("50 %")).toBeInTheDocument();
+  expect(within(list).getByText("50%")).toBeInTheDocument();
   await userEvent.click(button("Cancel the download of Quick vi translation"));
   expect(backend.argsOf("cancel_download")).toEqual([{ id: "quick-vi" }]);
   await report(progress("quick-vi", "failed"));
