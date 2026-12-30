@@ -18,10 +18,18 @@ import { useAsync } from "@/lib/useAsync";
 import type { AppError, ExportContent, ExportFormat, ExportOptions } from "@/types";
 import { copyText } from "./copy";
 
-const listFormats = (): { value: ExportFormat; label: string; help: string }[] => [
-  { value: "srt", label: "SRT", help: t("Subtitles for nearly every video player.") },
-  { value: "vtt", label: "WebVTT", help: t("Subtitles for videos on web pages.") },
-  { value: "txt", label: t("Text"), help: t("The dialogue to read, without a video.") },
+interface Format {
+  value: ExportFormat;
+  label: string;
+  /** Its name in the window of Windows that asks for a file name. */
+  kind: string;
+  help: string;
+}
+
+const listFormats = (): Format[] => [
+  { value: "srt", label: "SRT", kind: t("SubRip subtitles"), help: t("Subtitles for nearly every video player.") },
+  { value: "vtt", label: "WebVTT", kind: t("WebVTT subtitles"), help: t("Subtitles for videos on web pages.") },
+  { value: "txt", label: t("Text"), kind: t("Text"), help: t("The dialogue to read, without a video.") },
 ];
 
 const CONTENTS: { value: ExportContent; label: Message }[] = [
@@ -33,7 +41,7 @@ const CONTENTS: { value: ExportContent; label: Message }[] = [
 const PREVIEW_ROWS = 40;
 const LONGEST_SHIFT_S = 24 * 60 * 60;
 
-interface LastChoice extends Omit<ExportOptions, "offsetMs"> {
+interface LastChoice extends Omit<ExportOptions, "offsetMs" | "unnamedSpeaker"> {
   /** As typed, in seconds. It belongs to one video, so it is only remembered for that session. */
   shift: { sessionId: string; text: string };
 }
@@ -79,7 +87,12 @@ export function ExportDialog({ sessionId, trigger, open: openFromOutside, onOpen
   // While a shift is not a number yet, the preview keeps the last one.
   const shownOffset = useRef(0);
   if (offsetMs !== null) shownOffset.current = offsetMs;
-  const options: ExportOptions = { ...choice, offsetMs: shownOffset.current };
+  const options: ExportOptions = {
+    ...choice,
+    offsetMs: shownOffset.current,
+    // The backend puts the number in.
+    unnamedSpeaker: t("Speaker {number}", { number: "{number}" }),
+  };
 
   const preview = useAsync(
     async () => (open ? ipc.renderExport(sessionId, options) : undefined),
@@ -101,7 +114,8 @@ export function ExportDialog({ sessionId, trigger, open: openFromOutside, onOpen
     setSaving(true);
     setError(null);
     try {
-      const path = await ipc.exportSession(sessionId, options);
+      const kind = formats.find(({ value }) => value === format)?.kind ?? format;
+      const path = await ipc.exportSession(sessionId, options, kind);
       // Without a path the user has closed the window for the file name, and may want to try again.
       if (path === null) return;
       setOpenHere(false);

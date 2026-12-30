@@ -115,8 +115,8 @@ export const ipc = {
 
   renderExport: (sessionId: string, options: ExportOptions) => call<string>("render_export", { sessionId, options }),
   /** Asks for a file name. Returns the path, or `null` when the user cancelled. */
-  exportSession: (sessionId: string, options: ExportOptions) =>
-    call<string | null>("export_session", { sessionId, options }),
+  exportSession: (sessionId: string, options: ExportOptions, kind: string) =>
+    call<string | null>("export_session", { sessionId, options, kind }),
   statistics: () => call<UsageStatistics>("statistics"),
 
   listGlossary: () => call<GlossaryEntry[]>("list_glossary"),

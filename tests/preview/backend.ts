@@ -49,7 +49,7 @@ function remove<T extends { id: string }>(list: T[], id: string) {
 
 /** The first lines of a file, in the formats of the backend but without its rules for long and overlapping lines. */
 function renderExport(options: Args): string {
-  const { format, content, includeSpeakers, includeTimestamps, offsetMs } = options;
+  const { format, content, includeSpeakers, includeTimestamps, offsetMs, unnamedSpeaker } = options;
   const time = (ms: number, sign: string) => {
     const [clock, rest] = new Date(Math.max(0, ms + Number(offsetMs))).toISOString().slice(11, 23).split(".");
     return `${clock}${sign}${rest}`;
@@ -57,7 +57,8 @@ function renderExport(options: Args): string {
   const cues = data.liveLines.slice(0, 10).map((line, index) => {
     const texts = [content !== "original" && line.translatedText, content !== "translated" && line.originalText].filter(Boolean);
     const speaker = data.speakers.find(({ id }) => id === line.speakerId);
-    const body = `${includeSpeakers && speaker ? `${speaker.name ?? `Speaker ${speaker.number}`}: ` : ""}${texts.join("\n")}\n`;
+    const unnamed = String(unnamedSpeaker).replace("{number}", String(speaker?.number));
+    const body = `${includeSpeakers && speaker ? `${speaker.name ?? unnamed}: ` : ""}${texts.join("\n")}\n`;
     if (format === "txt") return `${includeTimestamps ? `[${time(line.startMs, ".").slice(0, 8)}] ` : ""}${body}`;
     const sign = format === "srt" ? "," : ".";
     return `${format === "srt" ? `${index + 1}\n` : ""}${time(line.startMs, sign)} --> ${time(line.endMs, sign)}\n${body}`;

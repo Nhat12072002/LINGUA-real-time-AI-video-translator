@@ -60,14 +60,14 @@ fn cue(line: &TranscriptSegment, detail: &SessionDetail, options: &ExportOptions
     if options.include_speakers
         && let Some(speaker) = detail.speakers.iter().find(|s| Some(&s.id) == line.speaker_id.as_ref())
     {
-        *first = format!("{}: {first}", speaker_name(speaker));
+        *first = format!("{}: {first}", speaker_name(speaker, &options.unnamed_speaker));
     }
     Some(Cue { start: line.start_ms, end: line.end_ms, texts })
 }
 
-fn speaker_name(speaker: &SpeakerProfile) -> String {
+fn speaker_name(speaker: &SpeakerProfile, unnamed: &str) -> String {
     match text::single_line(speaker.name.as_deref().unwrap_or_default()) {
-        name if name.is_empty() => format!("Speaker {}", speaker.number),
+        name if name.is_empty() => unnamed.replace("{number}", &speaker.number.to_string()),
         name => name,
     }
 }
@@ -186,7 +186,14 @@ mod tests {
     use crate::testing::{line, sample_session, speaker};
 
     fn options(format: ExportFormat, content: ExportContent) -> ExportOptions {
-        ExportOptions { format, content, include_speakers: false, include_timestamps: false, offset_ms: 0 }
+        ExportOptions {
+            format,
+            content,
+            include_speakers: false,
+            include_timestamps: false,
+            offset_ms: 0,
+            unnamed_speaker: "Người nói {number}".into(),
+        }
     }
 
     fn said(n: i64, start_ms: i64, end_ms: i64, original: &str, translated: Option<&str>) -> TranscriptSegment {
@@ -234,7 +241,7 @@ Where are you?
 
 2
 00:00:04,000 --> 00:00:06,000
-Speaker 2: At R&D, <now>
+Người nói 2: At R&D, <now>
 
 3
 01:01:01,001 --> 01:01:03,000
@@ -275,7 +282,7 @@ Tạm biệt.
 [00:00:01] Mai: Anh đang ở đâu?
 Where are you?
 
-[00:00:04] Speaker 2: At R&D, <now>
+[00:00:04] Người nói 2: At R&D, <now>
 
 [01:01:01] Tạm biệt.
 Goodbye.

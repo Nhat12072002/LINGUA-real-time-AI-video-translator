@@ -213,19 +213,21 @@ pub async fn render_export(app: State<'_, App>, session_id: String, options: Exp
     app.render_export(session_id, options).await
 }
 
-/// Asks where to save the file. Returns its path, or nothing when the user has changed their mind.
+/// Asks where to save the file. `kind` names its format in the window that asks. Returns the path, or nothing when the
+/// user has changed their mind.
 #[tauri::command]
 pub async fn export_session(
     app: State<'_, App>,
     window: WebviewWindow,
     session_id: String,
     options: ExportOptions,
+    kind: String,
 ) -> AppResult<Option<String>> {
     let name = app.export_name(session_id.clone(), &options).await?;
-    let (kind, extension) = match options.format {
-        ExportFormat::Srt => ("SubRip subtitles", "srt"),
-        ExportFormat::Vtt => ("WebVTT subtitles", "vtt"),
-        ExportFormat::Txt => ("Text", "txt"),
+    let extension = match options.format {
+        ExportFormat::Srt => "srt",
+        ExportFormat::Vtt => "vtt",
+        ExportFormat::Txt => "txt",
     };
     let mut dialog = window.dialog().file().set_parent(&window).set_file_name(name).add_filter(kind, &[extension]);
     if let Ok(documents) = window.path().document_dir() {
