@@ -115,7 +115,7 @@ function SessionHeader({ session, onDialog }: SessionHeaderProps) {
   const title = titleOf(session);
   const facts = [
     [t("Languages"), languagesOf(session)],
-    [t("Sound"), fromBackend(captureLabel)],
+    [t("Sound from"), fromBackend(captureLabel)],
     [t("Recognition"), fromBackend(recognitionName)],
     [t("Translation"), fromBackend(translationName)],
     [t("Voice"), fromBackend(speechName)],

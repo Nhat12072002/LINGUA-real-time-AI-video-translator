@@ -23,7 +23,7 @@ const SPEEDS: Speed[] = [
     label: msg("Fast"),
     meaning: msg("Translates short pieces. Subtitles come sooner, but long sentences are cut more often."),
     local: msg(
-      "The quick models translate every language. They get colloquial Vietnamese, Chinese, Japanese and Korean wrong more often.",
+      "Every language is translated by the quick models. They get colloquial Vietnamese, Chinese, Japanese and Korean wrong more often.",
     ),
   },
   {

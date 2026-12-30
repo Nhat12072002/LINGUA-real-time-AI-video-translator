@@ -161,7 +161,7 @@ function Fix({ state: { service, problem }, connection, provider, model }: FixPr
     );
   }
   if (code === "quota_exceeded") {
-    return provider.keyUrl ? <ExternalLink href={provider.keyUrl}>{t("Open your account")}</ExternalLink> : null;
+    return provider.keyUrl ? <ExternalLink href={provider.keyUrl}>{t("Go to your account")}</ExternalLink> : null;
   }
   const aboutKey = code === "missing_api_key" || code === "invalid_api_key";
   return (

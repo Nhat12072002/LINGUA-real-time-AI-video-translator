@@ -71,7 +71,7 @@ function ComputerPanel() {
         label={t("Keep models in memory")}
         description={
           keepModelsLoaded
-            ? t("The next session starts at once. The models take up memory until you quit LINGUA.")
+            ? t("The next session starts without a wait. The models take up memory until you quit LINGUA.")
             : t("The memory is free again after each session. Every start has to load the models first.")
         }
       >
