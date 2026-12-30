@@ -1,5 +1,7 @@
-/** Turns numbers of the backend into text for people, in the language of LINGUA. */
+/** Turns numbers and names of the backend into text for people, in the language of LINGUA. */
 import { interfaceLanguage, msg, t, tr } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
+import type { Session, SpeakerProfile } from "@/types";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -104,3 +106,11 @@ export function formatRelativeDate(at: number, now = Date.now()): string {
 export function formatLanguage(code: string, languages: readonly { code: string; name: string }[]): string {
   return languages.find((language) => language.code === code)?.name ?? code;
 }
+
+/** The name that the user has given to somebody, or a number. */
+export const speakerName = (speaker: Pick<SpeakerProfile, "name" | "number">) =>
+  speaker.name?.trim() || t("Speaker {number}", { number: speaker.number });
+
+/** Until its first words become the title, a session has the name of what it listens to: "All applications". */
+export const titleOf = ({ title, captureLabel }: Pick<Session, "title" | "captureLabel">) =>
+  title === captureLabel ? fromBackend(title) : title;

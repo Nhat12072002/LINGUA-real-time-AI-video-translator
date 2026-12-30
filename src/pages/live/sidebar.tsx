@@ -113,7 +113,7 @@ function Voice() {
     >
       {isOn ? (
         <>
-          <Field label={t("Voice")}>
+          <Field label={t("Voice##one voice of the list")}>
             <LanguageVoicePicker preview={false} />
           </Field>
           <VoiceControls compact />

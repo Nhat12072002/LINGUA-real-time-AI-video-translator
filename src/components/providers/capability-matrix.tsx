@@ -106,7 +106,7 @@ export function CapabilityMatrix({ service: fixed }: { service?: ServiceKind }) 
       <dl className="grid gap-x-8 gap-y-1.5 border-line border-t pt-4 text-xs sm:grid-cols-2">
         {columns.map(({ key, label, meaning }) => (
           <div key={key}>
-            <dt className="inline font-medium text-ink-2">{label}. </dt>
+            <dt className="mr-1.5 inline font-medium text-ink-2">{label}</dt>
             <dd className="inline text-ink-3">{meaning}</dd>
           </div>
         ))}

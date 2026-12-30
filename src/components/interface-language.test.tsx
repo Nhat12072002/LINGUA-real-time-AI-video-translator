@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setWords } from "@/i18n";
+import { updateSection } from "@/stores/settings";
 import { startApp } from "@/test/app";
 import { defaultSettings } from "@/test/backend";
 import type { Settings } from "@/types";
@@ -95,6 +96,12 @@ describe("the offer of the language that the user reads", () => {
     unmount();
     render(<LanguageOffer />);
     expect(screen.queryByText("LINGUA đã có tiếng Việt.")).toBeNull();
+
+    // Another language is another question, and the first answer still counts after it.
+    await act(() => updateSection("translation", { targetLanguage: "de" }));
+    await userEvent.click(screen.getByRole("button", { name: "No, thanks" }));
+    await act(() => updateSection("translation", { targetLanguage: "vi" }));
+    expect(screen.queryByRole("button", { name: "No, thanks" })).toBeNull();
   });
 
   it.each<[string, (settings: Settings) => void]>([

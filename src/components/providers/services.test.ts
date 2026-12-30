@@ -27,6 +27,16 @@ it("lists names the way the language of LINGUA does", () => {
     "OpenAI, DeepL หรือ Google Cloud",
     "OpenAI, DeepL, Google Cloud",
   ]);
+  expect(joinWords(["การถอดเสียง", "การแปล", "เสียงพากย์"])).toBe("การถอดเสียง, การแปลและเสียงพากย์");
+  // The same in Chinese.
+  setWords("zh-Hans", {});
+  expect(lists()).toEqual([
+    "OpenAI、DeepL 和 Google Cloud",
+    "DeepL 和 Google Cloud",
+    "OpenAI、DeepL 或 Google Cloud",
+    "OpenAI、DeepL、Google Cloud",
+  ]);
+  expect(joinWords(["DeepL", "兼容 OpenAI 的服务器"], "or")).toBe("DeepL 或兼容 OpenAI 的服务器");
   setWords("ja", {});
   expect(joinWords(names, "plain")).toBe("OpenAI、DeepL、Google Cloud");
 });

@@ -1,6 +1,6 @@
 import { Avatar, initialOf, speakerColor } from "@/components/avatar";
 import { cn } from "@/lib/cn";
-import { speakerName } from "@/stores/hooks";
+import { speakerName } from "@/lib/format";
 import type { SpeakerProfile } from "@/types";
 import "./transcript.css";
 

@@ -7,8 +7,8 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
 import { t } from "@/i18n";
+import { speakerName } from "@/lib/format";
 import { toAppError } from "@/lib/ipc";
-import { speakerName } from "@/stores/hooks";
 import type { AppError, SpeakerProfile, TranscriptSegment } from "@/types";
 import { useControls } from "./controls";
 

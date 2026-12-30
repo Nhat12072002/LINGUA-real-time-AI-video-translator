@@ -552,7 +552,7 @@ impl Session {
             Listening::WholeLines => None,
             Listening::Live(live) => Some(live),
             Listening::WithoutDraft(error) => {
-                self.board.problem_once("Live text is not available", &error);
+                self.board.problem_once("Live text comes later than usual", &error);
                 None
             }
         }

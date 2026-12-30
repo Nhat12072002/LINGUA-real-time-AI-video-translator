@@ -1,8 +1,7 @@
 /** Which lines of a session the editor shows. */
 import { hasFailed, isCorrected } from "@/components/transcript/line";
 import { t } from "@/i18n";
-import { formatNumber } from "@/lib/format";
-import { speakerName } from "@/stores/hooks";
+import { formatNumber, speakerName } from "@/lib/format";
 import type { SpeakerProfile, TranscriptSegment } from "@/types";
 
 /** A speaker id, or one of the fixed choices. */

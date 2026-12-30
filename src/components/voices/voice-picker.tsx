@@ -122,7 +122,8 @@ export function VoicePicker({
           </span>
         )}
         {!value && automatic && <WandSparkles className="size-4 shrink-0 text-ink-2" aria-hidden />}
-        <span className={cn("min-w-0 truncate", !value && !automatic && "text-ink-3")}>
+        {/* The name of the automatic voice behind it may be cut off, but not the word itself. */}
+        <span className={cn("truncate", value || !automatic ? "min-w-0" : "shrink-0", !value && !automatic && "text-ink-3")}>
           {value ? name : automatic ? t("Automatic") : placeholder}
         </span>
         {!value && automatic === true && current && <span className="min-w-0 truncate text-ink-3 text-xs">{current.name}</span>}

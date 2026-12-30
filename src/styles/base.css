@@ -19,6 +19,16 @@
     user-select: none;
   }
 
+  /* A browser may break these languages behind every letter. Words are easier to read when they stay whole. */
+  :root:lang(ko) {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
+  :root:lang(ja) {
+    word-break: auto-phrase;
+  }
+
   button,
   select,
   [role="button"],

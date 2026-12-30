@@ -30,11 +30,16 @@ type StepName = (typeof STEPS)[number];
 /** Whoever opens the setup again because something is missing should see that at once. */
 const firstStep = (setupDone: boolean, ready: boolean): StepName => (setupDone && !ready ? "place" : "languages");
 
+/** Another display language draws the whole window again. The choice stands on the first step, and so it stays there. */
+let languageChanged = false;
+
 export default function SetupPage() {
   const setupDone = useSettings((settings) => settings.general.setupDone);
   const { ready, missing, status } = useSetup();
   const { active, start } = useSession();
-  const [step, setStep] = useState<StepName>(() => firstStep(setupDone, status === null || ready));
+  const [step, setStep] = useState<StepName>(() =>
+    languageChanged ? "languages" : firstStep(setupDone, status === null || ready),
+  );
   const [moved, setMoved] = useState(false);
   const place = usePlace();
   const wanted = useWantedModels();
@@ -44,6 +49,9 @@ export default function SetupPage() {
   const content = useRef<HTMLDivElement>(null);
   const summaries = useSummaries();
 
+  useEffect(() => {
+    languageChanged = false;
+  }, []);
   useEffect(() => {
     if (content.current) content.current.scrollTop = 0;
   }, [step]);
@@ -124,7 +132,16 @@ export default function SetupPage() {
       }
       actions={
         <>
-          {step === "languages" && <InterfaceLanguageSelect concrete label={t("Display language")} className="w-48" />}
+          {step === "languages" && (
+            <InterfaceLanguageSelect
+              concrete
+              label={t("Display language")}
+              className="w-48"
+              onShown={() => {
+                languageChanged = true;
+              }}
+            />
+          )}
           {!setupDone && next && (
             <Button variant="ghost" onClick={() => leave({ page: "dashboard" })}>
               {ready ? t("Skip the rest") : t("Set up later")}

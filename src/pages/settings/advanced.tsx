@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Panel, SettingRow } from "@/components/ui/panel";
 import { type Message, msg, rich, t, tr } from "@/i18n";
+import { chosenLanguage } from "@/i18n/languages";
+import { showLanguage } from "@/i18n/load";
 import { type Folder, ipc } from "@/lib/ipc";
 import { showError, showSuccess } from "@/lib/notify";
 import { useBackend } from "@/stores/backend";
@@ -70,7 +72,10 @@ function About() {
 
 function Reset() {
   const reset = async () => {
-    if (await resetSettings()) showSuccess(t("All settings are back to their defaults"));
+    if (!(await resetSettings())) return;
+    // The display language is reset as well.
+    await showLanguage(chosenLanguage(null));
+    showSuccess(t("All settings are back to their defaults"));
   };
   return (
     <Panel title={t("Start over")} padded={false}>
@@ -86,7 +91,7 @@ function Reset() {
           }
           title={t("Reset all settings?")}
           description={t(
-            "Languages, chosen providers and voices, subtitles, shortcuts and also the privacy switches go back to their defaults. Your accounts, keys, models, history, glossary and favourite voices stay. This cannot be undone.",
+            "The display language, the languages of the translation, chosen providers and voices, subtitles, shortcuts and also the privacy switches go back to their defaults. Your accounts, keys, models, history, glossary and favourite voices stay. This cannot be undone.",
           )}
           confirmLabel={t("Reset settings")}
           danger

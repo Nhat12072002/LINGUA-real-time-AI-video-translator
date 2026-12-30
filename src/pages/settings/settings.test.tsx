@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setWords } from "@/i18n";
@@ -198,10 +199,21 @@ it("resets the settings after a question that says what stays", async () => {
   const backend = await openSection("advanced", { change: ({ general }) => (general.theme = "light") });
   await userEvent.click(screen.getByRole("button", { name: "Reset settings" }));
   const question = await screen.findByRole("alertdialog", { name: "Reset all settings?" });
+  expect(question).toHaveTextContent(/^Reset all settings\?The display language, the languages of the translation/);
   expect(question).toHaveTextContent("Your accounts, keys, models, history, glossary and favourite voices stay.");
   expect(backend.argsOf("reset_settings")).toHaveLength(0);
   await userEvent.click(within(question).getByRole("button", { name: "Reset settings" }));
   await waitFor(() => expect(settings().general.theme).toBe("dark"));
+});
+
+it("tells about the reset in the language that LINGUA has afterwards", async () => {
+  await openSection("advanced", { change: ({ general }) => (general.interfaceLanguage = "de") });
+  act(() => setWords("de", { "All settings are back to their defaults": "Alles wieder wie am Anfang" }));
+  await userEvent.click(screen.getByRole("button", { name: "Reset settings" }));
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Reset settings" }));
+  const titles = () => toast.getToasts().map((shown) => ("title" in shown ? shown.title : null));
+  await waitFor(() => expect(titles()).toContain("All settings are back to their defaults"));
+  expect(titles()).not.toContain("Alles wieder wie am Anfang");
 });
 
 it("never lets the wait before speaking reach the limit for late lines", async () => {

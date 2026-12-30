@@ -4,9 +4,9 @@ import { controlLook } from "@/components/ui/input";
 import { Popover } from "@/components/ui/popover";
 import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
-import { formatDuration, formatRelativeDate } from "@/lib/format";
+import { formatDuration, formatRelativeDate, titleOf } from "@/lib/format";
 import type { Session } from "@/types";
-import { lineCount, titleOf, useLanguagesOf } from "../history/describe";
+import { lineCount, useLanguagesOf } from "../history/describe";
 import { SessionBrowser } from "../history/session-browser";
 import { type Sessions, useRunningSession } from "../history/useSessions";
 

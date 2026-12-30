@@ -1,6 +1,9 @@
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
+import { setWords } from "@/i18n";
 import { choicesOf, filterVoices } from "./filter";
 import { testVoice } from "./testVoice";
+
+afterEach(() => setWords("en", {}));
 
 const VOICES = [
   testVoice("local", "calm", { name: "Calm (F1)", gender: "female", tags: ["calm", "narrator"] }),
@@ -36,6 +39,20 @@ it.each([
   ["several facts at once", { language: "vi", gender: "female", query: "calm" }, ["calm"]],
 ] as const)("finds voices by %s", (_, filter, expected) => {
   expect(find(filter)).toEqual(expected);
+});
+
+it("does not find the other gender where its word is only a part of another one", () => {
+  setWords("vi", { Female: "Nữ", Male: "Nam" });
+  const voices = [
+    testVoice("a", "man", { name: "Manuel", gender: "male" }),
+    testVoice("a", "between", { gender: "female", description: "Nằm giữa hai giọng" }),
+    testVoice("a", "vietnamese", { gender: "female", description: "Vietnamese voice" }),
+    testVoice("a", "south", { gender: "female", description: "Giọng nữ miền Nam" }),
+  ];
+  const found = (query: string) => filterVoices(voices, { query }).map((voice) => voice.voiceId);
+  expect(found("nam")).toEqual(["man", "south"]);
+  expect(found("miền nam")).toEqual(["south"]);
+  expect(found("nữ")).toEqual(["between", "vietnamese", "south"]);
 });
 
 it("keeps everything without a filter", () => {

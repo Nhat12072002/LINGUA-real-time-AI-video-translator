@@ -14,9 +14,6 @@ export const useLine = (id: string): TranscriptSegment | undefined => useBackend
 export const useSpeaker = (id: string | null): SpeakerProfile | undefined =>
   useBackend((backend) => (id === null ? undefined : backend.speakers.find((speaker) => speaker.id === id)));
 
-export const speakerName = (speaker: Pick<SpeakerProfile, "name" | "number">) =>
-  speaker.name?.trim() || t("Speaker {number}", { number: speaker.number });
-
 export const useLanguage = (code: string | null): Language | undefined =>
   useBackend((backend) => (code === null ? undefined : backend.languages.find((language) => language.code === code)));
 

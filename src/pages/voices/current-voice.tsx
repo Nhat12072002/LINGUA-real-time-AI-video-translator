@@ -91,7 +91,9 @@ function WhoSpeaks({ language }: { language: string }) {
         <p className="wrap-anywhere line-clamp-2 font-semibold text-lg leading-5.5" title={voice.name}>
           {voice.name}
         </p>
-        <p className="text-pretty text-ink-2 text-xs">{[...voiceFacts(voice), provider].join("\u00a0· ")}</p>
+        <p className="text-pretty text-ink-2 text-xs">
+          {[...voiceFacts(voice).map((fact) => fact.replaceAll(" ", "\u00a0")), provider].join("\u00a0· ")}
+        </p>
       </div>
     </div>
   );
@@ -142,7 +144,7 @@ function Choice({ language }: { language: string }) {
       <>
         <VoicePicker
           automatic
-          label={t("Voice")}
+          label={t("Voice##one voice of the list")}
           language={language}
           value={chosen}
           onChange={(next) => void chooseVoice(language, next)}
@@ -153,7 +155,7 @@ function Choice({ language }: { language: string }) {
   }
   return (
     <div>
-      <LanguageVoicePicker language={language} label={t("Voice")} preview={false} />
+      <LanguageVoicePicker language={language} label={t("Voice##one voice of the list")} preview={false} />
       {problem && substitute && state?.ready !== false && (
         <p className="mt-1.5 text-pretty text-ink-2 text-xs">
           {t("Until then, {name} speaks.", { name: substitute.name })}
