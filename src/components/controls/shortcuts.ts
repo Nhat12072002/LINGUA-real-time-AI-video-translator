@@ -21,7 +21,7 @@ export const SHORTCUT_TEXTS: Record<ShortcutAction, { label: Message; descriptio
   cycle_mode: { label: msg("Next mode"), description: msg("Subtitles, then voice, then both.") },
   toggle_overlay_lock: {
     label: msg("Lock or unlock the subtitle window"),
-    description: msg("Also the way back when it lets clicks through."),
+    description: msg("Also unlocks it when it lets clicks through."),
   },
 };
 

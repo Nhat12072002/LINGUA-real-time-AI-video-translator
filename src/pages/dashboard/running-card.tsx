@@ -19,10 +19,11 @@ import { MainCard } from "./main-card";
 export function RunningCard() {
   const { status, running, starting, stopping, stop } = useSession();
   const source = useLanguage(useSettings((settings) => settings.recognition.sourceLanguage) ?? status.detectedLanguage);
-  const target = useLanguage(useSettings((settings) => settings.translation.targetLanguage));
+  const code = useSettings((settings) => settings.translation.targetLanguage);
+  const target = useLanguage(code)?.name ?? code;
   const languages = t("{source} to {target}", {
     source: source?.name ?? t("Any language"),
-    target: target ? inSentence(target.name) : t("your language"),
+    target: inSentence(target),
   });
   const paused = running && status.offline;
   const title = paused

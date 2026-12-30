@@ -393,7 +393,7 @@ impl Provider for AzureSpeech {
             default_endpoint: None,
             key_url: Some("https://portal.azure.com/#create/Microsoft.CognitiveServicesAIFoundry".into()),
             is_local: false,
-            privacy_note: "The text of each line that is spoken is sent to Microsoft Azure, to the region of your resource.".into(),
+            privacy_note: "The text of each line that the voice reads is sent to Microsoft Azure, to the region of your resource.".into(),
         }
     }
 

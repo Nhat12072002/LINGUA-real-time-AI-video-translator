@@ -14,7 +14,7 @@ export interface Entry {
 const WORDS = {
   general: {
     Languages: msg("source target spoken translate into auto detect vietnamese##search words"),
-    "What you get": msg("mode subtitles voice dubbing both dual original translated##search words"),
+    "Subtitles and voice": msg("mode subtitles voice dubbing both dual original translated##search words"),
     "Display language": msg("interface menu buttons english vietnamese tiếng việt ngôn ngữ giao diện##search words"),
     Theme: msg("dark light appearance colours night##search words"),
     "Keep running when the window is closed": msg("tray background notification area exit quit minimise##search words"),

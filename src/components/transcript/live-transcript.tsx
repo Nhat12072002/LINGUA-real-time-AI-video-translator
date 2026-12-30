@@ -93,7 +93,7 @@ function NothingYet() {
     <EmptyState
       icon={Captions}
       title={t("No lines yet")}
-      description={t("Start listening, and the dialogue appears here while you watch.")}
+      description={t("Start translating, and the dialogue appears here while you watch.")}
     />
   );
 }

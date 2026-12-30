@@ -55,10 +55,10 @@ function withoutRecognition(model: LocalModel, left: readonly LocalModel[]): str
   }
   return sentences(
     code !== null && others.length > 0
-      ? t("It recognises speech right now, and no other model on this computer knows {language}.", {
+      ? t("LINGUA uses it for speech recognition, and no other model on this computer knows {language}.", {
           language: languageName(code),
         })
-      : t("It recognises speech right now."),
+      : t("LINGUA uses it for speech recognition."),
     t("LINGUA cannot listen until you download a model again or choose another provider."),
   );
 }
@@ -76,7 +76,7 @@ function withoutLargeModel(left: readonly LocalModel[]): string {
     ? t(
         "LINGUA then translates with the quick translation. It sees one line at a time, and it knows only English and the languages of your packs.",
       )
-    : sentences(t("It translates right now."), tr(TRANSLATION_STOPS));
+    : sentences(t("LINGUA uses it for the translation."), tr(TRANSLATION_STOPS));
 }
 
 function withoutPack(pack: LocalModel, left: readonly LocalModel[]): string {

@@ -66,7 +66,7 @@ function useReason(sound: Sound): { icon: LucideIcon; title: string; description
       description: isMicrophone
         ? t("Say something. If nothing happens, check the microphone in the sound settings of Windows.")
         : t(
-            "Play a video, a call or a podcast. If it plays already, check that it is not muted and that LINGUA listens to the right source.",
+            "Play a video or a podcast, or join a call. If something plays already, check that it is not muted and that LINGUA listens to the right source.",
           ),
     };
   }
@@ -81,7 +81,7 @@ function useReason(sound: Sound): { icon: LucideIcon; title: string; description
     icon: Captions,
     title: t("Nothing translated yet"),
     description: t(
-      "Start, then play a video, a call or a podcast in any program. The dialogue appears here, and as subtitles above the video.",
+      "Start, then play a video or a podcast, or join a call, in any program. The dialogue appears here, and as subtitles above the video.",
     ),
   };
 }

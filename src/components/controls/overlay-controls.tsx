@@ -9,13 +9,13 @@ import { showError, showSuccess } from "@/lib/notify";
 import { settingsSaved, useSection, useSettings } from "@/stores/settings";
 import { Caution, type CompactProps, Setting } from "./setting";
 
-/** A window that lets clicks through cannot be clicked, so the way back is named where it is switched on. */
-function WayBack({ keys, active }: { keys: string; active: boolean }) {
+/** Nobody can click a window that lets clicks through, so the keys that unlock it stand beside the switch. */
+function UnlockKeys({ keys, active }: { keys: string; active: boolean }) {
   if (!keys) return <Caution>{t("There is no shortcut to unlock the window. You can only unlock it here.")}</Caution>;
   const shortcut = { keys: <Kbd keys={keys} /> };
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">
-      {active ? rich("{keys} unlocks it again.", shortcut) : rich("{keys} is the way back.", shortcut)}
+      {active ? rich("{keys} unlocks it again.", shortcut) : rich("{keys} unlocks the window afterwards.", shortcut)}
     </span>
   );
 }
@@ -52,7 +52,7 @@ export function OverlayControls({ compact }: CompactProps) {
         label={t("Let clicks through")}
         description={t("The mouse reaches the video below the subtitles.")}
         note={
-          locked ? <WayBack keys={unlockKeys} active={clickThrough} /> : t("Only while the position is locked.")
+          locked ? <UnlockKeys keys={unlockKeys} active={clickThrough} /> : t("Only while the position is locked.")
         }
       >
         <Switch

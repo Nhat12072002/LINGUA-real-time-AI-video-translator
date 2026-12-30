@@ -223,7 +223,7 @@ impl Http {
             }
             None => "Check the address, also the part after the name of the server.".to_owned(),
         };
-        AppError::new(ErrorCode::ProviderFailed, format!("{} sends LINGUA to another address.", self.provider))
+        AppError::new(ErrorCode::ProviderFailed, format!("{} redirects LINGUA to another address.", self.provider))
             .with_hint(hint)
     }
 
@@ -554,7 +554,7 @@ mod tests {
             Mock::given(method("GET")).respond_with(answer).mount(&server).await;
             let error = get(&http(2), &server, &CancellationToken::new()).await.unwrap_err();
             assert_eq!((error.code, error.retryable), (ErrorCode::ProviderFailed, false));
-            assert_eq!(error.message, "TestAI sends LINGUA to another address.");
+            assert_eq!(error.message, "TestAI redirects LINGUA to another address.");
             assert_eq!(error.hint.as_deref(), Some(hint));
             assert_eq!(server.received_requests().await.unwrap().len(), 1);
         }

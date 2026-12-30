@@ -8,7 +8,7 @@ import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
 import { interfaceLanguage, type Message, msg, t, tr } from "@/i18n";
 import { formatNumber } from "@/lib/format";
-import { useSection } from "@/stores/settings";
+import { useSection, useSettings } from "@/stores/settings";
 import type { SubtitleAlign, SubtitleSettings } from "@/types";
 import { drawnWeight, FONT_SIZE, FONTS, WEIGHT_NAMES, weightsOf } from "./appearance";
 import { endPreview, previewSubtitles } from "./preview";
@@ -132,9 +132,17 @@ const known = (family: string) => FONTS.some((font) => font.family === family);
 
 export function FontSetting() {
   const [{ fontFamily, fontWeight }, setSubtitles] = useSubtitles();
+  const isVietnamese = useSettings((settings) => settings.translation.targetLanguage === "vi");
   const fonts = known(fontFamily) ? FONTS : [...FONTS, { family: fontFamily, description: msg("Your own choice") }];
   return (
-    <Setting label={t("Font")} description={t("All of them have every Vietnamese letter.")}>
+    <Setting
+      label={t("Font")}
+      description={
+        isVietnamese
+          ? t("All of them have every Vietnamese letter.")
+          : t("Letters that a font does not have come from another font of Windows.")
+      }
+    >
       <Select
         value={fontFamily}
         options={fonts.map(({ family, description }) => ({

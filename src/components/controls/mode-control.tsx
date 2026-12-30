@@ -37,10 +37,10 @@ const MODES: { value: OperatingMode; label: Message; icon: LucideIcon; descripti
  */
 export function ModeControl({ compact }: CompactProps) {
   const [features, setFeatures] = useSection("features");
-  const language = useLanguage(useSettings((settings) => settings.translation.targetLanguage));
+  const code = useSettings((settings) => settings.translation.targetLanguage);
+  const target = inSentence(useLanguage(code)?.name ?? code);
   const mode = modeOf(features);
   const setMode = (next: OperatingMode) => void setFeatures(withMode(features, next));
-  const target = language ? inSentence(language.name) : t("the target language");
 
   const results: { name: keyof OutputFeatures; label: string; description: string }[] = [
     {

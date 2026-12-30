@@ -90,7 +90,7 @@ impl Provider for DeepL {
             Err(refused) if refused.code == ErrorCode::InvalidApiKey => {
                 let probe = Body { source_lang: Some("EN".into()), ..Body::new("OK", "DE".into(), FAST) };
                 match api.translate(&probe, cancel).await {
-                    Ok(_) => Ok("Connected. This key may not show how many characters are left.".into()),
+                    Ok(_) => Ok("Connected. This key is not allowed to show how many characters are left.".into()),
                     Err(error) if error.code == ErrorCode::InvalidApiKey => Err(refused),
                     Err(error) => Err(error),
                 }

@@ -89,7 +89,7 @@ export function VoiceComparison({ voices: refs, onChange, language }: VoiceCompa
           </Button>
         )}
         <Button size="sm" variant="ghost" icon={RotateCcw} disabled={text === sample} onClick={() => setText(sample)}>
-          {t("Original sentence")}
+          {t("Restore sentence")}
         </Button>
         <span className="ml-auto text-2xs text-ink-3 tabular-nums">
           {t("{length} of {limit} letters", { length: text.length, limit: TEXT_LIMIT })}

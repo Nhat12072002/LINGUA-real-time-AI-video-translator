@@ -58,7 +58,7 @@ export function StartCard({ sessions }: { sessions: readonly Session[] | undefin
         text={
           blocked
             ? whyBlocked(setup, sum)
-            : t("Start LINGUA, then play a video in your browser or in a player. {result}", {
+            : t("Start translating, then play a video in your browser or in a player. {result}", {
                 result: RESULTS[mode](language),
               })
         }

@@ -149,7 +149,7 @@ export const providers: ProviderDescriptor[] = [
     {
       customEndpoint: true,
       defaultEndpoint: "https://api.openai.com/v1",
-      privacyNote: "The audio of each spoken line, and the lines to translate or to speak, are sent to OpenAI.",
+      privacyNote: "The audio of everything that is said, and the lines to translate or to read aloud, are sent to OpenAI.",
     },
   ),
   provider(
@@ -184,7 +184,7 @@ export const providers: ProviderDescriptor[] = [
     {
       customEndpoint: true,
       defaultEndpoint: "https://api.elevenlabs.io",
-      privacyNote: "The text of each line that is spoken, and the audio of each line that is recognised, is sent to ElevenLabs.",
+      privacyNote: "The text of each line that the voice reads, and the audio of each line that is recognised, is sent to ElevenLabs.",
     },
   ),
   provider(
@@ -195,7 +195,7 @@ export const providers: ProviderDescriptor[] = [
     {
       needsRegion: true,
       customEndpoint: true,
-      privacyNote: "The text of each line that is spoken is sent to Microsoft Azure, to the region of your resource.",
+      privacyNote: "The text of each line that the voice reads is sent to Microsoft Azure, to the region of your resource.",
     },
   ),
   provider(

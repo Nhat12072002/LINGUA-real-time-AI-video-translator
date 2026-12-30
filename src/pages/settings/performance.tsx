@@ -186,7 +186,7 @@ function Delays({ metrics, features }: { metrics: EngineMetrics; features: Outpu
 function GivenUp({ lines, voices }: { lines: number; voices: number }) {
   const parts = [
     lines > 0 && plural(lines, "{count} line", "{count} lines"),
-    voices > 0 && plural(voices, "{count} spoken line", "{count} spoken lines"),
+    voices > 0 && plural(voices, "the voice of one line", "the voice of {count} lines"),
   ].filter((part) => part !== false);
   if (parts.length === 0) return null;
   return (

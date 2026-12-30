@@ -110,7 +110,7 @@ impl Provider for OpenAi {
             default_endpoint: Some(OPENAI_ENDPOINT.into()),
             key_url: Some("https://platform.openai.com/api-keys".into()),
             is_local: false,
-            privacy_note: "The audio of each spoken line, and the lines to translate or to speak, are sent to OpenAI."
+            privacy_note: "The audio of everything that is said, and the lines to translate or to read aloud, are sent to OpenAI."
                 .into(),
         }
     }

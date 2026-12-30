@@ -116,7 +116,8 @@ function Summary({ total }: { total: number | null }) {
     "{count} session on this computer. Only the text is kept, never the sound.",
     "{count} sessions on this computer. Only the text is kept, never the sound.",
   );
-  return sentences(kept, days !== null && plural(days, "Deleted after one day.", "Deleted after {count} days."));
+  if (days === null) return kept;
+  return sentences(kept, plural(days, "Sessions are deleted after one day.", "Sessions are deleted after {count} days."));
 }
 
 function DeleteAll({ total, onDeleted }: { total: number; onDeleted: () => void }) {

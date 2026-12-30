@@ -106,7 +106,7 @@ function Destinations() {
             {!localOnly && cloud.length > 0 && (
               <div className="mt-1">
                 <Caution>
-                  {t("This stops {names} from doing your {jobs}.", {
+                  {t("You can then no longer use {names} for {jobs}.", {
                     names,
                     jobs: nameJobs(cloud.flatMap(({ jobs }) => jobs)),
                   })}
@@ -299,7 +299,7 @@ function Stored() {
       </InfoRow>
       <InfoRow icon={Download} title={t("Downloads: only when you ask for them")}>
         {t(
-          "Models come from Hugging Face and GitHub, and the quick translation from the store of Mozilla at Google. These servers see your internet address, as with every download.",
+          "Models come from Hugging Face and GitHub, and the quick translation from the store of Mozilla at Google. These servers see your IP address, as with every download.",
         )}
       </InfoRow>
       <InfoRow icon={ChartNoAxesColumn} title={t("Analytics: none")}>
