@@ -1,14 +1,14 @@
 import { AudioLines, Cloud, CloudOff, HardDrive, TriangleAlert } from "lucide-react";
 import type { ReactNode } from "react";
 import { describePrivacy } from "@/app/CaptureIndicator";
-import { JOB_WORDS, joinWords } from "@/components/providers/services";
+import { capitalize, nameJobs } from "@/components/providers/services";
 import { SessionClock } from "@/components/session-clock";
 import { Kbd } from "@/components/ui/kbd";
 import { Panel } from "@/components/ui/panel";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { Waveform } from "@/components/waveform";
-import { plural, rich, sentences, t, tr } from "@/i18n";
+import { plural, rich, sentences, t } from "@/i18n";
 import { fromBackend } from "@/i18n/backend";
 import { inSentence } from "@/i18n/names";
 import { cn } from "@/lib/cn";
@@ -158,7 +158,7 @@ function Resting() {
   const source = useSettings((settings) => settings.audio.source);
   const keys = useStartKeys();
   if (missing.length > 0) {
-    const jobs = joinWords(missing.map(({ service }) => tr(JOB_WORDS[service].label)));
+    const jobs = capitalize(nameJobs(missing.map(({ service }) => service)));
     return (
       <Frame
         icon={<TriangleAlert aria-hidden />}

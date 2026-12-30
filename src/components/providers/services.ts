@@ -39,6 +39,11 @@ const LISTS = { and: "conjunction", or: "disjunction" } as const;
 export function joinWords(words: readonly string[], list: keyof typeof LISTS | "plain" = "and"): string {
   const language = interfaceLanguage();
   if (list === "plain") return words.join(/^(zh|ja)/.test(language) ? "、" : ", ");
+  if (list === "and" && language === "th") {
+    // The "and" of Thai has no spaces around it and would run into names such as "DeepL". Its "or" has them.
+    const parts = new Intl.ListFormat("th", { type: "disjunction" }).formatToParts(words);
+    return parts.map(({ type, value }) => (type === "literal" ? value.replace("หรือ", "และ") : value)).join("");
+  }
   // American English has a comma before the "and".
   return new Intl.ListFormat(language === "en" ? "en-GB" : language, { type: LISTS[list] }).format(words);
 }

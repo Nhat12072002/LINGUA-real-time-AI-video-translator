@@ -3,7 +3,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { t } from "@/i18n";
+import { sentenceGap, t } from "@/i18n";
 import { fromBackend } from "@/i18n/backend";
 import { formatLatency } from "@/lib/format";
 import type { Connection, ProviderDescriptor, ServiceKind } from "@/types";
@@ -102,7 +102,8 @@ function TestResult({ form }: { form: ConnectionForm }) {
     return strip(
       "success",
       <>
-        {fromBackend(test.message)}{" "}
+        {fromBackend(test.message)}
+        {sentenceGap()}
         <span className="text-ink-2">{t("Answered in {time}.", { time: formatLatency(test.latencyMs) })}</span>
       </>,
     );

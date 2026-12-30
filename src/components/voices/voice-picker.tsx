@@ -3,7 +3,7 @@ import { Popover as Radix } from "radix-ui";
 import { useState } from "react";
 import { FieldBoundary, useFieldProps } from "@/components/ui/field";
 import { controlLook } from "@/components/ui/input";
-import { t } from "@/i18n";
+import { sentences, t } from "@/i18n";
 import { inSentence } from "@/i18n/names";
 import { cn } from "@/lib/cn";
 import { useLanguage, useProviderName } from "@/stores/hooks";
@@ -79,7 +79,7 @@ export function useVoiceProblem(chosen: VoiceRef | null, language: string): Voic
   const help = hasModels
     ? t("Choose another model for the voice, another provider, or another language.")
     : t("Choose another provider for the voice, or another language.");
-  return problem(`${noVoice} ${help}`);
+  return problem(sentences(noVoice, help));
 }
 
 /** Chooses a voice for one language. The list opens next to the control, also in a narrow sidebar or a dialog. */
