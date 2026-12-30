@@ -2,8 +2,7 @@
 
 use crate::text;
 use lingua_types::{
-    ExportContent, ExportFormat, ExportOptions, Session, SessionDetail, SpeakerProfile, TranscriptSegment,
-    TranscriptionStatus,
+    ExportContent, ExportFormat, ExportOptions, SessionDetail, SpeakerProfile, TranscriptSegment, TranscriptionStatus,
 };
 use std::fmt::Write;
 
@@ -184,6 +183,7 @@ fn local_date(unix_ms: i64) -> Option<String> {
 mod tests {
     use super::*;
     use crate::testing::{line, sample_session, speaker};
+    use lingua_types::Session;
 
     fn options(format: ExportFormat, content: ExportContent) -> ExportOptions {
         ExportOptions {
