@@ -68,7 +68,7 @@ impl Http {
 
     /// For a server that was set up without a key. It may want one after all.
     pub fn without_key(self) -> Self {
-        let advice = "If the server needs a key, enter it in Settings, under the provider.";
+        let advice = "If the server needs a key, enter it in the settings of LINGUA, under this provider.";
         Self { has_key: false, ..self.with_key_advice(advice) }
     }
 
@@ -184,7 +184,7 @@ impl Http {
 
     fn timeout_error(&self) -> AppError {
         AppError::new(ErrorCode::Timeout, format!("{} did not answer in time.", self.provider)).with_hint(
-            "If this happens often, choose a faster model, or raise \"Give up after\" in Settings, under the provider.",
+            "If this happens often, choose a faster model, or raise \"Give up after\" in the settings of LINGUA, under this provider.",
         )
     }
 
@@ -297,7 +297,7 @@ impl Http {
 /// Asks for a key that was never entered.
 pub(crate) fn missing_key(provider: &str) -> AppError {
     AppError::new(ErrorCode::MissingApiKey, format!("{provider} needs an API key."))
-        .with_hint("Enter the key in Settings, under the provider.")
+        .with_hint("Enter the key in the settings of LINGUA, under this provider.")
 }
 
 fn retry_after(response: &Response) -> Option<Duration> {
@@ -694,7 +694,7 @@ mod tests {
         ] {
             let error = http.explain(StatusCode::from_u16(status).unwrap(), &Reason::read(body.as_bytes()));
             assert_eq!((error.code, error.message.as_str()), (code, message));
-            assert!(error.hint.unwrap().ends_with("in Settings, under the provider."));
+            assert!(error.hint.unwrap().ends_with("in the settings of LINGUA, under this provider."));
         }
     }
 }

@@ -231,7 +231,7 @@ export const SCENARIOS = {
     description: "The provider that speaks has no key yet. One voice was chosen for another language.",
     setup: {
       ...data.setup,
-      speech: { ...data.setup.speech, ready: false, provider: data.SERVICES.cloudSpeech, problem: appError("missing_api_key", "ElevenLabs needs an API key.", "Enter the key in Settings, under the provider.") },
+      speech: { ...data.setup.speech, ready: false, provider: data.SERVICES.cloudSpeech, problem: appError("missing_api_key", "ElevenLabs needs an API key.", "Enter the key in the settings of LINGUA, under this provider.") },
     },
     voices: data.voices.filter(({ connectionId }) => connectionId !== "elevenlabs"),
     state: ({ settings }) => ({

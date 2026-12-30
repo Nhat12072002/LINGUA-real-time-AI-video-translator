@@ -56,7 +56,7 @@ export const setupWithoutModels: SetupStatus = {
     ...setup.translation,
     ready: false,
     provider: SERVICES.cloudTranslation,
-    problem: appError("missing_api_key", "OpenAI needs an API key.", "Enter the key in Settings, under the provider."),
+    problem: appError("missing_api_key", "OpenAI needs an API key.", "Enter the key in the settings of LINGUA, under this provider."),
   },
   speech: {
     ...setup.speech,

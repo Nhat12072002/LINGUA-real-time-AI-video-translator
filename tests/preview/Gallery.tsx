@@ -35,7 +35,7 @@ import { PROVIDER_SECTIONS } from "./ProvidersGallery";
 import { TranscriptGallery } from "./TranscriptGallery";
 
 const FONTS = ["Be Vietnam Pro", "Inter", "Segoe UI", "Arial", "Georgia"].map((name) => ({ value: name, label: name }));
-const missingKey = appError("missing_api_key", "OpenAI needs an API key.", "Enter the key in Settings, under the provider.");
+const missingKey = appError("missing_api_key", "OpenAI needs an API key.", "Enter the key in the settings of LINGUA, under this provider.");
 
 function Forms() {
   const [text, setText] = useState("https://api.example.com/v1");
@@ -252,7 +252,7 @@ function Messages() {
             <EmptyState
               icon={Captions}
               title="No lines yet"
-              description="Start a session, and the dialogue appears here while you watch."
+              description="Start translating, and the dialogue appears here while you watch."
               action={<Button variant="primary">Open Live Translator</Button>}
               className="py-6"
             />

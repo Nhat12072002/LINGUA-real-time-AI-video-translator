@@ -142,7 +142,7 @@ function Table({ voices, language, text, onChange }: TableProps) {
     [t("Age"), (voice) => voice.age && ageName(voice.age)],
     [t("Accent"), (voice) => fromBackend(voice.accent)],
     [t("Sounds"), (voice) => words(voice.tags.map(toWords))],
-    [t("Styles"), (voice) => words(voice.styles.map(toWords))],
+    [t("Speaking styles"), (voice) => words(voice.styles.map(toWords))],
     [t("Languages"), (voice) => languagesOf(voice)],
     [t("Licence"), (voice) => voice.license],
   ];

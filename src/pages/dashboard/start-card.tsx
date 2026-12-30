@@ -155,8 +155,8 @@ function PlaybackDevice() {
   const output = voice ? playback.find((device) => device.id === outputId) : undefined;
   const separate = output && output.id !== standard.id;
   const text = separate
-    ? t("Playing on {device}, the voice on {other}", { device: standard.name, other: output.name })
-    : t("Playing on {device}", { device: standard.name });
+    ? t("Plays on {device}, the voice on {other}", { device: standard.name, other: output.name })
+    : t("Plays on {device}", { device: standard.name });
   return (
     <span title={text} className="line-clamp-2">
       {text}

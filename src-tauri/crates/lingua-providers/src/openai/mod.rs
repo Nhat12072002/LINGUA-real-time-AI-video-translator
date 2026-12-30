@@ -219,7 +219,7 @@ fn chosen_model(config: &ConnectionConfig, service: ServiceKind, model: Option<&
     if model.is_empty() {
         let message = format!("No model is selected for {}.", config.connection.name);
         return Err(AppError::new(ErrorCode::ProviderNotConfigured, message)
-            .with_hint("Choose one of the server's models in Settings, under the provider."));
+            .with_hint("Choose one of the server's models in the settings of LINGUA, under this provider."));
     }
     Ok(model)
 }

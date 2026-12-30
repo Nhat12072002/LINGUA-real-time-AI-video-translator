@@ -68,7 +68,7 @@ export function ModeControl({ compact }: CompactProps) {
         inline
         label={label}
         description={description}
-        note={last && t("The last one stays on. Switch on another one first.")}
+        note={last && t("One of them always stays on. Switch on another one first.")}
       >
         <Switch checked={features[name]} disabled={last} onChange={(on) => void setFeatures({ [name]: on })} />
       </Setting>

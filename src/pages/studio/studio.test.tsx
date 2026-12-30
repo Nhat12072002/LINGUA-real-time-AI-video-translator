@@ -202,7 +202,7 @@ it("says before the first session how long it can be edited when no history is k
     { state: { settings }, commands: { list_sessions: () => ({ sessions: [], total: 0 }) } },
   );
   await user.click(screen.getByRole("tab", { name: "Edit and export" }));
-  expect(await screen.findByText(/can be edited here until the next one starts or LINGUA is closed/)).toBeVisible();
+  expect(await screen.findByText(/can be edited here until the next one starts or you quit LINGUA/)).toBeVisible();
 });
 
 it("says what to do without a session, and when a session was deleted", async () => {

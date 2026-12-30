@@ -322,7 +322,7 @@ impl Events {
         if data == EventReader::DONE {
             return Ok(());
         }
-        let event: Event = serde_json::from_slice(data).map_err(|_| unusable("an event is damaged"))?;
+        let event: Event = serde_json::from_slice(data).map_err(|_| unusable("a part of it is damaged"))?;
         if let Some(error) = event.error {
             let message = error.get("message").and_then(|m| m.as_str()).unwrap_or("the service stopped");
             return Err(unusable(message));

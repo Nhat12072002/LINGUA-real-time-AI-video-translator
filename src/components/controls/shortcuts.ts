@@ -12,7 +12,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, string> = {
 };
 
 export const SHORTCUT_TEXTS: Record<ShortcutAction, { label: Message; description: Message }> = {
-  toggle_listening: { label: msg("Start or stop listening"), description: msg("The same as the start button.") },
+  toggle_listening: { label: msg("Start or stop translating"), description: msg("The same as the start button.") },
   toggle_dual_subtitles: {
     label: msg("Original subtitles on or off"),
     description: msg("Changes between both languages and the translation alone."),

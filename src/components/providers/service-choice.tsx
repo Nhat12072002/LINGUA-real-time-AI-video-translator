@@ -113,7 +113,7 @@ function CloudModelField({ service, connection, descriptor, model }: PartProps &
       label={t("Model")}
       help={
         error
-          ? sentences(t("The list of the account could not be loaded."), errorText(error))
+          ? sentences(t("The list of models could not be loaded."), errorText(error))
           : loading
             ? t("Loading the models of the account")
             : undefined

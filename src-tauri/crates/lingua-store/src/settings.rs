@@ -30,7 +30,7 @@ impl Store {
     pub fn save_settings(&self, settings: &Settings) -> AppResult<()> {
         let sections = match serde_json::to_value(settings) {
             Ok(Value::Object(sections)) => sections,
-            _ => return Err(AppError::internal("The settings could not be prepared for saving.")),
+            _ => return Err(AppError::internal("The settings could not be saved.")),
         };
         self.write(|tx| {
             let mut statement = tx.prepare_cached(

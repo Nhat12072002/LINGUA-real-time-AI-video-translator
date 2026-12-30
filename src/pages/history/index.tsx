@@ -152,7 +152,7 @@ function NotSaving({ unsaved }: { unsaved: string | null }) {
         {sentenceGap()}
         <span className="text-ink-2">
           {unsaved
-            ? t("The last one stays in the studio until the next session starts or LINGUA is closed.")
+            ? t("The last one stays in the studio until the next session starts or you quit LINGUA.")
             : t("The ones below stay until you delete them.")}
         </span>
       </p>
@@ -191,10 +191,10 @@ function NothingStored({ saving, unsaved }: { saving: boolean; unsaved: string |
       description={
         unsaved
           ? t(
-              "You have switched the history off. The last session stays in the studio until the next one starts or LINGUA is closed.",
+              "You have switched the history off. The last session stays in the studio until the next one starts or you quit LINGUA.",
             )
           : t(
-              "You have switched the history off, so a session is gone when the next one starts or LINGUA is closed. You can change that in the privacy settings.",
+              "You have switched the history off, so a session is gone when the next one starts or you quit LINGUA. You can change that in the privacy settings.",
             )
       }
       action={

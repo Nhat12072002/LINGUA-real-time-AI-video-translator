@@ -82,7 +82,7 @@ export default function SetupPage() {
 
   const texts: Record<StepName, { title: string; description: ReactNode }> = {
     languages: {
-      title: t("What do you want to understand?"),
+      title: t("What should LINGUA translate?"),
       description: t(
         "LINGUA listens to the sound of this computer and shows the translation above the video, in every browser and every player.",
       ),
