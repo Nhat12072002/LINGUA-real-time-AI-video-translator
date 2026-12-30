@@ -179,7 +179,7 @@ const [first, second] = [model("a", "recognition", here), model("b", "recognitio
 const thai = model("c", "recognition", { ...here, languages: ["th"] });
 const STOPS = "until you download a model again or choose another provider.";
 const OTHER_LANGUAGES = "LINGUA does not use it for the languages that you have chosen.";
-const PREVIEW_OFF = "LINGUA does not use it right now, because the live preview is off.";
+const PREVIEW_OFF = "LINGUA does not use it right now, because live text is off.";
 const TRANSLATION_OFF = "LINGUA does not use it right now, because the translated subtitles and the voice are off.";
 
 interface Situation {

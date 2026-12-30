@@ -244,12 +244,12 @@ it("hears more when the sensitivity is raised", async () => {
   expect(settings().recognition.voiceThreshold).toBe(0.45);
 });
 
-it("does not promise a live preview with a cloud service", async () => {
+it("does not promise live text with a cloud service", async () => {
   const setup = readySetup();
   setup.recognition.provider = { connectionId: "cloud", name: "OpenAI", model: null, isLocal: false };
   await open(<LivePreviewSetting />, undefined, { setup_status: () => setup });
   expect(await screen.findByText(/OpenAI would charge for every attempt/)).toBeInTheDocument();
-  const preview = screen.getByRole("switch", { name: "Live preview" });
+  const preview = screen.getByRole("switch", { name: "Live text" });
   expect(preview).toBeDisabled();
   expect(preview).not.toBeChecked();
 });

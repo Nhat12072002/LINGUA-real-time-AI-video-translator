@@ -63,7 +63,7 @@ impl LiveModel {
         let loaded = tokio::task::spawn_blocking(job).await.unwrap_or_else(|error| Err(failed(error)));
         loaded.map_err(|failure| {
             tracing::error!(reason = failure.0, "the model that writes along could not be loaded");
-            AppError::new(ErrorCode::ModelLoadFailed, "The model for instant text could not be loaded.").with_hint(
+            AppError::new(ErrorCode::ModelLoadFailed, "The model for live text could not be loaded.").with_hint(
                 "Close other programs to free memory. If that does not help, delete the model in Settings, \
                  under Advanced, and download it again.",
             )
@@ -122,7 +122,7 @@ impl Writer {
             // What the model remembers may be half done.
             self.memory = None;
             tracing::error!(reason = failure.0, "the model that writes along failed");
-            AppError::new(ErrorCode::ProviderFailed, "The model for instant text could not process the audio.")
+            AppError::new(ErrorCode::ProviderFailed, "The model for live text could not process the audio.")
         })
     }
 }
@@ -174,7 +174,7 @@ mod tests {
         for load in broken {
             let error = LiveModel::with_loader(load).listen().await.err().unwrap();
             assert_eq!(error.code, ErrorCode::ModelLoadFailed);
-            assert_eq!(error.message, "The model for instant text could not be loaded.");
+            assert_eq!(error.message, "The model for live text could not be loaded.");
             assert!(error.hint.unwrap().starts_with("Close other programs to free memory."));
         }
     }

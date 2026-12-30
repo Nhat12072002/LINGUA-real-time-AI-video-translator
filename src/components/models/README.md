@@ -11,7 +11,7 @@ when the first of them appears and stays up to date after downloads. See them wi
 | `DownloadProgress` (`download-progress`) | `download`, `name`, `className?` | Bar, numbers and "cancel" of one active download |
 | `FailedDownload` (`failed-download`) | `model`, `named?`, `className?` | Why the download of a model has failed, with "Try again" and "Remove". Draws nothing otherwise |
 | `LanguagePacks` (`language-packs`) | `packs` | The packs of the quick translation as a compact list. The languages that the user has chosen come first |
-| `SpeedOffer` (`speed-offer`) | `className?` | Offers with one click the models that work while somebody is still speaking, instant text and the packs for the chosen languages, and a voice that speaks nearly at once. Draws nothing when they are installed or do not exist, and stays away after "No, thanks" |
+| `SpeedOffer` (`speed-offer`) | `className?` | Offers with one click the models that work while somebody is still speaking, live text and the packs for the chosen languages, and a voice that speaks nearly at once. Draws nothing when they are installed or do not exist, and stays away after "No, thanks" |
 | `ModelFacts` (`model-facts`) | `model` | Size, languages, speed, quality, licence and origin in one line |
 
 | Hook or function | Result |

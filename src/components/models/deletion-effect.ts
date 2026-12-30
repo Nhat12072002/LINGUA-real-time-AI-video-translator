@@ -12,7 +12,7 @@ import { AUTOMATIC, localChoice, type LocalJob, QUICK_TRANSLATION, quickLanguage
 
 const TRANSLATION_STOPS = msg("Translation stops until you download a model again or choose another provider.");
 const OTHER_LANGUAGES = msg("LINGUA does not use it for the languages that you have chosen.");
-const PREVIEW_OFF = msg("LINGUA does not use it right now, because the live preview is off.");
+const PREVIEW_OFF = msg("LINGUA does not use it right now, because live text is off.");
 const TRANSLATION_OFF = msg(
   "LINGUA does not use it right now, because the translated subtitles and the voice are off.",
 );

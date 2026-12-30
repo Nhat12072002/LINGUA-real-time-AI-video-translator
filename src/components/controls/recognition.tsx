@@ -96,7 +96,7 @@ export function LivePreviewSetting({ compact }: CompactProps) {
     <Setting
       compact={compact}
       inline
-      label={t("Live preview")}
+      label={t("Live text")}
       description={t(
         "Shows a sentence while it is still being spoken. With the quick translation you see its translation as well.",
       )}

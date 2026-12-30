@@ -81,7 +81,7 @@ const WORDS = {
   },
   performance: {
     "Speed or accuracy": msg("latency fast balanced accurate low quality##search words"),
-    "Live preview": msg("partial interim words while speaking##search words"),
+    "Live text": msg("preview partial interim words while speaking##search words"),
     "Processor threads": msg("cpu cores load##search words"),
     "Keep models in memory": msg("ram start faster##search words"),
     "Right now": msg("cpu memory latency delay buffer network measured##search words"),

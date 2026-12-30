@@ -1595,7 +1595,7 @@ async fn a_start_does_not_depend_on_the_instant_text() {
     engine.start().await.unwrap();
     eventually("a translated line", || done(&engine, 1)).await;
     let told = || fakes.recorder.notices().into_iter().map(|n| (n.title, n.message.unwrap())).collect::<Vec<_>>();
-    let once = [("Instant text is not available".into(), "ModelLoadFailed happened. Close other programs.".into())];
+    let once = [("Live text is not available".into(), "ModelLoadFailed happened. Close other programs.".into())];
     assert_eq!(told(), once);
 
     // The next recogniser has no draft either, and the user knows that already.
