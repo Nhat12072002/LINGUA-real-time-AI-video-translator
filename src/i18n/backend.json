@@ -572,7 +572,7 @@
   "the WAV file has no audio",
   "the WAV file does not name its format",
   "the WAV header is too long",
-  "a part of it is damaged",
+  "a part of the answer is damaged",
   "the service stopped",
   "the audio is damaged",
   "{provider} sent no translation.",

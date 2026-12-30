@@ -39,7 +39,7 @@ function useLocalState(): StateWords {
   return {
     tone: "success",
     label: plural(installed.length, "{count} model installed", "{count} models installed"),
-    detail: t("Space on the disk: {size}.", { size: formatBytes(totalSize(installed)) }),
+    detail: t("Space used on the disk: {size}.", { size: formatBytes(totalSize(installed)) }),
   };
 }
 
