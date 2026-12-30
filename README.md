@@ -33,7 +33,7 @@ There is no file to choose and no browser extension to install. If you can hear 
 <tr><td>⚡ <b>Writes along</b></td><td>The words and a first translation appear while the sentence is still being spoken</td></tr>
 <tr><td>💬 <b>Subtitles above everything</b></td><td>Original, translation or both. Movable, lockable, in the look you choose</td></tr>
 <tr><td>🗣️ <b>Speaks the translation</b></td><td>A different voice for every speaker in most languages, one line after the other, never two at the same time</td></tr>
-<tr><td>🔒 <b>Private</b></td><td>Runs completely on your computer. Cloud services are possible, and subtitles never need them</td></tr>
+<tr><td>🔒 <b>Private</b></td><td>Runs completely on your computer. Online services are possible, and subtitles never need them</td></tr>
 <tr><td>📝 <b>Remembers</b></td><td>History with search, corrections, speaker names, and export as SRT, WebVTT or text</td></tr>
 <tr><td>🌐 <b>Speaks your language</b></td><td>Menus, buttons and messages in 16 languages, which you can change at any time</td></tr>
 </table>
@@ -45,7 +45,7 @@ There is no file to choose and no browser extension to install. If you can hear 
 - [User guide](#user-guide): [live page](#live-translator), [subtitle window](#subtitle-window), [voices](#voice-library), [subtitle studio](#subtitle-studio), [glossary](#glossary), [history](#translation-history), [settings](#settings), [shortcuts](#keyboard-shortcuts)
 - [Speed](#speed)
 - [Local models](#local-models)
-- [Cloud providers](#cloud-providers)
+- [Online services](#online-services)
 - [Languages](#languages)
 - [Privacy and security](#privacy-and-security)
 - [Troubleshooting](#troubleshooting)
@@ -66,7 +66,7 @@ There is no file to choose and no browser extension to install. If you can hear 
 | Memory | 8 GB | 16 GB |
 | Free disk space | 200 MB | 4 GB with the recommended models |
 | Graphics card | Not needed | Not needed |
-| Internet | For cloud services | Only for the first download |
+| Internet | For online services | Only for the first download |
 
 LINGUA was developed and tested on one laptop with Windows 11. Nobody has tried Windows 10, other sound cards or processors without AVX2 yet, so you may be the first. From version 2004 on, Windows 10 has every function that LINGUA needs.
 
@@ -95,9 +95,11 @@ npm run release
 
 The results are in the folder `release`.
 
-### Update from 0.1.0
+### Update
 
-Start the new setup, or use the new portable folder instead of the old one. Your settings, your history and the models stay. Then press **Download** in the card *LINGUA can be faster* on the Dashboard, because most of the new speed comes with a few more models. If you use the Vietnamese voice VAIS1000, download it again, because it has a new file. Version 0.1.0 does not start any more afterwards, because it cannot read the new database.
+Start the new setup, or use the new portable folder instead of the old one. Your settings, your history and the models stay. After version 0.2.0, that is all: LINGUA then speaks the language of Windows, and you can [choose another one](#lingua-in-your-language).
+
+After version 0.1.0, also press **Download** in the card *LINGUA can be faster* on the Dashboard, because most of the new speed comes with a few more models. If you use the Vietnamese voice VAIS1000, download it again, because it has a new file. Version 0.1.0 does not start any more afterwards, because it cannot read the new database.
 
 ## Your first translation
 
@@ -106,7 +108,7 @@ Start the new setup, or use the new portable folder instead of the old one. Your
 LINGUA opens with four short steps, and you can skip each of them.
 
 1. **Languages.** Choose what is spoken and what you want to read. *Auto detect* finds out by itself what is spoken, and the page names the languages that it knows.
-2. **Where it works.** *On this computer* is free and private. Press **Download** to get the models. That is needed only once, and you can go on with the next steps meanwhile. *With your own account* uses a cloud service that you pay for yourself.
+2. **Where it works.** *On this computer* is free and private. Press **Download** to get the models. That is needed only once, and you can go on with the next steps meanwhile. *With your own account* uses an online service that you pay for yourself.
 3. **Voice.** Subtitles are enough for many people. Switch the voice on here if you want to hear the translation, and listen to a sample first.
 4. **Good to know.** The shortcuts, and what is stored. When everything is there, press **Start translating**.
 
@@ -239,7 +241,7 @@ When you close the window, LINGUA quits and ends a running session. Switch on *K
 
 A subtitle that comes late is not worth much, so LINGUA works while people speak instead of waiting for the end of the sentence:
 
-1. A streaming model writes the words down as they are said.
+1. A model for live text writes the words down as they are said.
 2. A small translator turns the open line into your language again with every new word. That takes milliseconds.
 3. As soon as a pause begins, the careful recogniser works on the whole line and replaces the first version. Where the large translator is better, it translates the line once more. When nobody pauses, LINGUA cuts at a short dip between two words.
 4. The voice speaks the first part of the line while the rest is still being generated. When a translation takes longer to say than the original, the voice catches up by speaking a little faster.
@@ -288,7 +290,7 @@ LINGUA runs all models inside its own process. There is no server to start, no P
 
 With "Automatic", LINGUA uses the best installed recognition model for the language that is spoken. *Auto detect* starts with the recommended model, which tells its 14 languages apart. When Qwen3-ASR or Whisper small is installed as well, LINGUA asks it as soon as two lines in a row sound like none of them.
 
-The quick voices are smaller. They sound a little plainer, but they answer in about a tenth of a second and leave more of the processor to the other models. LINGUA offers the one for your language and prefers it, except in *Accurate*. In the voice library you can choose any other voice, and each one that LINGUA downloads shows its licence.
+The quick voices are smaller. They sound a little plainer, but they start to speak after about a tenth of a second and leave more of the processor to the other models. LINGUA offers the one for your language and prefers it, except in *Accurate*. In the voice library you can choose any other voice, and each one that LINGUA downloads shows its licence.
 
 The quick translation needs milliseconds instead of seconds, so a first translation appears while somebody is still speaking: on a laptop with a Ryzen 5 5600H about 20 ms for a sentence of 14 words from English into Vietnamese, and 50 to 100 ms from Japanese into Vietnamese, which takes two packs. When both kinds are installed, "Speed or accuracy" decides who writes the finished line:
 
@@ -302,9 +304,9 @@ The difference is largest in colloquial Vietnamese: in 40 lines of film dialogue
 
 A line with a term of your glossary goes to the large model, because the small ones cannot use it. When only the quick translation is installed or chosen, the glossary has no effect, and its page says so.
 
-## Cloud providers
+## Online services
 
-A provider is entered once and can do several jobs. Every job can use another provider, and local models can be mixed with cloud services.
+A provider is entered once and can do several jobs. Every job can use another provider, and local models can be mixed with online services.
 
 | Provider | Recognition | Translation | Voice | Where to get a key |
 | --- | :---: | :---: | :---: | --- |
@@ -320,7 +322,7 @@ The OpenAI-compatible connection covers local servers as well: Ollama, LM Studio
 
 The interface shows only what the chosen provider really supports. Translation styles, such as *cinematic* or *formal*, work with OpenAI, DeepL and compatible servers. Speed, pitch and volume of a voice always work, because LINGUA changes them itself when the provider cannot.
 
-Cloud providers charge for their services, so they get only finished lines. The words of a sentence that is still being spoken appear only when recognition runs on this computer. OpenAI and compatible servers send a translation while they write it, and LINGUA shows it at once.
+Online services charge for their work, so they get only finished lines. The words of a sentence that is still being spoken appear only when recognition runs on this computer. OpenAI and compatible servers send a translation while they write it, and LINGUA shows it at once.
 
 LINGUA is not affiliated with any of these providers.
 
@@ -328,7 +330,7 @@ LINGUA is not affiliated with any of these providers.
 
 Seventeen languages are the guaranteed core: Vietnamese, English, Chinese (Simplified and Traditional), Japanese, Korean, Thai, French, German, Spanish, Portuguese, Italian, Russian, Arabic, Hindi, Indonesian and Malay. Thirty-one more are available, depending on the selected services.
 
-There are local models for subtitles in all 48 languages, but 15 languages have no voice to download: Thai, Malay, Norwegian, Serbian, Hebrew, Persian, Urdu, Bengali, Tamil, Telugu, Filipino, Khmer, Lao, Burmese and Cantonese. The voices of Windows or a cloud service can speak them:
+There are local models for subtitles in all 48 languages, but 15 languages have no voice to download: Thai, Malay, Norwegian, Serbian, Hebrew, Persian, Urdu, Bengali, Tamil, Telugu, Filipino, Khmer, Lao, Burmese and Cantonese. The voices of Windows or an online service can speak them:
 
 | Voices | Which of the 15 languages they speak |
 | --- | --- |
@@ -338,11 +340,13 @@ There are local models for subtitles in all 48 languages, but 15 languages have 
 | Google Cloud | All except Persian, Khmer, Lao and Burmese |
 | OpenAI | All except Bengali, Telugu, Khmer, Lao, Burmese and Cantonese |
 
-You choose who speaks in the [voice library](#voice-library), and **Open Windows settings** there leads to the voices of Windows. The lists of the cloud services come from their documentation. Chinese has one voice to download, while Windows and the cloud services have more.
+You choose who speaks in the [voice library](#voice-library), and **Open Windows settings** there leads to the voices of Windows. The lists of the online services come from their documentation. Chinese has one voice to download, while Windows and the online services have more.
 
-*Auto detect* notices which language is spoken, also when it changes within a video. It knows the languages of your recognition models or of your cloud service, except those of Parakeet, which cannot tell languages apart. A click on the number below *Auto detect* in *Settings › General* names the languages that your local models tell apart. If you know what is spoken, choose it yourself. Then no line can be mistaken for another language.
+*Auto detect* notices which language is spoken, also when it changes within a video. It knows the languages of your recognition models or of your online service, except those of Parakeet, which cannot tell languages apart. A click on the number below *Auto detect* in *Settings › General* names the languages that your local models tell apart. If you know what is spoken, choose it yourself. Then no line can be mistaken for another language.
 
 ### LINGUA in your language
+
+<img src="docs/images/languages.png" alt="The same page of LINGUA in four languages" width="860">
 
 LINGUA itself speaks 16 languages: English, Vietnamese, Chinese (Simplified and Traditional), Japanese, Korean, Thai, Indonesian, Malay, Hindi, French, German, Spanish, Portuguese, Italian and Russian. It starts in the language of Windows. Choose another one in *Settings › General › Display language*, or at the top of the setup. This does not change the languages that you translate.
 
@@ -353,7 +357,7 @@ An AI has written the translations of the interface, and no native speaker has c
 - **Audio is never written to disk.** It is processed in memory and then forgotten.
 - **Recording is never hidden.** While LINGUA listens, the window shows what it listens to, where the data goes, and a stop button.
 - **The microphone stays off** unless you select it as the source.
-- **Cloud services are your choice.** Before you select one, LINGUA says what is sent to whom. *Keep everything on this computer* in *Settings › Privacy* refuses every connection that would send content out.
+- **Online services are your choice.** Before you select one, LINGUA says what is sent to whom. *Keep everything on this computer* in *Settings › Privacy* refuses every connection that would send content out.
 - **API keys live in the Windows Credential Manager.** They are never written to a file, a log or the database, and the interface never gets them back. A key goes only to the address you entered it for.
 - **Transcripts stay on this computer** in a local database. You can delete a session or everything, or switch the history off. Deleted text is overwritten.
 - **No telemetry.** LINGUA contacts only the providers that you configure, and the servers that keep the models when you download one: Hugging Face, GitHub, and the public store of Mozilla at Google.
@@ -445,8 +449,8 @@ This page calls something available only when it exists and has been tested on o
 | Local recognition, translation, voices, speakers | The real models and real recordings |
 | The finished program | A script, which is not part of this repository, operated it on a real Windows desktop while recorded speech played: setup, subtitles, the three modes, voices, a server that does not answer, history, export, the subtitle window, and an update from 0.1.0 |
 | Downloads | Every model of the catalogue, from the servers of its publisher |
-| Cloud providers | Simulated servers that follow the official documentation. No paid account was used yet |
-| Interface | Automated tests and pictures of every page |
+| Online services | Simulated servers that follow the official documentation. No paid account was used yet |
+| Interface | Automated tests, pictures of every page, and a search for texts that are cut off in each of the 16 languages |
 | Windows 10, other sound cards, processors without AVX2 | Nobody has tried them yet. From version 2004 on, Windows 10 has every function that LINGUA needs |
 
 ## Copyright and responsible use
