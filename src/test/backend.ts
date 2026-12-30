@@ -2,6 +2,7 @@
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { AppError, AppEvent, AudioLevels, Bootstrap, ErrorCode, Language, Settings } from "@/types";
+import { version } from "../../package.json";
 import defaults from "./defaults.json";
 
 type Handler = (args: Record<string, unknown>) => unknown;
@@ -12,7 +13,7 @@ export const allLanguages = () => structuredClone(defaults.languages) as Languag
 
 export function emptyBootstrap(change: Partial<Bootstrap> = {}): Bootstrap {
   return {
-    version: "0.2.0",
+    version,
     settings: defaultSettings(),
     languages: allLanguages(),
     providers: [],
