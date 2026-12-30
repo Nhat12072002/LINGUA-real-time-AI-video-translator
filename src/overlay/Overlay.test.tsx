@@ -1,6 +1,8 @@
 import { emit } from "@tauri-apps/api/event";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { setWords } from "@/i18n";
+import { setBackendTexts } from "@/i18n/backend";
 import { appError, defaultSettings, emptyBootstrap, mockBackend } from "@/test/backend";
 import type {
   AppError,
@@ -9,6 +11,7 @@ import type {
   EngineState,
   OverlaySettings,
   Settings,
+  SpeakerProfile,
   TranscriptSegment,
 } from "@/types";
 import { Overlay } from "./Overlay";
@@ -148,6 +151,33 @@ describe("the subtitles", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("another display language", () => {
+  afterEach(() => setWords("en", {}));
+
+  it("counts for people without a name, also for a line that is on the screen already", async () => {
+    const settings = defaultSettings();
+    settings.subtitles.showSpeakers = true;
+    const speakers = [{ id: "a", number: 2, name: null }] as SpeakerProfile[];
+    const { send } = await open({ ...running(), settings, speakers });
+    await send({ type: "segment", segment: translated(1, { speakerId: "a" }) });
+    expect(screen.getByText("Speaker 2")).toBeInTheDocument();
+    act(() => setWords("vi", { "Speaker {number}": "Người nói {number}" }));
+    expect(screen.getByText("Người nói 2")).toBeInTheDocument();
+  });
+
+  it("counts for a language that the reason of a failure names", async () => {
+    const words = { "{name} does not understand {language}.": "{name} versteht kein {language}." };
+    act(() => {
+      setBackendTexts(Object.keys(words), words);
+      setWords("de", words);
+    });
+    const languages = [{ code: "th", name: "Thai", nativeName: "ไทย" }] as Bootstrap["languages"];
+    const { send } = await open({ ...running(), languages });
+    await send(status("failed", null, appError("unsupported_language", "Nano does not understand Thai.")));
+    expect(screen.getByRole("alert")).toHaveTextContent("Nano versteht kein Thailändisch.");
   });
 });
 

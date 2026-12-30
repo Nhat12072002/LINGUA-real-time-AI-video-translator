@@ -5,8 +5,7 @@ import { type SubtitleLine, SubtitleView } from "@/components/subtitles/Subtitle
 import "@/components/subtitles/stage.css";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
-import { formatClock } from "@/lib/format";
-import { speakerName } from "@/stores/hooks";
+import { formatClock, speakerName } from "@/lib/format";
 import { useSettings } from "@/stores/settings";
 import type { SpeakerProfile, TranscriptSegment } from "@/types";
 import { showTab } from "./store";

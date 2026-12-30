@@ -1,7 +1,9 @@
 import { useEffect, useEffectEvent, useReducer, useRef, useState } from "react";
 import { chosenLanguage } from "@/i18n/languages";
 import { showLanguage } from "@/i18n/load";
+import { nameLanguages } from "@/i18n/names";
 import { listen, onStay } from "@/lib/events";
+import { speakerName } from "@/lib/format";
 import { ipc } from "@/lib/ipc";
 import type { AppEvent, Settings } from "@/types";
 import { sampleLine } from "./samples";
@@ -26,7 +28,11 @@ export function useOverlay() {
     const listener = listen<AppEvent>("lingua:event", (event) => dispatch({ type: "event", event, now: Date.now() }));
     listener
       .then(() => ipc.bootstrap())
-      .then((bootstrap) => dispatch({ type: "loaded", bootstrap, now: Date.now() }))
+      .then((bootstrap) => {
+        // The reason of a failure may name a language, which is translated as well.
+        nameLanguages(bootstrap.languages);
+        dispatch({ type: "loaded", bootstrap, now: Date.now() });
+      })
       .catch((error: unknown) => console.error("The overlay got no answer from LINGUA.", error));
     return () => void listener.then((stop) => stop());
   }, []);
@@ -56,7 +62,9 @@ export function useOverlay() {
   const sample = isFree ? sampleLine(settings) : null;
   return {
     settings,
-    lines: sample ? [sample] : moment.lines,
+    lines: sample
+      ? [sample]
+      : moment.lines.map((line) => ({ ...line, speaker: line.speaker && speakerName(line.speaker) })),
     /** Why the session has just broken off. */
     problem: endingUntil === null ? null : (ended?.error?.message ?? null),
     goodbye: state.goodbye,
