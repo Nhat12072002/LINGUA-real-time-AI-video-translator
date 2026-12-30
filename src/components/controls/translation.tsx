@@ -93,7 +93,7 @@ export function ContextLinesSetting({ compact }: CompactProps) {
               "Earlier lines that the large model reads along. They help with names, pronouns and jokes. The quick models see one line at a time.",
             )
           : t(
-              "Earlier lines that the translator reads along. They help with names, pronouns and jokes. {fast} takes half as many lines, and {accurate} twice as many. A cloud service gets more text with every line.",
+              "Earlier lines that the translator reads along. They help with names, pronouns and jokes. {fast} takes half as many lines, and {accurate} twice as many. An online service gets more text with every line.",
               { fast: t("Fast"), accurate: t("Accurate") },
             )
       }

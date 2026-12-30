@@ -43,7 +43,7 @@ export function describePrivacy(
 function PrivacyMark({ status }: { status: EngineStatus }) {
   const { cloud, text } = describePrivacy(status);
   const Icon = status.offline ? CloudOff : cloud ? Cloud : HardDrive;
-  const label = status.offline ? t("No internet. Cloud services are paused.") : text;
+  const label = status.offline ? t("No internet. Your online services are paused.") : text;
   return (
     <Tooltip label={label} side="bottom">
       <span role="img" tabIndex={0} aria-label={label} className="flex rounded-sm p-1 text-ink-2">

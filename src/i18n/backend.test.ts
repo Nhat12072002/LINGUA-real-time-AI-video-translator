@@ -36,8 +36,8 @@ it.each([
     "[The quick translation cannot translate a detected language into Thailändisch.]",
   ],
   [
-    "Download Quick German translation and Quick Thai translation (75 MB), or choose a cloud service.",
-    "[Download [Quick Deutsch translation] and [Quick Thailändisch translation] (75 MB), or choose a cloud service.]",
+    "Download Quick German translation and Quick Thai translation (75 MB), or choose an online service.",
+    "[Download [Quick Deutsch translation] and [Quick Thailändisch translation] (75 MB), or choose an online service.]",
   ],
   ["Quick Simplified Chinese translation", "[Quick [Simplified Chinese] translation]"],
   ["Quick translation and Hy-MT3 1.8B", "[Quick translation and Hy-MT3 1.8B]"],
