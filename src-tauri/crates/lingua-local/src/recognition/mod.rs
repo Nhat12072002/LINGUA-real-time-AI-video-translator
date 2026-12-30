@@ -117,7 +117,7 @@ impl RecognitionModel {
                 "Use {} for this language. You can download it in Settings, under Advanced.",
                 other.name()
             )),
-            None => error.with_hint("Use a cloud service for this language."),
+            None => error.with_hint("Use an online service for this language."),
         })
     }
 

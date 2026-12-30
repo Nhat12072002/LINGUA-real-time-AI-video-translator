@@ -1,7 +1,7 @@
 /** Which lines of a session the editor shows. */
 import { hasFailed, isCorrected } from "@/components/transcript/line";
-import { formatNumber } from "@/lib/format";
-import { speakerName } from "@/stores/hooks";
+import { t } from "@/i18n";
+import { formatNumber, speakerName } from "@/lib/format";
 import type { SpeakerProfile, TranscriptSegment } from "@/types";
 
 /** A speaker id, or one of the fixed choices. */
@@ -25,11 +25,11 @@ export function belongsTo(filter: LineFilter, line: TranscriptSegment): boolean 
 /** Only choices that show something, each with its number of lines. The chosen one stays, also when its last line is done. */
 export function filterOptions(lines: readonly TranscriptSegment[], speakers: readonly SpeakerProfile[], chosen: LineFilter) {
   const choices: [LineFilter, string][] = [
-    ["all", "All lines"],
-    ["problems", "Without translation"],
-    ["corrected", "Corrected by you"],
+    ["all", t("All lines")],
+    ["problems", t("Without translation")],
+    ["corrected", t("Corrected by you")],
     ...speakers.map((speaker): [LineFilter, string] => [speaker.id, speakerName(speaker)]),
-    ...(speakers.length > 0 ? [["nobody", "No speaker"] satisfies [LineFilter, string]] : []),
+    ...(speakers.length > 0 ? [["nobody", t("No speaker")] satisfies [LineFilter, string]] : []),
   ];
   return choices.flatMap(([value, label]) => {
     const count = lines.filter((line) => belongsTo(value, line)).length;

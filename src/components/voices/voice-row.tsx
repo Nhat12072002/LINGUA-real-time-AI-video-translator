@@ -1,4 +1,5 @@
 import { memo, type ReactNode } from "react";
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { useProviderName } from "@/stores/hooks";
 import type { Voice } from "@/types";
@@ -27,9 +28,9 @@ export const VoiceRow = memo(function VoiceRow({ voice, language, end, mouseOnly
     <div className={cn("group flex h-11.5 min-w-0 items-center gap-2.5", className)}>
       <VoicePreviewButton voice={voice} language={language} tabIndex={tabIndex} />
       <div className="min-w-0 flex-1">
-        <p className="truncate text-sm">{typed ? `Use “${voice.name}”` : voice.name}</p>
+        <p className="truncate text-sm">{typed ? t("Use “{name}”", { name: voice.name }) : voice.name}</p>
         <p className="truncate text-2xs text-ink-3">
-          {typed ? `Voice id on ${provider}` : [...voiceFacts(voice), provider].join(" · ")}
+          {typed ? t("Voice id on {provider}", { provider }) : [...voiceFacts(voice), provider].join(" · ")}
         </p>
       </div>
       {!typed && (

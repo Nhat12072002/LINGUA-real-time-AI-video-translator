@@ -1,4 +1,5 @@
 import { TotalProgress, useModelSet } from "@/components/models/download-panel";
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
 
 export interface StepEntry<T extends string> {
@@ -19,7 +20,7 @@ interface StepListProps<T extends string> {
 /** All steps with what is chosen in them. Every step can be opened at any time. */
 export function StepList<T extends string>({ steps, current, onChange }: StepListProps<T>) {
   return (
-    <ol aria-label="Steps of the setup" className="flex flex-col gap-1">
+    <ol aria-label={t("Steps of the setup")} className="flex flex-col gap-1">
       {steps.map(({ id, label, summary, open }, index) => (
         <li key={id}>
           <button
@@ -38,7 +39,7 @@ export function StepList<T extends string>({ steps, current, onChange }: StepLis
               <span className="block font-medium text-ink-2 group-hover:text-ink group-aria-[current=step]:text-ink">
                 {label}
               </span>
-              <span className={cn("block truncate text-xs", open ? "text-warning" : "text-ink-3")}>{summary}</span>
+              <span className={cn("block text-pretty text-xs", open ? "text-warning" : "text-ink-3")}>{summary}</span>
             </span>
           </button>
         </li>
@@ -52,8 +53,8 @@ export function DownloadNote({ models }: { models: string[] }) {
   const { sum } = useModelSet(models);
   if (sum.active === 0) return null;
   return (
-    <section aria-label="Download in the background" className="px-2.5">
-      <p className="mb-2 font-medium text-xs">Downloading in the background</p>
+    <section aria-label={t("Download in the background")} className="px-2.5">
+      <p className="mb-2 font-medium text-xs">{t("Downloading in the background")}</p>
       <TotalProgress sum={sum} />
     </section>
   );

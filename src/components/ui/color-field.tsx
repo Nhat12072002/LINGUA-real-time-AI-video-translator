@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { useFieldProps } from "./field";
 import { controlLook } from "./input";
@@ -38,7 +39,7 @@ export function ColorField({ value, onChange, presets = [], label, disabled, cla
         <button
           key={color}
           type="button"
-          aria-label={`Use ${color}`}
+          aria-label={t("Use {color}", { color })}
           aria-pressed={same(color)}
           disabled={disabled}
           onClick={() => pick(color)}
@@ -49,7 +50,7 @@ export function ColorField({ value, onChange, presets = [], label, disabled, cla
       <div className={cn(controlLook, "flex h-8.5 items-center gap-2 rounded-md pr-2 pl-1.5", invalid && "border-danger")}>
         <input
           type="color"
-          aria-label="Open the colour picker"
+          aria-label={t("Open the colour picker")}
           value={value.toLowerCase()}
           disabled={disabled}
           onChange={(event) => pick(event.target.value)}

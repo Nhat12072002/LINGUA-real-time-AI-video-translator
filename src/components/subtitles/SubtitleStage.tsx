@@ -2,6 +2,7 @@ import { Captions } from "lucide-react";
 import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { sampleLine } from "@/overlay/samples";
 import { updateSection, useSettings } from "@/stores/settings";
@@ -72,7 +73,7 @@ export function SubtitleStage({ className }: { className?: string }) {
   const percent = Math.round(scale * 100);
 
   return (
-    <figure aria-label="Preview of the subtitles" className={cn("flex min-w-0 flex-col gap-3", className)}>
+    <figure aria-label={t("Preview of the subtitles")} className={cn("flex min-w-0 flex-col gap-3", className)}>
       <div ref={stage} className="stage aspect-video max-h-105 w-full rounded-lg" data-scene={scene}>
         {line ? (
           <div
@@ -92,27 +93,27 @@ export function SubtitleStage({ className }: { className?: string }) {
       </div>
       <figcaption className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <SegmentedControl
-          label="Scene"
+          label={t("Scene")}
           size="sm"
           value={scene}
           onChange={setScene}
           options={[
-            { value: "dark", label: "Dark scene" },
-            { value: "bright", label: "Bright scene" },
+            { value: "dark", label: t("Dark scene") },
+            { value: "bright", label: t("Bright scene") },
           ]}
         />
         <SegmentedControl
-          label="Length of the sample"
+          label={t("Length of the sample")}
           size="sm"
           value={length}
           onChange={setLength}
           options={[
-            { value: "short", label: "Short line" },
-            { value: "long", label: "Long line" },
+            { value: "short", label: t("Short line") },
+            { value: "long", label: t("Long line") },
           ]}
         />
         <span className="ml-auto text-ink-3 text-xs tabular-nums">
-          {percent < 100 ? `Shown at ${percent}% of the real size` : "Shown in the real size"}
+          {percent < 100 ? t("Shown at {percent}% of the real size", { percent }) : t("Shown in the real size")}
         </span>
       </figcaption>
     </figure>
@@ -123,9 +124,9 @@ function SwitchedOff() {
   return (
     <div className="stage-message">
       <Captions className="size-5" aria-hidden />
-      <p>All subtitles are switched off, so the window above the video is empty.</p>
+      <p>{t("All subtitles are switched off, so the window above the video is empty.")}</p>
       <Button size="sm" onClick={() => void updateSection("features", { translatedSubtitles: true })}>
-        Show translated subtitles
+        {t("Show translated subtitles")}
       </Button>
     </div>
   );

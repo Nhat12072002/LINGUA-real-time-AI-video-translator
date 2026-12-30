@@ -9,6 +9,7 @@
 // --size      width x height, several with commas. Default: 1280x800
 // --scale     pixels of the picture for each pixel of the page, for example 1.5. Default: 1
 // --theme     dark, light or system. Without it: the theme of the scenario
+// --language  the language of LINGUA, for example vi. "marked" shows which texts can be translated. Default: en
 // --session   opens this session in the history or the studio, for example session-1
 // --section   opens this section of the settings, for example audio
 // --click     clicks an element first: a CSS selector or "text/Export" or "aria/More". Repeat it for several steps
@@ -42,7 +43,7 @@ function readArguments(argv) {
     const value = argv[index + 1];
     if (!argv[index]?.startsWith("--") || value === undefined) throw new Error(`Cannot read "${argv[index]}".`);
     if (STEPS.includes(name)) steps.push({ name, value });
-    else if (["scenario", "page", "size", "scale", "theme", "session", "section", "wait", "out"].includes(name)) options[name] = value;
+    else if (["scenario", "page", "size", "scale", "theme", "language", "session", "section", "wait", "out"].includes(name)) options[name] = value;
     else throw new Error(`The option --${name} does not exist. The first lines of this script list all options.`);
   }
   if (!options.out) throw new Error("Say where the pictures go: --out <folder>");
@@ -91,6 +92,7 @@ async function takePicture(browser, address, { scenario, pageName, size, options
   const query = new URLSearchParams(scenario === "gallery" ? { gallery: "" } : { scenario });
   if (pageName) query.set("page", pageName);
   if (options.theme) query.set("theme", options.theme);
+  if (options.language) query.set("language", options.language);
   if (options.session) query.set("sessionId", options.session);
   if (options.section) query.set("section", options.section);
 
@@ -117,7 +119,8 @@ async function takePicture(browser, address, { scenario, pageName, size, options
       new Promise((done) => setTimeout(done, 2000)),
     ]);
   });
-  const name = [scenario, pageName, options.session, options.section, options.theme, size].filter(Boolean).join("-");
+  const parts = [scenario, pageName, options.session, options.section, options.theme, options.language, size];
+  const name = parts.filter(Boolean).join("-");
   const file = join(resolve(options.out), `${name}.png`);
   await page.screenshot({ path: file });
   await page.close();

@@ -3,6 +3,10 @@ import type { Theme } from "./Theme";
 
 export type GeneralSettings = { theme: Theme, 
 /**
+ * Code of the language in which LINGUA itself is shown. `None` is the language of Windows.
+ */
+interfaceLanguage: string | null, 
+/**
  * Set once the first-run setup is finished or skipped.
  */
 setupDone: boolean, closeToTray: boolean, 

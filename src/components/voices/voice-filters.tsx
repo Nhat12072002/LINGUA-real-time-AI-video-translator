@@ -1,12 +1,15 @@
 import { ListFilter, Star } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
 import { LanguageSelect } from "@/components/language-select";
+import { connectionName } from "@/components/providers/services";
 import { Button } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/input";
 import { Popover } from "@/components/ui/popover";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { plural, t } from "@/i18n";
 import { cn } from "@/lib/cn";
+import { formatNumber } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
 import type { Voice } from "@/types";
 import { ageName, genderName, toWords } from "./describe";
@@ -34,6 +37,7 @@ const MORE = {
 export function VoiceFilters({ voices, value, onChange, className }: VoiceFiltersProps) {
   const connections = useBackend((backend) => backend.connections);
   const change = (part: Partial<VoiceFilter>) => onChange({ ...value, ...part });
+  const anyLanguage = useMemo(() => ({ label: t("Any language") }), []);
   const spoken = useMemo(() => {
     // One voice that speaks every language of its model is enough to make the answer unknown.
     if (voices.length === 0 || voices.some(({ languages }) => languages.length === 0)) return undefined;
@@ -48,15 +52,20 @@ export function VoiceFilters({ voices, value, onChange, className }: VoiceFilter
   const count = [connectionId, gender, age, accent].filter((part) => part !== null).length + traits.length + Number(available);
 
   return (
-    <div role="search" aria-label="Voices" className={cn("flex min-w-0 flex-wrap items-center gap-2", className)}>
-      <SearchInput label="Search voices" value={value.query} onChange={(query) => change({ query })} className="min-w-36 flex-1" />
+    <div role="search" aria-label={t("Voices")} className={cn("flex min-w-0 flex-wrap items-center gap-2", className)}>
+      <SearchInput
+        label={t("Search voices")}
+        value={value.query}
+        onChange={(query) => change({ query })}
+        className="min-w-36 flex-1"
+      />
       <LanguageSelect
-        label="Language of the voices"
+        label={t("Language of the voices")}
         value={value.language}
         onChange={(language) => change({ language, accent: null })}
-        none={ANY_LANGUAGE}
+        none={anyLanguage}
         supported={spoken}
-        className="w-40 min-[1120px]:w-48"
+        className="w-44 min-[1120px]:w-48"
       />
       <Button
         icon={Star}
@@ -64,20 +73,22 @@ export function VoiceFilters({ voices, value, onChange, className }: VoiceFilter
         onClick={() => change({ favorites: !value.favorites })}
         className={cn(value.favorites && "border-accent/60 bg-accent/14 text-accent hover:bg-accent/20 [&_svg]:fill-current")}
       >
-        Favourites
+        {t("Favourites")}
       </Button>
       <Popover
-        label="Filters"
+        label={t("Filters")}
         align="end"
         className="w-84"
         trigger={
           <Button icon={ListFilter} className={cn(count > 0 && "border-accent/60 bg-accent/14 text-accent hover:bg-accent/20")}>
-            Filters
+            {t("Filters")}
             {count > 0 && (
-              <span className="tabular-nums">
-                {count}
-                <span className="sr-only"> active</span>
-              </span>
+              <>
+                <span className="tabular-nums" aria-hidden>
+                  {formatNumber(count)}
+                </span>
+                <span className="sr-only">{plural(count, "{count} active", "{count} active")}</span>
+              </>
             )}
           </Button>
         }
@@ -85,56 +96,62 @@ export function VoiceFilters({ voices, value, onChange, className }: VoiceFilter
         <div className="flex flex-col gap-4">
           {/* Every voice has a provider, but not every one states its gender, age or accent: there one value already leaves voices out. */}
           {choices.connectionIds.length > 1 && (
-            <Row label="Provider">
+            <Row label={t("Provider")}>
               <Select
-                label="Provider"
+                label={t("Provider")}
                 value={connectionId}
                 onChange={(next) => change({ connectionId: next })}
                 options={[
-                  { value: null, label: "All providers" },
+                  { value: null, label: t("All providers") },
                   ...connections
                     .filter(({ id }) => choices.connectionIds.includes(id))
-                    .map(({ id, name }) => ({ value: id, label: name })),
+                    .map((connection) => ({ value: connection.id, label: connectionName(connection) })),
                 ]}
               />
             </Row>
           )}
           {choices.genders.length > 0 && (
-            <Row label="Voice">
+            <Row label={t("Voice##of a woman or a man")}>
               <Select
-                label="Voice"
+                label={t("Voice##of a woman or a man")}
                 value={gender}
                 onChange={(next) => change({ gender: next })}
                 options={[
-                  { value: null, label: "Any voice" },
+                  { value: null, label: t("Any voice") },
                   ...choices.genders.map((value) => ({ value, label: genderName(value) ?? value })),
                 ]}
               />
             </Row>
           )}
           {choices.ages.length > 0 && (
-            <Row label="Age">
+            <Row label={t("Age")}>
               <Select
-                label="Age"
+                label={t("Age")}
                 value={age}
                 onChange={(next) => change({ age: next })}
-                options={[{ value: null, label: "Any age" }, ...choices.ages.map((value) => ({ value, label: ageName(value) }))]}
+                options={[
+                  { value: null, label: t("Any age") },
+                  ...choices.ages.map((value) => ({ value, label: ageName(value) })),
+                ]}
               />
             </Row>
           )}
           {choices.accents.length > 0 && (
-            <Row label="Accent">
+            <Row label={t("Accent")}>
               <Select
-                label="Accent"
+                label={t("Accent")}
                 value={accent}
                 onChange={(next) => change({ accent: next })}
-                options={[{ value: null, label: "Any accent" }, ...choices.accents.map((value) => ({ value, label: toWords(value) }))]}
+                options={[
+                  { value: null, label: t("Any accent") },
+                  ...choices.accents.map((value) => ({ value, label: toWords(value) })),
+                ]}
               />
             </Row>
           )}
           {choices.traits.length > 0 && (
             <fieldset>
-              <legend className="mb-1.5 text-ink-2 text-xs">Sounds</legend>
+              <legend className="mb-1.5 text-ink-2 text-xs">{t("Sounds")}</legend>
               <div className="flex flex-wrap gap-1.5">
                 {[...new Set([...choices.traits, ...traits])].map((trait) => {
                   const active = traits.includes(trait);
@@ -160,20 +177,22 @@ export function VoiceFilters({ voices, value, onChange, className }: VoiceFilter
           )}
           <div className="flex items-center justify-between gap-4">
             <span className="text-ink-2 text-xs" aria-hidden>
-              Only voices that are ready to use
+              {t("Only voices that are ready to use")}
             </span>
-            <Switch label="Only voices that are ready to use" checked={available} onChange={(next) => change({ available: next })} />
+            <Switch
+              label={t("Only voices that are ready to use")}
+              checked={available}
+              onChange={(next) => change({ available: next })}
+            />
           </div>
           <Button size="sm" variant="ghost" disabled={count === 0} onClick={() => change(MORE)} className="self-end">
-            Clear filters
+            {t("Clear filters")}
           </Button>
         </div>
       </Popover>
     </div>
   );
 }
-
-const ANY_LANGUAGE = { label: "Any language" };
 
 /** The control names itself, so the visible text is not read twice. */
 function Row({ label, children }: { label: string; children: ReactNode }) {

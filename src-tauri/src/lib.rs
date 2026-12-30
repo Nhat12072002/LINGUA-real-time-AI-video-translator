@@ -80,6 +80,7 @@ pub fn run() {
             commands::hide_overlay,
             commands::set_overlay_goodbye,
             commands::set_overlay_mouse_area,
+            commands::set_tray_texts,
             commands::open_folder,
             commands::open_url,
         ])

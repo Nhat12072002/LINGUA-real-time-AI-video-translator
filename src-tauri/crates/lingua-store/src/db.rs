@@ -234,7 +234,7 @@ impl From<Failure> for AppError {
                     .retryable(true)
             }
             Some(SqliteCode::NotADatabase | SqliteCode::DatabaseCorrupt) => new("The local database is damaged.")
-                .with_hint("Close LINGUA and rename the database in its data folder. LINGUA then starts a new one."),
+                .with_hint("Quit LINGUA and rename the database in its data folder. LINGUA then starts a new one."),
             _ => new("The local database reported a problem.")
                 .with_hint(format!("Restart LINGUA and try again. ({detail})")),
         }

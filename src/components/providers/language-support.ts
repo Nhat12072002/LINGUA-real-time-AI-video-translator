@@ -1,12 +1,15 @@
 /** Which languages a provider knows, which ones it tells apart by itself, and who knows the others. */
 import { QUICK_TRANSLATION } from "@/components/models/local-translation";
 import { useLocalModels } from "@/components/models/store";
+import { interfaceLanguage, sentences, t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
+import { inSentence } from "@/i18n/names";
 import { formatLanguage } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
 import { useSettings } from "@/stores/settings";
 import { useSetup } from "@/stores/setup";
 import type { Language, LocalModel, LocalModelKind, ProviderDescriptor, ServiceKind } from "@/types";
-import { describeService, joinWords, useConnection, useProvider } from "./services";
+import { capitalize, describeService, joinWords, useConnection, useProvider } from "./services";
 
 const MODEL_KINDS: Record<ServiceKind, readonly LocalModelKind[]> = {
   recognition: ["recognition"],
@@ -79,12 +82,12 @@ export function findUnsupported(
       others: providers
         .filter((other) => other.kind !== provider.kind && describeService(other, service))
         .filter((other) => knows(languagesOf(other, service, models), code))
-        .map((other) => other.name),
+        .map((other) => fromBackend(other.name)),
       downloads:
         provider.kind === "local"
           ? modelsFor(service, models)
               .filter((entry) => !entry.installed && entry.languages.includes(code))
-              .map((entry) => entry.name)
+              .map((entry) => fromBackend(entry.name))
           : [],
     }));
 }
@@ -115,10 +118,14 @@ export function useDetectedLanguages(): readonly string[] | null {
 }
 
 /** The names of spoken languages, sorted. Chinese is written in two ways, but it sounds the same. */
-export const nameSpoken = (codes: readonly string[], languages: readonly Language[]): string[] =>
-  [...new Set(codes.map((code) => formatLanguage(code, languages).replace(/ \(.+\)$/, "")))].sort((a, b) =>
-    a.localeCompare(b, "en"),
-  );
+export function nameSpoken(codes: readonly string[], languages: readonly Language[]): string[] {
+  const names = new Intl.DisplayNames(interfaceLanguage(), { type: "language" });
+  const spoken = codes.map((code) => {
+    const [language = code, writing] = code.split("-");
+    return writing ? capitalize(names.of(language) ?? code) : formatLanguage(code, languages);
+  });
+  return [...new Set(spoken)].sort((a, b) => a.localeCompare(b, interfaceLanguage()));
+}
 
 /** "Auto detect" is chosen, and nobody who listens can do it. */
 export function useDetectionWarning(): string | null {
@@ -129,13 +136,18 @@ export function useDetectionWarning(): string | null {
   if (!provider || sourceLanguage !== null || detected === null || detected.length > 0) return null;
   const isLocal = provider.kind === "local";
   const able = isLocal ? modelsFor("recognition", models ?? []).filter((entry) => entry.detectsLanguage) : [];
-  const who = !isLocal
-    ? provider.name
+  const reason = !isLocal
+    ? t("{name} cannot tell which language is spoken.", { name: fromBackend(provider.name) })
     : service.model === null
-      ? "Your models on this computer"
-      : "The chosen model";
-  const orElse = able.length > 0 ? `, or use a model that can: ${joinWords(able.map(({ name }) => name), "or")}` : "";
-  return `${who} cannot tell which language is spoken. Choose the spoken language yourself${orElse}.`;
+      ? t("Your models on this computer cannot tell which language is spoken.")
+      : t("The chosen model cannot tell which language is spoken.");
+  const help =
+    able.length > 0
+      ? t("Choose the spoken language yourself, or use a model that can: {models}.", {
+          models: joinWords(able.map(({ name }) => fromBackend(name)), "or"),
+        })
+      : t("Choose the spoken language yourself.");
+  return sentences(reason, help);
 }
 
 /** A chosen language that a provider does not know. */
@@ -160,19 +172,21 @@ export function useLanguageProblems(
   if (!provider) return [];
   return findUnsupported(provider, service, { source, target }, { providers, models: models ?? [], model }).map(
     ({ code, others, downloads }) => {
-      const language = formatLanguage(code, languages);
+      const language = inSentence(formatLanguage(code, languages));
       const help = [
-        downloads.length > 0 && `You can download a model for ${language}: ${joinWords(downloads, "or")}.`,
-        others.length > 0 && `Providers that support ${language}: ${joinWords(others)}.`,
+        downloads.length > 0 &&
+          t("You can download a model for {language}: {models}.", { language, models: joinWords(downloads, "or") }),
+        others.length > 0 &&
+          t("Providers that support {language}: {providers}.", { language, providers: joinWords(others) }),
       ];
       return {
         reason:
           provider.kind !== "local"
-            ? `${provider.name} does not support ${language}.`
+            ? t("{name} does not support {language}.", { name: fromBackend(provider.name), language })
             : model === null
-              ? `Your models on this computer do not know ${language}.`
-              : `The chosen model does not know ${language}.`,
-        help: help.filter(Boolean).join(" "),
+              ? t("Your models on this computer do not know {language}.", { language })
+              : t("The chosen model does not know {language}.", { language }),
+        help: sentences(...help),
       };
     },
   );

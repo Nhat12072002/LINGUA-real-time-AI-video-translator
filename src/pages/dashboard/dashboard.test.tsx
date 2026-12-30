@@ -245,7 +245,7 @@ it("shows the numbers without a chart after two days", async () => {
   await open({ sessions: [session("s1", "A film")], statistics: usage(20, 40) });
   const panel = await screen.findByRole("region", { name: "Your translations" });
   expect(panel).toHaveTextContent("1 h");
-  expect(panel).not.toHaveTextContent("Until the subtitle");
+  expect(panel).not.toHaveTextContent("Subtitle delay");
   expect(within(panel).queryByRole("figure")).not.toBeInTheDocument();
 });
 

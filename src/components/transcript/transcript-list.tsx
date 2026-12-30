@@ -16,8 +16,8 @@ import {
 } from "react";
 import { useStore } from "zustand";
 import { Button } from "@/components/ui/button";
+import { plural, t } from "@/i18n";
 import { useStrayPress } from "@/lib/click";
-import { formatNumber } from "@/lib/format";
 import type { SpeakerProfile, TranscriptSegment } from "@/types";
 import { ControlsContext, type Density, type ListControls } from "./controls";
 import { LineDialogs } from "./line-dialogs";
@@ -203,7 +203,7 @@ function Rows({
       <div
         ref={scroller}
         role="feed"
-        aria-label="Transcript"
+        aria-label={t("Transcript")}
         onScroll={checkEnd}
         onKeyDown={onKeyDown}
         onFocus={(event) => {
@@ -247,10 +247,10 @@ function Rows({
               focusWanted();
             }}
           >
-            Jump to latest{" "}
+            {t("Jump to latest")}{" "}
             {unseen > 0 && (
               <span className="text-accent tabular-nums">
-                {formatNumber(unseen)} new {unseen === 1 ? "line" : "lines"}
+                {plural(unseen, "{count} new line", "{count} new lines")}
               </span>
             )}
           </Button>

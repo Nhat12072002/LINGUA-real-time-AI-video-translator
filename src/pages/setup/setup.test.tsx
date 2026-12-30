@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it } from "vitest";
 import { deleteModel } from "@/components/models/store";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { setWords, useInterfaceLanguage } from "@/i18n";
 import { getBackend } from "@/stores/backend";
 import { routerStore } from "@/stores/router";
 import { settingsSaved, updateSection } from "@/stores/settings";
@@ -100,7 +101,7 @@ interface World {
 }
 
 /** The setup of a new user. As in the backend, what is ready follows from the settings, the models and the accounts. */
-async function open({ installed = [], connections = [HERE], settings: change }: World = {}) {
+async function open({ installed = [], connections = [HERE], settings: change }: World = {}, Page = SetupPage) {
   const settings = defaultSettings();
   change?.(settings);
   let known = connections;
@@ -163,7 +164,7 @@ async function open({ installed = [], connections = [HERE], settings: change }: 
     },
   });
   await waitFor(() => expect(getBackend().setup.status).not.toBeNull());
-  render(<SetupPage />, { wrapper: TooltipProvider });
+  render(<Page />, { wrapper: TooltipProvider });
   const report = (modelId: string, state: DownloadProgress["state"], part = 0) =>
     act(async () => {
       if (state === "installed") models = models.map((entry) => (entry.id === modelId ? { ...entry, installed: true } : entry));
@@ -388,6 +389,20 @@ it("opens where something is missing when the user comes back", async () => {
       settings.general.setupDone = true;
     },
   });
+  expect(await heading("Where should LINGUA work?")).toBeInTheDocument();
+});
+
+it("stays on the step with the choice when the display language changes", async () => {
+  // As in the window, another language draws the page again.
+  const Page = () => <SetupPage key={useInterfaceLanguage()} />;
+  await open({ settings: ({ general }) => void (general.setupDone = true) }, Page);
+  await userEvent.click(button(/^Languages/));
+  await userEvent.click(screen.getByRole("combobox", { name: /Display language/ }));
+  await userEvent.click(screen.getByRole("option", { name: /Deutsch/ }));
+  act(() => setWords("de", {}));
+  expect(screen.getByRole("combobox", { name: /Display language/ })).toHaveTextContent("Deutsch");
+  act(() => setWords("en", {}));
+  // Without a choice, the page begins where something is missing.
   expect(await heading("Where should LINGUA work?")).toBeInTheDocument();
 });
 

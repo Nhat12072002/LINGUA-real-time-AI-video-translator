@@ -1,5 +1,7 @@
 /** Names and facts about the three jobs and the connections that do them. */
 import { AudioLines, Languages, type LucideIcon, Volume2 } from "lucide-react";
+import { interfaceLanguage, type Message, msg, tr } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { useBackend } from "@/stores/backend";
 import type { SettingsSection } from "@/stores/router";
 import { updateSection } from "@/stores/settings";
@@ -16,29 +18,49 @@ export const LOCAL_CONNECTION = "local";
 
 export const SERVICES: readonly ServiceKind[] = ["recognition", "translation", "speech"];
 
-interface ServiceWords {
-  label: string;
+interface JobWords {
+  label: Message;
+  /** The label in the middle of a sentence. */
+  name: Message;
   icon: LucideIcon;
   /** Where the user chooses who does this job. */
   section: SettingsSection;
 }
 
-export const SERVICE_WORDS: Record<ServiceKind, ServiceWords> = {
-  recognition: { label: "Recognition", icon: AudioLines, section: "recognition" },
-  translation: { label: "Translation", icon: Languages, section: "translation" },
-  speech: { label: "Voice", icon: Volume2, section: "speech" },
+export const JOB_WORDS: Record<ServiceKind, JobWords> = {
+  recognition: { label: msg("Recognition"), name: msg("recognition"), icon: AudioLines, section: "recognition" },
+  translation: { label: msg("Translation"), name: msg("translation"), icon: Languages, section: "translation" },
+  speech: { label: msg("Voice"), name: msg("voice"), icon: Volume2, section: "speech" },
 };
 
-const lists = {
-  and: new Intl.ListFormat("en-GB", { type: "conjunction" }),
-  or: new Intl.ListFormat("en-GB", { type: "disjunction" }),
-};
-/** "a, b and c" */
-export const joinWords = (words: readonly string[], word: keyof typeof lists = "and") => lists[word].format(words);
+const LISTS = { and: "conjunction", or: "disjunction" } as const;
+
+/** "a, b and c". A plain list has only the commas. */
+export function joinWords(words: readonly string[], list: keyof typeof LISTS | "plain" = "and"): string {
+  const language = interfaceLanguage();
+  if (list === "plain") return words.join(/^(zh|ja)/.test(language) ? "、" : ", ");
+  if (!/^(zh|th)/.test(language)) {
+    // American English has a comma before the "and".
+    return new Intl.ListFormat(language === "en" ? "en-GB" : language, { type: LISTS[list] }).format(words);
+  }
+  // Chinese and Thai write no spaces, but the texts of LINGUA have one beside Latin letters. Otherwise "and" would run
+  // into names such as "DeepL". The "and" of Thai also leaves out the commas before it, which its "or" has.
+  const isThai = language === "th";
+  const latin = /[A-Za-z0-9()]/;
+  return new Intl.ListFormat(language, { type: isThai ? "disjunction" : LISTS[list] })
+    .formatToParts(words)
+    .map(({ type, value }, index, parts) => {
+      if (type !== "literal" || !/\p{L}/u.test(value)) return value;
+      const before = latin.test(parts[index - 1]?.value.at(-1) ?? "") ? " " : "";
+      const after = latin.test(parts[index + 1]?.value.at(0) ?? "") ? " " : "";
+      return before + (isThai && list === "and" ? "และ" : value.trim()) + after;
+    })
+    .join("");
+}
 
 /** "recognition, translation and voice" */
 export const nameJobs = (services: readonly ServiceKind[]) =>
-  joinWords(services.map((service) => SERVICE_WORDS[service].label.toLowerCase()));
+  joinWords(services.map((service) => tr(JOB_WORDS[service].name)));
 
 export const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -63,6 +85,10 @@ export const useConnection = (id: string | undefined): Connection | undefined =>
 
 export const useProvider = (kind: Connection["kind"] | undefined): ProviderDescriptor | undefined =>
   useBackend((backend) => backend.providers.find((provider) => provider.kind === kind));
+
+/** The backend has named the connections that every computer has, and the user all others. */
+export const connectionName = ({ name, builtin }: Pick<Connection, "name" | "builtin">) =>
+  builtin ? fromBackend(name) : name;
 
 export function parseAddress(address: string): URL | null {
   try {

@@ -4,6 +4,7 @@ import { speakerColor } from "@/components/avatar";
 import { hasFailed, isBeingTranslated, isOriginalOnly, isSpeaking } from "@/components/transcript/line";
 import { LineMarks, TranslationState } from "@/components/transcript/line-state";
 import { SpeakerName } from "@/components/transcript/speaker-name";
+import { plural, t } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { formatClock } from "@/lib/format";
 import { getBackend, useBackend } from "@/stores/backend";
@@ -79,18 +80,25 @@ export function Timeline({ onGoTo }: TimelineProps) {
     return lineAt(from + (clientX - left) * perPixel, REACH_PX * perPixel, ids);
   };
 
-  const count = ids.length === 1 ? "1 line" : `${ids.length || "no"} lines`;
+  const times = { start: formatClock(from), end: formatClock(to) };
+  const label =
+    ids.length === 0
+      ? t("Timeline from {start} to {end}, no lines", times)
+      : t("Timeline from {start} to {end}, {lines}", {
+          ...times,
+          lines: plural(ids.length, "{count} line", "{count} lines"),
+        });
   return (
     // A small window has no room to spare, so there the strip lies in the gap between its neighbours.
     <div className="flex h-4 shrink-0 items-center gap-2.5 text-2xs text-ink-3 tabular-nums [@media(max-height:719px)]:-my-3 [@media(max-height:719px)]:h-3">
       <span aria-hidden className="[@media(max-height:719px)]:hidden">
-        {formatClock(from)}
+        {times.start}
       </span>
       {/* Higher than it looks, so that it is easy to hit. */}
       <div className="relative h-7 min-w-0 flex-1 [@media(max-height:719px)]:h-3">
         <div
           role="img"
-          aria-label={`Timeline from ${formatClock(from)} to ${formatClock(to)}, ${count}`}
+          aria-label={label}
           className="relative h-full overflow-hidden"
           onMouseMove={(event) => point(lineUnder(event))}
           onMouseLeave={() => point(null)}
@@ -111,7 +119,7 @@ export function Timeline({ onGoTo }: TimelineProps) {
         {pointed !== null && pointed !== chosen && <Description id={pointed} from={from} />}
       </div>
       <span aria-hidden className="[@media(max-height:719px)]:hidden">
-        {formatClock(to)}
+        {times.end}
       </span>
     </div>
   );

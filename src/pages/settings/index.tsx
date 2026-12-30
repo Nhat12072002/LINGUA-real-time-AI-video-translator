@@ -1,6 +1,7 @@
 import { Tabs } from "radix-ui";
 import { type ComponentType, useRef } from "react";
 import { Page } from "@/components/page";
+import { t, tr } from "@/i18n";
 import { navigate, type RouteParams, SETTINGS_SECTIONS, type SettingsSection } from "@/stores/router";
 import { AdvancedSection } from "./advanced";
 import { AudioSection } from "./audio";
@@ -33,8 +34,9 @@ const CONTENT: Record<SettingsSection, ComponentType> = {
 function Navigation() {
   return (
     <Tabs.List
-      aria-label="Sections"
-      className="flex w-47 shrink-0 flex-col gap-0.5 overflow-y-auto pt-1 min-[1120px]:w-48"
+      aria-label={t("Sections")}
+      // As wide as the longest title, because that depends on the language.
+      className="flex w-max min-w-47 max-w-58 shrink-0 flex-col gap-0.5 overflow-y-auto pt-1 min-[1120px]:min-w-48"
     >
       {SETTINGS_SECTIONS.map((section) => {
         const { title, icon: Icon } = SECTION_WORDS[section];
@@ -42,10 +44,10 @@ function Navigation() {
           <Tabs.Trigger
             key={section}
             value={section}
-            className="group flex h-8.5 shrink-0 items-center gap-2.5 rounded-md px-2.5 text-left font-medium text-ink-2 transition-colors duration-150 ease-out hover:bg-ink/5 hover:text-ink focus-visible:outline-offset-[-2px] data-[state=active]:bg-ink/9 data-[state=active]:text-ink"
+            className="group flex min-h-8.5 shrink-0 items-center gap-2.5 rounded-md px-2.5 py-1 text-left font-medium text-ink-2 transition-colors duration-150 ease-out hover:bg-ink/5 hover:text-ink focus-visible:outline-offset-[-2px] data-[state=active]:bg-ink/9 data-[state=active]:text-ink"
           >
             <Icon className="size-4 shrink-0 group-data-[state=active]:text-accent" strokeWidth={1.8} aria-hidden />
-            <span className="min-w-0 truncate">{title}</span>
+            <span className="min-w-0 text-pretty leading-tight">{tr(title)}</span>
           </Tabs.Trigger>
         );
       })}
@@ -60,8 +62,8 @@ export default function SettingsPage({ section = "general" }: RouteParams<"setti
   return (
     <Page
       layout="fill"
-      title="Settings"
-      description={SECTION_WORDS[section].description}
+      title={t("Settings")}
+      description={tr(SECTION_WORDS[section].description)}
       actions={<SettingsSearch />}
       // The scrolling part reaches the edges of the window.
       className="-mr-8 -mb-6"

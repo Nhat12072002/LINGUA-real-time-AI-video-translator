@@ -4,6 +4,7 @@ import { joinWords } from "@/components/providers/services";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { ModelDownload } from "@/components/voices/model-download";
+import { sentenceGap, t } from "@/i18n";
 import { navigate } from "@/stores/router";
 import { useSection } from "@/stores/settings";
 
@@ -18,28 +19,39 @@ export function TranslatorBar() {
       <p className="min-w-0 flex-1 text-pretty">
         {!supported ? (
           <>
-            <span className="font-medium">{name} cannot use a glossary, so these entries have no effect.</span>{" "}
-            {others.length > 0 && <span className="text-ink-2">It works with {joinWords(others, "or")}.</span>}
+            <span className="font-medium">
+              {t("{name} cannot use a glossary, so these entries have no effect.", { name })}
+            </span>
+            {sentenceGap()}
+            {others.length > 0 && (
+              <span className="text-ink-2">{t("It works with {names}.", { names: joinWords(others, "or") })}</span>
+            )}
           </>
         ) : used ? (
           <>
-            <span className="font-medium">{name} translates with your glossary.</span>{" "}
-            <span className="text-ink-2">A change counts from the next line on.</span>
+            <span className="font-medium">{t("{name} translates with your glossary.", { name })}</span>
+            {sentenceGap()}
+            <span className="text-ink-2">{t("A change counts from the next line on.")}</span>
           </>
         ) : (
           <>
-            <span className="font-medium">The glossary is switched off.</span>{" "}
-            <span className="text-ink-2">{name} translates every word on its own.</span>
+            <span className="font-medium">{t("The glossary is switched off.")}</span>
+            {sentenceGap()}
+            <span className="text-ink-2">{t("{name} translates every word on its own.", { name })}</span>
           </>
         )}
       </p>
       {supported ? (
-        <Switch label="Use the glossary" checked={used} onChange={(next) => void setTranslation({ useGlossary: next })} />
+        <Switch
+          label={t("Use the glossary")}
+          checked={used}
+          onChange={(next) => void setTranslation({ useGlossary: next })}
+        />
       ) : download ? (
         <ModelDownload modelId={download.id} className="w-56 shrink-0" />
       ) : (
         <Button size="sm" onClick={() => navigate({ page: "settings", section: "translation" })}>
-          Change translator
+          {t("Change translator")}
         </Button>
       )}
     </div>

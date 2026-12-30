@@ -3,6 +3,7 @@ import { type KeyboardEvent, useEffect, useRef } from "react";
 import { useStore } from "zustand";
 import { IconButton } from "@/components/ui/button";
 import { SearchInput } from "@/components/ui/input";
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { formatNumber } from "@/lib/format";
 import { stepMatch, type TranscriptSearchState } from "./search";
@@ -41,7 +42,7 @@ export function TranscriptSearch({ search, className }: TranscriptSearchProps) {
   return (
     <div ref={box} role="search" className={cn("flex min-w-0 items-center gap-1", className)}>
       <SearchInput
-        label="Search the transcript"
+        label={t("Search the transcript")}
         value={query}
         onChange={(text) => search.setState({ query: text })}
         onKeyDown={onKeyDown}
@@ -50,12 +51,14 @@ export function TranscriptSearch({ search, className }: TranscriptSearchProps) {
       {searching && (
         <>
           <span role="status" className="shrink-0 whitespace-nowrap px-1.5 text-ink-2 text-xs tabular-nums">
-            {matches.length === 0 ? "No matches" : `${formatNumber(position)} of ${formatNumber(matches.length)}`}
+            {matches.length === 0
+              ? t("No matches")
+              : t("{position} of {total}", { position: formatNumber(position), total: formatNumber(matches.length) })}
           </span>
           <IconButton
             icon={ChevronUp}
             size="sm"
-            label="Previous match"
+            label={t("Previous match")}
             shortcut="Shift+Enter"
             disabled={matches.length === 0}
             onClick={() => stepMatch(search, -1)}
@@ -63,7 +66,7 @@ export function TranscriptSearch({ search, className }: TranscriptSearchProps) {
           <IconButton
             icon={ChevronDown}
             size="sm"
-            label="Next match"
+            label={t("Next match")}
             shortcut="Enter"
             disabled={matches.length === 0}
             onClick={() => stepMatch(search, 1)}

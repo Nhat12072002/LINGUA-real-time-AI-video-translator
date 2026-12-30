@@ -1,9 +1,13 @@
 import { Check, Play, RotateCcw, Square, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { connectionName, joinWords } from "@/components/providers/services";
 import { Button, IconButton } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/input";
+import { plural, t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
+import { inSentence } from "@/i18n/names";
 import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { useBackend } from "@/stores/backend";
@@ -52,7 +56,7 @@ export function VoiceComparison({ voices: refs, onChange, language }: VoiceCompa
   const sample = SAMPLE_SENTENCES[language] ?? "";
   const [text, setText] = useState(sample);
   const [series, setSeries] = useState(false);
-  const languageName = useLanguage(language)?.name ?? language;
+  const languageName = inSentence(useLanguage(language)?.name ?? language);
   const spoken = text.trim() || null;
 
   // Only a series is ended with the page. A single sample is over in a moment.
@@ -69,26 +73,26 @@ export function VoiceComparison({ voices: refs, onChange, language }: VoiceCompa
   return (
     <div className="flex min-w-0 flex-col gap-5">
       <Field
-        label={`What the voices say in ${languageName}`}
-        help={sample ? undefined : "Leave it empty to hear a sentence of LINGUA."}
+        label={t("What the voices say in {language}", { language: languageName })}
+        help={sample ? undefined : t("Leave it empty to hear a sentence of LINGUA.")}
       >
         <Textarea value={text} onChange={setText} maxLength={TEXT_LIMIT} lang={language} dir="auto" className="max-h-32 text-md" />
       </Field>
       <div className="-mt-3 flex items-center gap-2">
         {series ? (
           <Button size="sm" icon={Square} onClick={onFirstClick(() => void stopSample())} className={PLAY_LOOK}>
-            Stop
+            {t("Stop")}
           </Button>
         ) : (
           <Button size="sm" icon={Play} disabled={voices.length < 2} onClick={onFirstClick(() => void playAll())} className={PLAY_LOOK}>
-            Play one after the other
+            {t("Play one after the other")}
           </Button>
         )}
         <Button size="sm" variant="ghost" icon={RotateCcw} disabled={text === sample} onClick={() => setText(sample)}>
-          Original sentence
+          {t("Restore sentence")}
         </Button>
         <span className="ml-auto text-2xs text-ink-3 tabular-nums">
-          {text.length} of {TEXT_LIMIT} letters
+          {t("{length} of {limit} letters", { length: text.length, limit: TEXT_LIMIT })}
         </span>
       </div>
       <Table voices={voices} language={language} text={spoken} onChange={onChange} />
@@ -110,29 +114,37 @@ function Table({ voices, language, text, onChange }: TableProps) {
   const nameOf = (code: string) => languages.find((other) => other.code === code)?.name ?? code;
   const connectionOf = (voice: Voice) => connections.find(({ id }) => id === voice.connectionId);
   const languagesOf = ({ languages: codes }: Voice) => {
-    if (codes.length === 0) return "Many languages";
-    return codes.length > 3 ? `${codes.length} languages` : codes.map(nameOf).join(", ");
+    if (codes.length === 0) return t("Many languages");
+    return codes.length > 3
+      ? plural(codes.length, "{count} language", "{count} languages")
+      : joinWords(codes.map(nameOf), "plain");
   };
   const words = (list: readonly string[], limit = 4) =>
-    list.length > limit ? `${list.slice(0, limit).join(", ")} +${list.length - limit}` : list.join(", ") || null;
+    joinWords(list.slice(0, limit), "plain") + (list.length > limit ? ` +${list.length - limit}` : "") || null;
 
   const facts: [string, (voice: Voice) => string | null | undefined][] = [
-    ["Provider", (voice) => connectionOf(voice)?.name],
     [
-      "Runs",
+      t("Provider"),
+      (voice) => {
+        const connection = connectionOf(voice);
+        return connection && connectionName(connection);
+      },
+    ],
+    [
+      t("Runs"),
       (voice) => {
         const kind = connectionOf(voice)?.kind;
         const provider = providers.find((descriptor) => descriptor.kind === kind);
-        return provider && (provider.isLocal ? "On this computer" : "On a server");
+        return provider && (provider.isLocal ? t("On this computer") : t("On a server"));
       },
     ],
-    ["Voice", (voice) => genderName(voice.gender)],
-    ["Age", (voice) => voice.age && ageName(voice.age)],
-    ["Accent", (voice) => voice.accent],
-    ["Sounds", (voice) => words(voice.tags.map(toWords))],
-    ["Styles", (voice) => words(voice.styles.map(toWords))],
-    ["Languages", (voice) => languagesOf(voice)],
-    ["Licence", (voice) => voice.license],
+    [t("Voice##of a woman or a man"), (voice) => genderName(voice.gender)],
+    [t("Age"), (voice) => voice.age && ageName(voice.age)],
+    [t("Accent"), (voice) => fromBackend(voice.accent)],
+    [t("Sounds"), (voice) => words(voice.tags.map(toWords))],
+    [t("Speaking styles"), (voice) => words(voice.styles.map(toWords))],
+    [t("Languages"), (voice) => languagesOf(voice)],
+    [t("Licence"), (voice) => voice.license],
   ];
   // A row that says nothing about any voice only takes space.
   const rows = facts
@@ -170,14 +182,14 @@ function Table({ voices, language, text, onChange }: TableProps) {
             {canAdd && (
               <td rowSpan={rows.length + 2} className="border-line border-l p-3 align-top">
                 <VoicePicker
-                  label="Add a voice"
-                  placeholder="Add a voice"
+                  label={t("Add a voice")}
+                  placeholder={t("Add a voice")}
                   language={language}
                   value={null}
                   exclude={voices}
                   onChange={(voice) => voice && onChange([...voices.map(refOf), voice])}
                 />
-                {voices.length < 2 && <p className="mt-2 text-ink-3 text-2xs">Choose at least two voices.</p>}
+                {voices.length < 2 && <p className="mt-2 text-ink-3 text-2xs">{t("Choose at least two voices.")}</p>}
               </td>
             )}
           </tr>
@@ -223,7 +235,13 @@ function VoiceHead({ voice, language, text, onRemove }: VoiceHeadProps) {
     >
       <div className="flex items-start justify-between">
         <VoicePreviewButton voice={voice} language={language} text={text} size="md" />
-        <IconButton icon={X} label={`Remove ${voice.name}`} size="sm" onClick={onRemove} className="-mt-1 -mr-1.5 text-ink-3" />
+        <IconButton
+          icon={X}
+          label={t("Remove {name}", { name: voice.name })}
+          size="sm"
+          onClick={onRemove}
+          className="-mt-1 -mr-1.5 text-ink-3"
+        />
       </div>
       <p className="wrap-anywhere mt-2 line-clamp-2 font-semibold text-sm" title={voice.name}>
         {voice.name}
@@ -237,13 +255,18 @@ function UseButton({ voice, language }: { voice: Voice; language: string }) {
   if (inUse) {
     return (
       <span className="flex h-7 items-center gap-1.5 font-medium text-accent">
-        <Check className="size-3.5" aria-hidden /> In use
+        <Check className="size-3.5" aria-hidden /> {t("In use")}
       </span>
     );
   }
   return (
-    <Button size="sm" disabled={!voice.installed} onClick={() => void chooseVoice(language, voice)} aria-label={`Use ${voice.name}`}>
-      Use this voice
+    <Button
+      size="sm"
+      disabled={!voice.installed}
+      onClick={() => void chooseVoice(language, voice)}
+      aria-label={t("Use {name}", { name: voice.name })}
+    >
+      {t("Use this voice")}
     </Button>
   );
 }
@@ -259,9 +282,9 @@ export function VoiceComparisonDialog({ open, onOpenChange, ...comparison }: Voi
       open={open}
       onOpenChange={onOpenChange}
       size="lg"
-      title="Compare voices"
-      description="Hear the same sentence with each voice, then keep the one you like."
-      footer={<Button onClick={() => onOpenChange(false)}>Done</Button>}
+      title={t("Compare voices")}
+      description={t("Hear the same sentence with each voice, then keep the one you like.")}
+      footer={<Button onClick={() => onOpenChange(false)}>{t("Done")}</Button>}
     >
       <VoiceComparison key={comparison.language} {...comparison} />
     </Dialog>

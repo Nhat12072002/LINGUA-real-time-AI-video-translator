@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { IconButton, type IconButtonProps } from "@/components/ui/button";
 import { DropdownMenu, type MenuAction } from "@/components/ui/dropdown-menu";
+import { t } from "@/i18n";
 import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import type { GlossaryInput, TranscriptSegment } from "@/types";
@@ -62,40 +63,50 @@ export function LineActions({ line, tabbable, className }: { line: TranscriptSeg
   const tabIndex = tabbable ? 0 : -1;
 
   const edit = () => controls.openEditor(line.id);
-  const copyTranslation = () => void copyText(translatedText ?? "", "Translation copied");
-  const copyOriginal = () => void copyText(line.originalText, "Original copied");
+  const copyTranslation = () => void copyText(translatedText ?? "", t("Translation copied"));
+  const copyOriginal = () => void copyText(line.originalText, t("Original copied"));
 
   const groups: MenuAction[][] = [
     present<MenuAction>([
-      { label: "Edit", icon: Pencil, shortcut: "Enter", onSelect: edit },
+      { label: t("Edit"), icon: Pencil, shortcut: "Enter", onSelect: edit },
       canRetranslate(line) &&
         !busy && {
-          label: translatedText ? "Translate again" : "Translate",
+          label: translatedText ? t("Translate again") : t("Translate"),
           icon: Languages,
           onSelect: () => controls.retranslate(line),
         },
-      { label: "Change speaker…", icon: UserRound, onSelect: () => controls.openDialog({ kind: "speaker", line, addNew: false }) },
+      {
+        label: t("Change speaker…"),
+        icon: UserRound,
+        onSelect: () => controls.openDialog({ kind: "speaker", line, addNew: false }),
+      },
       hasOriginal && {
-        label: "Add to glossary…",
+        label: t("Add to glossary…"),
         icon: BookA,
         onSelect: () => controls.openDialog({ kind: "term", line, draft: draftTerm(line) }),
       },
     ]),
     present<MenuAction>([
-      preview !== null && { label: "Stop voice", icon: Square, shortcut: "Space", onSelect: controls.stop },
-      speakable && preview === null && { label: "Play voice", icon: Play, shortcut: "Space", onSelect: () => controls.play(line) },
+      preview !== null && { label: t("Stop voice"), icon: Square, shortcut: "Space", onSelect: controls.stop },
       speakable &&
-        preview === null && { label: "Create voice again", icon: AudioLines, onSelect: () => controls.play(line, true) },
+        preview === null && {
+          label: t("Play voice"),
+          icon: Play,
+          shortcut: "Space",
+          onSelect: () => controls.play(line),
+        },
+      speakable &&
+        preview === null && { label: t("Create voice again"), icon: AudioLines, onSelect: () => controls.play(line, true) },
     ]),
     present<MenuAction>([
       translatedText !== null &&
-        translatedText !== "" && { label: "Copy translation", icon: Copy, shortcut: "Ctrl+C", onSelect: copyTranslation },
-      hasOriginal && { label: "Copy original", icon: Copy, onSelect: copyOriginal },
+        translatedText !== "" && { label: t("Copy translation"), icon: Copy, shortcut: "Ctrl+C", onSelect: copyTranslation },
+      hasOriginal && { label: t("Copy original"), icon: Copy, onSelect: copyOriginal },
       hasOriginal &&
         Boolean(translatedText) && {
-          label: "Copy both",
+          label: t("Copy both"),
           icon: Copy,
-          onSelect: () => void copyText(bothTexts(line), "Both texts copied"),
+          onSelect: () => void copyText(bothTexts(line), t("Both texts copied")),
         },
     ]),
   ];
@@ -104,12 +115,12 @@ export function LineActions({ line, tabbable, className }: { line: TranscriptSeg
     .flatMap((group, index) => (index === 0 ? group : (["separator", ...group] as const)));
 
   return (
-    <div role="group" aria-label="Actions" className={cn("flex items-center", className)}>
+    <div role="group" aria-label={t("Actions")} className={cn("flex items-center", className)}>
       {preview !== null ? (
         <IconButton
           icon={Square}
           size="sm"
-          label="Stop voice"
+          label={t("Stop voice")}
           shortcut="Space"
           tabIndex={tabIndex}
           onClick={onFirstClick(controls.stop)}
@@ -119,7 +130,7 @@ export function LineActions({ line, tabbable, className }: { line: TranscriptSeg
           <IconButton
             icon={Play}
             size="sm"
-            label="Play voice"
+            label={t("Play voice")}
             shortcut="Space"
             tabIndex={tabIndex}
             onClick={onFirstClick(() => controls.play(line))}
@@ -130,14 +141,17 @@ export function LineActions({ line, tabbable, className }: { line: TranscriptSeg
         <IconButton
           icon={Copy}
           size="sm"
-          label={translatedText ? "Copy translation" : "Copy original"}
+          label={translatedText ? t("Copy translation") : t("Copy original")}
           shortcut="Ctrl+C"
           tabIndex={tabIndex}
           onClick={translatedText ? copyTranslation : copyOriginal}
         />
       )}
-      <IconButton icon={Pencil} size="sm" label="Edit" shortcut="Enter" tabIndex={tabIndex} onClick={edit} />
-      <DropdownMenu trigger={<MenuButton icon={Ellipsis} size="sm" label="More actions" tabIndex={tabIndex} />} items={items} />
+      <IconButton icon={Pencil} size="sm" label={t("Edit")} shortcut="Enter" tabIndex={tabIndex} onClick={edit} />
+      <DropdownMenu
+        trigger={<MenuButton icon={Ellipsis} size="sm" label={t("More actions")} tabIndex={tabIndex} />}
+        items={items}
+      />
     </div>
   );
 }

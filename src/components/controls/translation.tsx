@@ -3,26 +3,27 @@ import { usePrefersQuick } from "@/components/models/local-translation";
 import { useTranslatorCapability } from "@/components/providers/chosen-capabilities";
 import { joinWords, LOCAL_CONNECTION } from "@/components/providers/services";
 import { Button } from "@/components/ui/button";
-import { Select, type SelectOption } from "@/components/ui/select";
+import { Select } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
+import { type Message, msg, plural, t, tr } from "@/i18n";
 import { navigate } from "@/stores/router";
 import { useSection } from "@/stores/settings";
 import type { TranslationStyle } from "@/types";
 import { type CompactProps, Setting } from "./setting";
 
-const STYLES: SelectOption<TranslationStyle>[] = [
-  { value: "natural", label: "Natural", description: "The way people really talk" },
-  { value: "accurate", label: "Accurate", description: "Keeps every detail, also when the line gets longer" },
-  { value: "cinematic", label: "Cinematic", description: "Short and vivid, like good film subtitles" },
-  { value: "casual", label: "Casual", description: "Relaxed everyday speech" },
-  { value: "formal", label: "Formal", description: "Polite and without slang" },
-  { value: "literal", label: "Literal", description: "As close to the original words as possible" },
+const STYLES: { value: TranslationStyle; label: Message; description: Message }[] = [
+  { value: "natural", label: msg("Natural"), description: msg("The way people really talk") },
+  { value: "accurate", label: msg("Accurate"), description: msg("Keeps every detail, also when the line gets longer") },
+  { value: "cinematic", label: msg("Cinematic"), description: msg("Short and vivid, like good film subtitles") },
+  { value: "casual", label: msg("Casual"), description: msg("Relaxed everyday speech") },
+  { value: "formal", label: msg("Formal"), description: msg("Polite and without slang") },
+  { value: "literal", label: msg("Literal"), description: msg("As close to the original words as possible") },
 ];
 
 /** Stands where the control would be, with the way to a provider that has it. */
 const OtherProvider = () => (
   <Button size="sm" onClick={() => navigate({ page: "settings", section: "translation" })}>
-    Change provider
+    {t("Change provider")}
   </Button>
 );
 
@@ -30,21 +31,32 @@ export function TranslationStyleSetting({ compact }: CompactProps) {
   const [{ style }, setTranslation] = useSection("translation");
   const { name, supported, others } = useTranslatorCapability("styles");
   if (!supported) {
-    const alternatives = others.length > 0 ? ` You can choose one with ${joinWords(others, "or")}.` : "";
+    const note =
+      others.length > 0
+        ? t("“{name}” translates in one natural style. You can choose one with {providers}.", {
+            name,
+            providers: joinWords(others, "or"),
+          })
+        : t("“{name}” translates in one natural style.", { name });
     return (
-      <Setting compact={compact} label="Translation style" note={`“${name}” translates in one natural style.${alternatives}`}>
+      <Setting compact={compact} label={t("Translation style")} note={note}>
         {/* The settings page shows the choice of the provider next to this row. */}
-        {compact ? <OtherProvider /> : <span className="text-ink-3">Not available</span>}
+        {compact ? <OtherProvider /> : <span className="text-ink-3">{t("Not available")}</span>}
       </Setting>
     );
   }
+  const styles = STYLES.map(({ value, label, description }) => ({
+    value,
+    label: tr(label),
+    description: tr(description),
+  }));
   return (
     <Setting
       compact={compact}
-      label="Translation style"
-      description={STYLES.find(({ value }) => value === style)?.description}
+      label={t("Translation style")}
+      description={styles.find(({ value }) => value === style)?.description}
     >
-      <Select value={style} options={STYLES} onChange={(choice) => void setTranslation({ style: choice })} />
+      <Select value={style} options={styles} onChange={(choice) => void setTranslation({ style: choice })} />
     </Setting>
   );
 }
@@ -52,7 +64,8 @@ export function TranslationStyleSetting({ compact }: CompactProps) {
 /** The most lines that a translator reads along. The model on this computer looks at no more than six. */
 const MAX_LINES = { local: 6, others: 20 };
 
-const lines = (count: number) => (count === 0 ? "None" : count === 1 ? "1 line" : `${count} lines`);
+const lines = (count: number) =>
+  count === 0 ? t("None##earlier lines") : plural(count, "{count} line", "{count} lines");
 
 export function ContextLinesSetting({ compact }: CompactProps) {
   const [{ contextLines, service }, setTranslation] = useSection("translation");
@@ -61,22 +74,33 @@ export function ContextLinesSetting({ compact }: CompactProps) {
   const max = service.connectionId === LOCAL_CONNECTION ? MAX_LINES.local : MAX_LINES.others;
   if (!supported) {
     return (
-      <Setting compact={compact} label="Context" note={`${name} translates every line on its own.`}>
-        <span className="text-ink-3">Not available</span>
+      <Setting
+        compact={compact}
+        label={t("Context")}
+        note={t("{name} translates every line on its own.", { name })}
+      >
+        <span className="text-ink-3">{t("Not available")}</span>
       </Setting>
     );
   }
   return (
     <Setting
       compact={compact}
-      label="Context"
+      label={t("Context")}
       description={
         isSlower
-          ? "Earlier lines that the large model reads along. They help with names, pronouns and jokes. The quick models see one line at a time."
-          : "Earlier lines that the translator reads along. They help with names, pronouns and jokes. Fast takes half as many lines, and Accurate twice as many. A cloud service gets more text with every line."
+          ? t(
+              "Earlier lines that the large model reads along. They help with names, pronouns and jokes. The quick models see one line at a time.",
+            )
+          : t(
+              "Earlier lines that the translator reads along. They help with names, pronouns and jokes. {fast} takes half as many lines, and {accurate} twice as many. An online service gets more text with every line.",
+              { fast: t("Fast"), accurate: t("Accurate") },
+            )
       }
       note={
-        compact && prefersQuick && "Only the large model reads earlier lines. The quick models see one line at a time."
+        compact &&
+        prefersQuick &&
+        t("Only the large model reads earlier lines. The quick models see one line at a time.")
       }
     >
       <Slider

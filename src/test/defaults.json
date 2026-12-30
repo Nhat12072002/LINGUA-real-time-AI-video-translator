@@ -374,6 +374,7 @@
     "general": {
       "closeToTray": false,
       "favoriteLanguages": [],
+      "interfaceLanguage": null,
       "recentLanguages": [],
       "setupDone": false,
       "theme": "dark"

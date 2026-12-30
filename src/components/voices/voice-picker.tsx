@@ -3,6 +3,8 @@ import { Popover as Radix } from "radix-ui";
 import { useState } from "react";
 import { FieldBoundary, useFieldProps } from "@/components/ui/field";
 import { controlLook } from "@/components/ui/input";
+import { sentences, t } from "@/i18n";
+import { inSentence } from "@/i18n/names";
 import { cn } from "@/lib/cn";
 import { useLanguage, useProviderName } from "@/stores/hooks";
 import { useSettings } from "@/stores/settings";
@@ -39,34 +41,56 @@ export function useVoiceProblem(chosen: VoiceRef | null, language: string): Voic
   const hasModels = useHasSpeechModels(connectionId);
   const listed = useVoice(chosen);
   const automatic = useAutomaticVoice(service, language);
-  const languageName = useLanguage(language)?.name ?? language;
+  const languageName = inSentence(useLanguage(language)?.name ?? language);
   const problem = (text: string, modelId: string | null = null): VoiceProblem => ({ text, modelId });
 
   if (voices === null) return null;
-  if (!connection) return problem("The provider of this voice was removed. Choose another voice.");
-  if (listed && !listed.installed) return problem("This voice has to be downloaded first.", listed.modelId);
+  if (!connection) return problem(t("The provider of this voice was removed. Choose another voice."));
+  if (listed && !listed.installed) return problem(t("This voice has to be downloaded first."), listed.modelId);
   if (listed && !speaks(listed, language)) {
-    return problem(`This voice does not speak ${languageName}${hasModels ? " with the chosen model" : ""}.`);
+    return problem(
+      hasModels
+        ? t("This voice does not speak {language} with the chosen model.", { language: languageName })
+        : t("This voice does not speak {language}.", { language: languageName }),
+    );
   }
   if (listed || (!chosen && automatic)) return null;
 
   // The voices of a provider that cannot be used are not in the list.
   const isOnline = connection.kind !== "local" && connection.kind !== "windows";
-  if (connection.status === "needs_setup") return problem(`${provider} is not set up yet, so it cannot speak.`);
-  if (connection.kind === "open_ai_compatible") {
-    return chosen ? null : problem(`${provider} does not list its voices. Type the id of one.`);
+  if (connection.status === "needs_setup") {
+    return problem(t("{provider} is not set up yet, so it cannot speak.", { provider }));
   }
-  if (isOnline && localOnly) return problem(`${provider} is an online service, and you have switched those off.`);
-  if (connection.status === "failed") return problem(`${provider} does not answer, so its voices are not known.`);
-  if (chosen) return problem(`${provider} does not offer this voice any more.`);
+  if (connection.kind === "open_ai_compatible") {
+    return chosen ? null : problem(t("{provider} does not list its voices. Type the id of one.", { provider }));
+  }
+  if (isOnline && localOnly) {
+    return problem(t("{provider} is an online service, and you have switched those off.", { provider }));
+  }
+  if (connection.status === "failed") {
+    return problem(t("{provider} does not answer, so its voices are not known.", { provider }));
+  }
+  if (chosen) return problem(t("{provider} does not offer this voice any more.", { provider }));
   const missing = voices.find((voice) => voice.connectionId === service && !voice.installed && speaks(voice, language));
-  if (missing) return problem(`A voice for ${languageName} has to be downloaded first.`, missing.modelId);
-  const ways = hasModels ? "another model for the voice, another provider" : "another provider for the voice";
-  return problem(`${provider} has no voice for ${languageName}. Choose ${ways}, or another language.`);
+  if (missing) {
+    return problem(t("A voice for {language} has to be downloaded first.", { language: languageName }), missing.modelId);
+  }
+  const noVoice = t("{provider} has no voice for {language}.", { provider, language: languageName });
+  const help = hasModels
+    ? t("Choose another model for the voice, another provider, or another language.")
+    : t("Choose another provider for the voice, or another language.");
+  return problem(sentences(noVoice, help));
 }
 
 /** Chooses a voice for one language. The list opens next to the control, also in a narrow sidebar or a dialog. */
-export function VoicePicker({ onChange, placeholder = "Choose a voice", label, disabled, className, ...list }: VoicePickerProps) {
+export function VoicePicker({
+  onChange,
+  placeholder = t("Choose a voice"),
+  label,
+  disabled,
+  className,
+  ...list
+}: VoicePickerProps) {
   const field = useFieldProps({ label, showsValue: true });
   const [open, setOpen] = useState(false);
   const { value, automatic, language } = list;
@@ -98,15 +122,16 @@ export function VoicePicker({ onChange, placeholder = "Choose a voice", label, d
           </span>
         )}
         {!value && automatic && <WandSparkles className="size-4 shrink-0 text-ink-2" aria-hidden />}
-        <span className={cn("min-w-0 truncate", !value && !automatic && "text-ink-3")}>
-          {value ? name : automatic ? "Automatic" : placeholder}
+        {/* The name of the automatic voice behind it may be cut off, but not the word itself. */}
+        <span className={cn("truncate", value || !automatic ? "min-w-0" : "shrink-0", !value && !automatic && "text-ink-3")}>
+          {value ? name : automatic ? t("Automatic") : placeholder}
         </span>
         {!value && automatic === true && current && <span className="min-w-0 truncate text-ink-3 text-xs">{current.name}</span>}
         <ChevronDown className="ml-auto size-3.5 shrink-0 text-ink-3" aria-hidden />
       </Radix.Trigger>
       <Radix.Portal>
         <Radix.Content
-          aria-label="Choose a voice"
+          aria-label={t("Choose a voice")}
           align="start"
           sideOffset={6}
           collisionPadding={8}

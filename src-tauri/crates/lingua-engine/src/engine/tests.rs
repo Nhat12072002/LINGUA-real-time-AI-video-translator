@@ -1595,7 +1595,7 @@ async fn a_start_does_not_depend_on_the_instant_text() {
     engine.start().await.unwrap();
     eventually("a translated line", || done(&engine, 1)).await;
     let told = || fakes.recorder.notices().into_iter().map(|n| (n.title, n.message.unwrap())).collect::<Vec<_>>();
-    let once = [("Instant text is not available".into(), "ModelLoadFailed happened. Close other programs.".into())];
+    let once = [("Live text comes later than usual".into(), "ModelLoadFailed happened. Close other programs.".into())];
     assert_eq!(told(), once);
 
     // The next recogniser has no draft either, and the user knows that already.
@@ -2327,7 +2327,7 @@ async fn the_user_learns_once_that_sound_was_lost() {
     let notice = fakes.recorder.notices().remove(0);
     assert_eq!(notice.title, "LINGUA did not hear everything");
     let message = "Some words may be missing, because the computer was too busy. \
-                   Choose a faster speech model, or close other programs that keep the computer busy.";
+                   Choose a faster recognition model, or close other programs that keep the computer busy.";
     assert_eq!(notice.message.as_deref(), Some(message));
     is_busy(false);
 

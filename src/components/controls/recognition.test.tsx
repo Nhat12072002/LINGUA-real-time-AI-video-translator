@@ -148,7 +148,7 @@ it("says who translates on this computer, and what only the large model can do",
   expect(screen.getByText(/Earlier lines that the large model reads along/)).toBeInTheDocument();
   expect(screen.getAllByText(/The quick models see one line at a time\.$/)).toHaveLength(1);
   await userEvent.click(screen.getByRole("radio", { name: "Fast" }));
-  expect(screen.getByText(/The quick models translate every language/)).toBeInTheDocument();
+  expect(screen.getByText(/The quick models translate every language that has a pack on this computer/)).toBeInTheDocument();
 });
 
 const ONE_BY_ONE = "Only the large model reads earlier lines. The quick models see one line at a time.";
@@ -244,12 +244,12 @@ it("hears more when the sensitivity is raised", async () => {
   expect(settings().recognition.voiceThreshold).toBe(0.45);
 });
 
-it("does not promise a live preview with a cloud service", async () => {
+it("does not promise live text with a cloud service", async () => {
   const setup = readySetup();
   setup.recognition.provider = { connectionId: "cloud", name: "OpenAI", model: null, isLocal: false };
   await open(<LivePreviewSetting />, undefined, { setup_status: () => setup });
   expect(await screen.findByText(/OpenAI would charge for every attempt/)).toBeInTheDocument();
-  const preview = screen.getByRole("switch", { name: "Live preview" });
+  const preview = screen.getByRole("switch", { name: "Live text" });
   expect(preview).toBeDisabled();
   expect(preview).not.toBeChecked();
 });

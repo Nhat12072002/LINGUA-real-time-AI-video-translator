@@ -3,10 +3,13 @@ import { ArrowDown, ArrowRight, ArrowUp, Lock, Pencil, Trash2 } from "lucide-rea
 import { type KeyboardEvent, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { kindLabel } from "@/components/glossary/glossary-dialog";
 import { Flag } from "@/components/flag";
+import { capitalize } from "@/components/providers/services";
 import { Badge } from "@/components/ui/badge";
 import { IconButton } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
+import { interfaceLanguage, type Message, msg, t, tr } from "@/i18n";
+import { languagePair } from "@/i18n/names";
 import { cn } from "@/lib/cn";
 import { formatRelativeDate } from "@/lib/format";
 import { useLanguage } from "@/stores/hooks";
@@ -17,15 +20,15 @@ const ROW_HEIGHT = 54;
 const HEAD_HEIGHT = 38;
 /** The date is the first thing to go in a narrow window. */
 const COLUMNS =
-  "grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_104px_196px_36px_60px] items-center gap-4 px-5 min-[1120px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_104px_204px_84px_36px_60px]";
+  "grid grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_104px_220px_36px_60px] items-center gap-4 px-5 min-[1120px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_104px_220px_96px_36px_60px]";
 const ONLY_WIDE = "hidden min-[1120px]:block";
 
-const HEADS: { key: SortKey; label: string; className?: string }[] = [
-  { key: "term", label: "Original" },
-  { key: "translation", label: "Translation" },
-  { key: "kind", label: "Kind" },
-  { key: "languages", label: "Languages" },
-  { key: "added", label: "Added", className: ONLY_WIDE },
+const HEADS: { key: SortKey; label: Message; className?: string }[] = [
+  { key: "term", label: msg("Original") },
+  { key: "translation", label: msg("Translation##the translated text") },
+  { key: "kind", label: msg("Kind") },
+  { key: "languages", label: msg("Languages") },
+  { key: "added", label: msg("Added"), className: ONLY_WIDE },
 ];
 
 export interface RowActions {
@@ -142,7 +145,7 @@ export function GlossaryTable({ entries, sorting, onSort, marked, actions }: Glo
   return (
     <div
       role="grid"
-      aria-label="Glossary"
+      aria-label={t("Glossary")}
       aria-rowcount={entries.length + 1}
       ref={scroller}
       onKeyDown={onKeyDown}
@@ -152,13 +155,21 @@ export function GlossaryTable({ entries, sorting, onSort, marked, actions }: Glo
       <div role="rowgroup" className="sticky top-0 z-10 bg-surface">
         <div role="row" aria-rowindex={1} className={cn(COLUMNS, "border-line border-b")} style={{ height: HEAD_HEIGHT }}>
           {HEADS.map(({ key, label, className }) => (
-            <Head key={key} sortKey={key} label={label} sorting={sorting} onSort={onSort} className={className} />
+            <Head
+              key={key}
+              sortKey={key}
+              label={tr(label)}
+              sorting={sorting}
+              onSort={onSort}
+              className={className}
+            />
           ))}
-          <span role="columnheader" className="text-ink-2 text-xs">
-            In use
+          {/* The actions beside it have no visible name, so a longer word may reach into their column. */}
+          <span role="columnheader" className="whitespace-nowrap text-ink-2 text-xs">
+            {t("In use")}
           </span>
           <span role="columnheader">
-            <span className="sr-only">Actions</span>
+            <span className="sr-only">{t("Actions")}</span>
           </span>
         </div>
       </div>
@@ -217,8 +228,20 @@ function Head({ sortKey, label, sorting, onSort, className }: HeadProps) {
   );
 }
 
-/** The time of the day says nothing about a word. */
-const formatDay = (at: number) => formatRelativeDate(at).replace(/, \d{1,2}:.*$/, "");
+const HOUR = 60 * 60 * 1000;
+const startOfDay = (time: number) => new Date(time).setHours(0, 0, 0, 0);
+
+/** Like `formatRelativeDate`, but the time of the day says nothing about a word. */
+function formatRelativeDay(at: number): string {
+  const now = Date.now();
+  // Rounded, because a day with a clock change has 23 or 25 hours.
+  const days = Math.round((startOfDay(now) - startOfDay(at)) / (24 * HOUR));
+  // "12 min ago" and "Dec 3" have no time of the day.
+  if ((now >= at && now - at < HOUR) || days < 0 || days >= 7) return formatRelativeDate(at, now);
+  if (days === 0) return t("Today");
+  if (days === 1) return t("Yesterday");
+  return capitalize(new Date(at).toLocaleDateString(interfaceLanguage(), { weekday: "long" }));
+}
 
 interface RowProps extends RowActions {
   entry: GlossaryEntry;
@@ -259,9 +282,9 @@ const Row = memo(function Row({ entry, index, start, tabbable, marked, onFocus, 
             {sourceTerm}
           </span>
           {caseSensitive && (
-            <span title="Only with these capital letters">
+            <span title={t("Only with these capital letters")}>
               <Badge>Aa</Badge>
-              <span className="sr-only">Matches case</span>
+              <span className="sr-only">{t("Matches case")}</span>
             </span>
           )}
         </p>
@@ -275,7 +298,7 @@ const Row = memo(function Row({ entry, index, start, tabbable, marked, onFocus, 
         {kind === "keep_original" ? (
           <span className="flex items-center gap-1.5 text-ink-2">
             <Lock className="size-3.5 shrink-0 text-ink-3" aria-hidden />
-            Stays as it is
+            {t("Stays as it is")}
           </span>
         ) : (
           <span lang={targetLanguage ?? undefined} dir="auto" title={targetTerm} className={cn("block truncate", text)}>
@@ -283,26 +306,27 @@ const Row = memo(function Row({ entry, index, start, tabbable, marked, onFocus, 
           </span>
         )}
       </div>
-      <div role="gridcell" className="truncate text-ink-2 text-xs">
+      <div role="gridcell" className="line-clamp-2 text-pretty text-ink-2 text-xs">
         {kindLabel(kind)}
       </div>
       <div role="gridcell" className="flex min-w-0 items-center gap-1.5 text-ink-2 text-xs">
         {sourceLanguage || targetLanguage ? (
-          <>
-            <LanguageName code={sourceLanguage} />
-            <ArrowRight className="size-3 shrink-0 text-ink-3" aria-label="to" />
-            <LanguageName code={targetLanguage} />
-          </>
+          <LanguagesOfEntry source={sourceLanguage} target={targetLanguage} />
         ) : (
-          "All languages"
+          t("All languages")
         )}
       </div>
       <div role="gridcell" className={cn("truncate text-ink-3 text-xs tabular-nums", ONLY_WIDE)} title={formatRelativeDate(createdAt)}>
-        {formatDay(createdAt)}
+        {formatRelativeDay(createdAt)}
       </div>
       {/* The controls do their own work. A click on them must not open the entry. */}
       <div role="gridcell" className="flex" onClick={(event) => event.stopPropagation()}>
-        <Switch label={`Use ${sourceTerm}`} checked={enabled} tabIndex={tabIndex} onChange={(next) => onEnable(entry, next)} />
+        <Switch
+          label={t("Use {name}", { name: sourceTerm })}
+          checked={enabled}
+          tabIndex={tabIndex}
+          onChange={(next) => onEnable(entry, next)}
+        />
       </div>
       <div
         role="gridcell"
@@ -311,8 +335,20 @@ const Row = memo(function Row({ entry, index, start, tabbable, marked, onFocus, 
       >
         {(hovered || tabbable) && (
           <>
-            <IconButton icon={Pencil} label={`Edit ${sourceTerm}`} size="sm" tabIndex={tabIndex} onClick={() => onEdit(entry)} />
-            <IconButton icon={Trash2} label={`Delete ${sourceTerm}`} size="sm" tabIndex={tabIndex} onClick={() => onDelete(entry)} />
+            <IconButton
+              icon={Pencil}
+              label={t("Edit {name}", { name: sourceTerm })}
+              size="sm"
+              tabIndex={tabIndex}
+              onClick={() => onEdit(entry)}
+            />
+            <IconButton
+              icon={Trash2}
+              label={t("Delete {name}", { name: sourceTerm })}
+              size="sm"
+              tabIndex={tabIndex}
+              onClick={() => onDelete(entry)}
+            />
           </>
         )}
       </div>
@@ -320,9 +356,28 @@ const Row = memo(function Row({ entry, index, start, tabbable, marked, onFocus, 
   );
 });
 
+/** One of the two can be `null`, which stands for any language. */
+function LanguagesOfEntry({ source, target }: { source: string | null; target: string | null }) {
+  const from = useLanguage(source)?.name ?? source;
+  const to = useLanguage(target)?.name ?? target;
+  return (
+    <>
+      {/* One sentence for screen readers: they would run the pieces below together. */}
+      <span className="sr-only">
+        {to === null ? t("{source} to any language", { source: from ?? "" }) : languagePair(from, to)}
+      </span>
+      <span aria-hidden className="flex min-w-0 items-center gap-1.5">
+        <LanguageName code={source} />
+        <ArrowRight className="size-3 shrink-0 text-ink-3" />
+        <LanguageName code={target} />
+      </span>
+    </>
+  );
+}
+
 function LanguageName({ code }: { code: string | null }) {
   const language = useLanguage(code);
-  if (code === null) return <span className="shrink-0">Any</span>;
+  if (code === null) return <span className="shrink-0">{t("Any")}</span>;
   const name = language?.name ?? code;
   return (
     <span className="flex min-w-0 items-center gap-1.5" title={name}>
@@ -336,7 +391,7 @@ function LanguageName({ code }: { code: string | null }) {
 export function GlossaryTableSkeleton() {
   return (
     <div role="status" className="fade-in fill-mode-backwards animate-in overflow-hidden rounded-lg border border-line bg-surface delay-300">
-      <span className="sr-only">Loading the glossary</span>
+      <span className="sr-only">{t("Loading the glossary")}</span>
       {Array.from({ length: 8 }, (_, index) => (
         <div key={index} className="flex h-13.5 items-center gap-8 border-line border-b px-5 last:border-b-0">
           <Skeleton className="h-3.5 w-1/4" />

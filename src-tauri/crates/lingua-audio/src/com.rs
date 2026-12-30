@@ -52,7 +52,7 @@ pub fn audio_error(code: HRESULT, doing: &str) -> AppError {
         }
         E_ACCESSDENIED => {
             AppError::new(ErrorCode::CaptureBlocked, "Windows does not allow access to this audio source.")
-                .with_hint("Check the privacy settings of Windows for sound input.")
+                .with_hint("Check in the privacy settings of Windows that apps may use the microphone.")
         }
         AUDCLNT_E_SERVICE_NOT_RUNNING => {
             AppError::new(ErrorCode::NoAudioDevice, "The Windows audio service is not running.").retryable(true)

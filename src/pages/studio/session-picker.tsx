@@ -2,8 +2,9 @@ import { ChevronsUpDown } from "lucide-react";
 import { useState } from "react";
 import { controlLook } from "@/components/ui/input";
 import { Popover } from "@/components/ui/popover";
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
-import { formatDuration, formatRelativeDate } from "@/lib/format";
+import { formatDuration, formatRelativeDate, titleOf } from "@/lib/format";
 import type { Session } from "@/types";
 import { lineCount, useLanguagesOf } from "../history/describe";
 import { SessionBrowser } from "../history/session-browser";
@@ -22,9 +23,10 @@ export function SessionPicker({ sessions, selected, session, onChange }: Session
   const [open, setOpen] = useState(false);
   const languagesOf = useLanguagesOf();
   const running = useRunningSession();
+  const title = session && titleOf(session);
   return (
     <Popover
-      label="Choose a session"
+      label={t("Choose a session")}
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
@@ -35,18 +37,18 @@ export function SessionPicker({ sessions, selected, session, onChange }: Session
       trigger={
         <button
           type="button"
-          aria-label={session ? `Session: ${session.title}` : "Choose a session"}
+          aria-label={title ? t("Session: {title}", { title }) : t("Choose a session")}
           className={cn(controlLook, "flex w-full min-w-0 max-w-115 items-center gap-3 rounded-md py-1 pr-2.5 pl-3 text-left")}
         >
           <span className="min-w-0 flex-1">
             <span dir="auto" className="block truncate text-left font-medium">
-              {session?.title ?? "Choose a session"}
+              {title ?? t("Choose a session")}
             </span>
             <span className="block truncate text-ink-2 text-xs tabular-nums">
               {session
                 ? [
                     ...(session.id === running
-                      ? ["Running now"]
+                      ? [t("Running now")]
                       : [
                           formatRelativeDate(session.startedAt),
                           formatDuration(session.durationMs),
@@ -54,7 +56,7 @@ export function SessionPicker({ sessions, selected, session, onChange }: Session
                         ]),
                     languagesOf(session),
                   ].join(" · ")
-                : "Every stored session can be corrected and exported."}
+                : t("Every stored session can be corrected and exported.")}
             </span>
           </span>
           <ChevronsUpDown className="size-4 shrink-0 text-ink-3" aria-hidden />

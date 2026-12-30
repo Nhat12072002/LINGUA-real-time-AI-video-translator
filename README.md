@@ -35,6 +35,7 @@ There is no file to choose and no browser extension to install. If you can hear 
 <tr><td>🗣️ <b>Speaks the translation</b></td><td>A different voice for every speaker in most languages, one line after the other, never two at the same time</td></tr>
 <tr><td>🔒 <b>Private</b></td><td>Runs completely on your computer. Cloud services are possible, and subtitles never need them</td></tr>
 <tr><td>📝 <b>Remembers</b></td><td>History with search, corrections, speaker names, and export as SRT, WebVTT or text</td></tr>
+<tr><td>🌐 <b>Speaks your language</b></td><td>Menus, buttons and messages in 16 languages, which you can change at any time</td></tr>
 </table>
 
 ## Contents
@@ -211,7 +212,7 @@ There is a dark and a light theme, or LINGUA follows Windows:
 
 | Section | What you find there |
 | --- | --- |
-| **General** | Languages, mode, theme, accounts |
+| **General** | Languages, mode, the language of LINGUA itself, theme, accounts |
 | **Audio devices** | What LINGUA listens to, where the voice plays, the original sound |
 | **Speech recognition**, **Translation providers**, **Voice providers** | Who does each job, with a table that compares what they can do |
 | **Subtitle appearance** | The window and its text |
@@ -226,7 +227,7 @@ They work in every program, also while LINGUA is in the background.
 
 | Keys | Action |
 | --- | --- |
-| `Ctrl+Shift+S` | Start or stop listening |
+| `Ctrl+Shift+S` | Start or stop translating |
 | `Ctrl+Shift+D` | Original subtitles on or off |
 | `Ctrl+Shift+H` | Show or hide the subtitle window |
 | `Ctrl+Shift+M` | Next mode: subtitles, voice, both |
@@ -274,7 +275,7 @@ LINGUA runs all models inside its own process. There is no server to start, no P
 | | Parakeet TDT 0.6B v3 | 24 European languages, with word times | 672 MB | CC-BY-4.0 |
 | | Qwen3-ASR 0.6B | 30, with Thai, Hindi, Indonesian and Malay | 987 MB | Apache-2.0 |
 | | Whisper small | 47 | 375 MB | MIT |
-| Instant text | **Nemotron 3.5 Streaming** by NVIDIA. Writes the words while they are spoken. For computers with 16 GB of memory or more | 28, Vietnamese, Chinese, Japanese and Korean included | 682 MB | OpenMDW-1.1 |
+| Live text | **Nemotron 3.5 Streaming** by NVIDIA. Writes the words while they are spoken. For computers with 16 GB of memory or more | 28, Vietnamese, Chinese, Japanese and Korean included | 682 MB | OpenMDW-1.1 |
 | Translation | **Hy-MT3 1.8B** (recommended) | All languages of LINGUA | 1.26 GB | Apache-2.0 |
 | Quick translation | One small pack for each language, trained by Mozilla for Firefox | Vietnamese, Chinese, Japanese, Korean, Thai, French, German, Spanish, Portuguese, Italian, Russian, Arabic, Hindi, Indonesian, each with English | 30 to 87 MB | MPL-2.0 |
 | Voices | **Supertonic 3** (recommended), 20 voices | 31, Vietnamese included. No Chinese, Thai or Malay, see [Languages](#languages) | 145 MB | OpenRAIL-M |
@@ -340,6 +341,12 @@ There are local models for subtitles in all 48 languages, but 15 languages have 
 You choose who speaks in the [voice library](#voice-library), and **Open Windows settings** there leads to the voices of Windows. The lists of the cloud services come from their documentation. Chinese has one voice to download, while Windows and the cloud services have more.
 
 *Auto detect* notices which language is spoken, also when it changes within a video. It knows the languages of your recognition models or of your cloud service, except those of Parakeet, which cannot tell languages apart. A click on the number below *Auto detect* in *Settings › General* names the languages that your local models tell apart. If you know what is spoken, choose it yourself. Then no line can be mistaken for another language.
+
+### LINGUA in your language
+
+LINGUA itself speaks 16 languages: English, Vietnamese, Chinese (Simplified and Traditional), Japanese, Korean, Thai, Indonesian, Malay, Hindi, French, German, Spanish, Portuguese, Italian and Russian. It starts in the language of Windows. Choose another one in *Settings › General › Display language*, or at the top of the setup. This does not change the languages that you translate.
+
+An AI has written the translations of the interface, and no native speaker has checked all of them yet. If a text is wrong or sounds odd, please [tell us](https://github.com/Nhat12072002/LINGUA-real-time-AI-video-translator/issues).
 
 ## Privacy and security
 

@@ -1,5 +1,7 @@
+import { LanguageOffer } from "@/components/interface-language";
 import { SpeedOffer } from "@/components/models/speed-offer";
 import { Page } from "@/components/page";
+import { t } from "@/i18n";
 import { ipc } from "@/lib/ipc";
 import { useAsync } from "@/lib/useAsync";
 import { useSession } from "@/stores/session";
@@ -21,7 +23,8 @@ export default function DashboardPage() {
   const ended = sessions.data?.sessions.filter((session) => !active || session.id !== status.sessionId);
 
   return (
-    <Page title="Dashboard" description="Start a translation, or go back to an earlier one.">
+    <Page title={t("Dashboard")} description={t("Start a translation, or go back to an earlier one.")}>
+      {!active && <LanguageOffer />}
       {active ? <RunningCard /> : <StartCard sessions={ended ?? (sessions.error ? [] : undefined)} />}
       {!active && <SpeedOffer />}
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(270px,320px)] items-start gap-5">

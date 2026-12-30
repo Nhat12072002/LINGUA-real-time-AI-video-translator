@@ -8,6 +8,8 @@ import { ErrorNotice } from "@/components/ui/error-notice";
 import { Field } from "@/components/ui/field";
 import { Select, type SelectOption } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
+import { interfaceLanguage, type Message, msg, plural, rich, sentences, t, tr } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
@@ -23,7 +25,16 @@ import { DetectedLanguages } from "./detected-languages";
 import { modelsFor, useDetectedLanguages, useDetectionWarning, useLanguageProblems } from "./language-support";
 import { ModelInput } from "./model-field";
 import { PlaceBadge, PrivacyNote, ProviderMark } from "./provider-mark";
-import { canDo, chooseService, chosenService, describeService, hasModels, isLocal, SERVICE_WORDS } from "./services";
+import {
+  canDo,
+  chooseService,
+  chosenService,
+  connectionName,
+  describeService,
+  hasModels,
+  isLocal,
+  joinWords,
+} from "./services";
 import { SetupNeed } from "./setup-need";
 import { useServiceModels } from "./use-service-models";
 
@@ -35,6 +46,12 @@ interface Option {
 
 type PartProps = Option & { service: ServiceKind };
 
+const LABELS: Record<ServiceKind, Message> = {
+  recognition: msg("Provider for recognition"),
+  translation: msg("Provider for translation"),
+  speech: msg("Provider for voice"),
+};
+
 /** The packs of the quick translation belong together, so they are one choice. */
 function localChoices(models: readonly LocalModel[]): SelectOption<string>[] {
   const packs = models.filter(({ kind }) => kind === "quick_translation");
@@ -43,15 +60,21 @@ function localChoices(models: readonly LocalModel[]): SelectOption<string>[] {
     .filter((entry) => !packs.includes(entry))
     .map((entry) => ({
       value: entry.id,
-      label: entry.name,
-      description: entry.installed ? "Installed" : `Not installed, ${formatBytes(entry.downloadBytes)}`,
+      label: fromBackend(entry.name),
+      description: entry.installed
+        ? t("Installed")
+        : t("Not installed, {size}", { size: formatBytes(entry.downloadBytes) }),
     }));
   if (packs.length === 0) return choices;
-  const amount = installed === 0 ? "no pack is" : installed === 1 ? "1 pack is" : `${installed} packs are`;
-  return [
-    ...choices,
-    { value: QUICK_TRANSLATION, label: "Quick translation", description: `Always the small packs, ${amount} installed` },
-  ];
+  const description =
+    installed === 0
+      ? t("Always the small packs, no pack is installed")
+      : plural(
+          installed,
+          "Always the small packs, {count} pack is installed",
+          "Always the small packs, {count} packs are installed",
+        );
+  return [...choices, { value: QUICK_TRANSLATION, label: t("Quick translation"), description }];
 }
 
 /** One of the models on this computer. With only one there is nothing to choose. */
@@ -61,18 +84,18 @@ function LocalModelField({ service, model }: { service: ServiceKind; model: stri
   // Every voice belongs to a model, so there the voice decides.
   if (service === "speech" || choices.length < 2) return null;
   return (
-    <Field label="Model">
+    <Field label={t("Model")}>
       <Select
         value={model}
         onChange={(next) => void chooseService(service, { connectionId: "local", model: next })}
         options={[
           {
             value: null,
-            label: "Automatic",
+            label: t("Automatic"),
             description:
               service === "translation"
-                ? "The small packs where they are good enough, the large model for the rest"
-                : "The best installed model for the spoken language",
+                ? t("The small packs where they are good enough, the large model for the rest")
+                : t("The best installed model for the spoken language"),
           },
           ...choices,
         ]}
@@ -87,12 +110,12 @@ function CloudModelField({ service, connection, descriptor, model }: PartProps &
   const defaultName = options.find((option) => option.id === ownDefault)?.name ?? ownDefault ?? undefined;
   return (
     <Field
-      label="Model"
+      label={t("Model")}
       help={
         error
-          ? `The list of the account could not be loaded. ${errorText(error)}`
+          ? sentences(t("The list of models could not be loaded."), errorText(error))
           : loading
-            ? "Loading the models of the account"
+            ? t("Loading the models of the account")
             : undefined
       }
     >
@@ -107,6 +130,9 @@ function CloudModelField({ service, connection, descriptor, model }: PartProps &
   );
 }
 
+/** Only German writes nouns with a capital letter in the middle of a line. */
+const small = (label: string) => (interfaceLanguage() === "de" ? label : label.toLowerCase());
+
 function CapabilityLine({ service }: { service: ServiceKind }) {
   const providers = useBackend((backend) => backend.providers);
   const capabilities = useChosenCapabilities(service);
@@ -120,16 +146,16 @@ function CapabilityLine({ service }: { service: ServiceKind }) {
         <span key={key} title={meaning} className="inline-flex items-center gap-1.5">
           <Check className="size-3.5 text-ink-2" aria-hidden />
           {key === "languageDetection" && detected ? (
-            <span>
-              Detects <DetectedLanguages codes={detected} />
-            </span>
+            <span>{rich("Detects {languages}", { languages: <DetectedLanguages codes={detected} /> })}</span>
           ) : (
             label
           )}
         </span>
       ))}
       {lacks.length > 0 && (
-        <span className="text-ink-3">Without: {lacks.map(({ label }) => label.toLowerCase()).join(", ")}</span>
+        <span className="text-ink-3">
+          {t("Without: {capabilities}", { capabilities: joinWords(lacks.map(({ label }) => small(label)), "plain") })}
+        </span>
       )}
     </p>
   );
@@ -154,7 +180,7 @@ function Details(props: PartProps) {
   const detection = useDetectionWarning();
   const warnings = [
     // `SetupNeed` says the same, with the reason of the backend.
-    ...(state?.problem?.code === "unsupported_language" ? [] : problems.map(({ reason, help }) => `${reason} ${help}`)),
+    ...(state?.problem?.code === "unsupported_language" ? [] : problems.map(({ reason, help }) => sentences(reason, help))),
     ...(service === "recognition" && detection ? [detection] : []),
   ];
   return (
@@ -175,7 +201,7 @@ function Details(props: PartProps) {
         )}
       </div>
       <CapabilityLine service={service} />
-      <PrivacyNote local={isLocal(connection, provider)} text={provider.privacyNote} />
+      <PrivacyNote local={isLocal(connection, provider)} text={fromBackend(provider.privacyNote)} />
     </div>
   );
 }
@@ -183,12 +209,12 @@ function Details(props: PartProps) {
 function StateMark({ service, connection, selected }: PartProps & { selected: boolean }) {
   const { checking } = useSetup();
   const state = useAnswer(service, connection);
-  if (selected && checking) return <Spinner label="Checking" className="text-ink-3 [&_svg]:size-3.5" />;
+  if (selected && checking) return <Spinner label={t("Checking")} className="text-ink-3 [&_svg]:size-3.5" />;
   if (selected && state) {
     return state.ready ? (
-      <span className="text-success text-xs">Ready</span>
+      <span className="text-success text-xs">{t("Ready")}</span>
     ) : (
-      <span className="text-warning text-xs">Not ready</span>
+      <span className="text-warning text-xs">{t("Not ready")}</span>
     );
   }
   const { tone, label } = describeState(connection);
@@ -224,14 +250,10 @@ export function ServiceChoice({ service }: ServiceChoiceProps) {
     <div>
       {!options.some(({ connection }) => connection.id === selectedId) && (
         <p className="border-line border-b px-5 py-3.5 text-warning text-xs">
-          The selected provider does not exist any more. Choose another one.
+          {t("The selected provider does not exist any more. Choose another one.")}
         </p>
       )}
-      <RadioGroup.Root
-        aria-label={`Provider for ${SERVICE_WORDS[service].label.toLowerCase()}`}
-        value={selectedId}
-        onValueChange={select}
-      >
+      <RadioGroup.Root aria-label={tr(LABELS[service])} value={selectedId} onValueChange={select}>
         {options.map((option) => {
           const { connection, provider } = option;
           const selected = connection.id === selectedId;
@@ -249,11 +271,13 @@ export function ServiceChoice({ service }: ServiceChoiceProps) {
                 <ProviderMark kind={connection.kind} name={connection.name} className={cn(blocked && "opacity-50")} />
                 <span className="min-w-0 flex-1">
                   <span className={cn("flex flex-wrap items-center gap-x-2.5 gap-y-1", blocked && "opacity-50")}>
-                    <span className="wrap-anywhere min-w-0 font-medium">{connection.name}</span>
+                    <span className="wrap-anywhere min-w-0 font-medium">{connectionName(connection)}</span>
                     <PlaceBadge kind={connection.kind} local={isLocal(connection, provider)} />
                   </span>
-                  <span className={cn("mt-0.5 block text-pretty text-ink-2 text-xs", !selected && "line-clamp-2")}>
-                    {blocked ? "Not allowed: your privacy settings keep everything on this computer." : provider.summary}
+                  <span className={cn("mt-0.5 block text-pretty text-ink-2 text-xs", !selected && "line-clamp-3")}>
+                    {blocked
+                      ? t("Not allowed: your privacy settings keep everything on this computer.")
+                      : fromBackend(provider.summary)}
                   </span>
                 </span>
                 <StateMark {...option} service={service} selected={selected} />
@@ -269,7 +293,7 @@ export function ServiceChoice({ service }: ServiceChoiceProps) {
       </RadioGroup.Root>
       <div className="border-line border-t px-5 py-2.5">
         <Button variant="ghost" size="sm" icon={Plus} className="-ml-2.5" onClick={() => setAdding(true)}>
-          Add a provider
+          {t("Add a provider")}
         </Button>
       </div>
       <ConnectionDialog

@@ -1,5 +1,6 @@
 /** Typed access to the backend. The commands are listed in ARCHITECTURE.md. */
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "@/i18n";
 import type {
   AppError,
   AudioApp,
@@ -38,8 +39,8 @@ function isAppError(value: unknown): value is AppError {
 /** Commands reject with an `AppError`. Anything else is a defect and keeps its text. */
 export function toAppError(value: unknown): AppError {
   if (isAppError(value)) return value;
-  const message = value instanceof Error ? value.message : String(value);
-  return { code: "internal", message: `Something went wrong. ${message}`, hint: null, retryable: false };
+  const problem = value instanceof Error ? value.message : String(value);
+  return { code: "internal", message: t("Something went wrong. {problem}", { problem }), hint: null, retryable: false };
 }
 
 async function call<T = void>(command: string, args?: Record<string, unknown>): Promise<T> {
@@ -59,6 +60,8 @@ export interface MouseArea {
   width: number;
   height: number;
 }
+
+export type TrayTexts = Record<"open" | "start" | "stop" | "subtitles" | "lock" | "quit" | "listening", string>;
 
 export const ipc = {
   bootstrap: () => call<Bootstrap>("bootstrap"),
@@ -111,9 +114,9 @@ export const ipc = {
   addSpeaker: (sessionId: string, name: string) => call<SpeakerProfile>("add_speaker", { sessionId, name }),
 
   renderExport: (sessionId: string, options: ExportOptions) => call<string>("render_export", { sessionId, options }),
-  /** Asks for a file name. Returns the path, or `null` when the user cancelled. */
-  exportSession: (sessionId: string, options: ExportOptions) =>
-    call<string | null>("export_session", { sessionId, options }),
+  /** Asks for a file name, and proposes one with this title. Returns the path, or `null` when the user cancelled. */
+  exportSession: (sessionId: string, options: ExportOptions, kind: string, title: string) =>
+    call<string | null>("export_session", { sessionId, options, kind, title }),
   statistics: () => call<UsageStatistics>("statistics"),
 
   listGlossary: () => call<GlossaryEntry[]>("list_glossary"),
@@ -129,6 +132,8 @@ export const ipc = {
   setOverlayGoodbye: (goodbye: boolean) => call("set_overlay_goodbye", { goodbye }),
   /** Where the overlay needs the mouse. `null` lets it through everywhere. */
   setOverlayMouseArea: (area: MouseArea | null) => call("set_overlay_mouse_area", { area }),
+  /** The words of the menu beside the clock, in the language of LINGUA. */
+  setTrayTexts: (texts: TrayTexts) => call("set_tray_texts", { texts }),
   openFolder: (folder: Folder) => call("open_folder", { folder }),
   /** Opens a page of a provider or a model in the browser. The backend refuses every other address. */
   openUrl: (url: string) => call("open_url", { url }),

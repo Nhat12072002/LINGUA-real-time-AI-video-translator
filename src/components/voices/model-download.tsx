@@ -3,6 +3,8 @@ import { Button, IconButton } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
+import { t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
@@ -21,17 +23,17 @@ function usePhase(modelId: string): Phase {
   const { loading } = useVoices();
   switch (download?.state) {
     case "queued":
-      return { name: "working", text: "Waiting", part: 0 };
+      return { name: "working", text: t("Waiting"), part: 0 };
     case "downloading": {
       const part = download.totalBytes > 0 ? download.downloadedBytes / download.totalBytes : 0;
-      return { name: "working", text: `Downloading, ${Math.floor(part * 100)}%`, part };
+      return { name: "working", text: t("Downloading, {percent}%", { percent: Math.floor(part * 100) }), part };
     }
     case "verifying":
-      return { name: "working", text: "Checking the files", part: null };
+      return { name: "working", text: t("Checking the files"), part: null };
     case "unpacking":
-      return { name: "working", text: "Unpacking", part: null };
+      return { name: "working", text: t("Unpacking"), part: null };
     case "failed":
-      return { name: "failed", message: download.error?.message ?? "The download failed." };
+      return { name: "failed", message: fromBackend(download.error?.message) ?? t("The download failed.") };
     case "installed":
       // The list of voices is asked for again. If that fails, another download ends at once and repeats it.
       return loading ? { name: "finishing" } : { name: "missing" };
@@ -44,7 +46,7 @@ function usePhase(modelId: string): Phase {
 function useModel(modelId: string) {
   const { models } = useVoices();
   const model = models.find(({ id }) => id === modelId);
-  return { name: model?.name ?? "the voice", size: model ? formatBytes(model.downloadBytes) : null };
+  return model && { name: fromBackend(model.name), size: formatBytes(model.downloadBytes) };
 }
 
 /** A circle that fills. It has the size of an icon. */
@@ -79,16 +81,16 @@ export interface ModelDownloadProps {
 /** Downloads the model of a voice and shows how far it is. One model can bring several voices, and all of them show it. */
 export function ModelDownload({ modelId, compact, size: iconSize = "sm", tabIndex, className }: ModelDownloadProps) {
   const phase = usePhase(modelId);
-  const { name, size } = useModel(modelId);
+  const model = useModel(modelId);
   const start = onFirstClick(() => downloadModel(modelId));
   const cancel = onFirstClick(() => cancelDownload(modelId));
-  const offer = size ? `Download ${name} (${size})` : `Download ${name}`;
+  const offer = model ? t("Download {name} ({size})", model) : t("Download the voice");
 
   if (compact) {
     const icon = { size: iconSize, variant: "secondary", tabIndex, className: cn("rounded-full", className) } as const;
     switch (phase.name) {
       case "working": {
-        const label = `${phase.text}. Click to cancel`;
+        const label = t("{state}. Click to cancel", { state: phase.text });
         return (
           <Tooltip label={label}>
             <Button {...icon} aria-label={label} onClick={cancel} className={cn(icon.className, "px-0", iconSize === "sm" ? "w-7" : "w-8.5")}>
@@ -98,12 +100,12 @@ export function ModelDownload({ modelId, compact, size: iconSize = "sm", tabInde
         );
       }
       case "finishing":
-        return <IconButton icon={Download} label="Getting the voices ready" busy {...icon} />;
+        return <IconButton icon={Download} label={t("Getting the voices ready")} busy {...icon} />;
       case "failed":
         return (
           <IconButton
             icon={RotateCw}
-            label={`${phase.message} Click to try again`}
+            label={t("{problem} Click to try again", { problem: phase.message })}
             onClick={start}
             {...icon}
             className={cn(icon.className, "text-danger")}
@@ -120,22 +122,26 @@ export function ModelDownload({ modelId, compact, size: iconSize = "sm", tabInde
         <div className={cn("flex h-7 min-w-0 items-center gap-2", className)}>
           <div className="min-w-0 flex-1">
             <p className="truncate text-2xs text-ink-2 tabular-nums">{phase.text}</p>
-            <Progress value={phase.part} label={`Download of ${name}`} className="mt-0.5 h-1" />
+            <Progress
+              value={phase.part}
+              label={model ? t("Download of {name}", { name: model.name }) : t("Download of the voice")}
+              className="mt-0.5 h-1"
+            />
           </div>
-          <IconButton icon={X} label="Cancel the download" size="sm" onClick={cancel} />
+          <IconButton icon={X} label={t("Cancel the download")} size="sm" onClick={cancel} />
         </div>
       );
     case "finishing":
       return (
         <p role="status" className={cn("flex h-7 items-center gap-2 text-ink-2 text-xs", className)}>
-          <Spinner className="[&_svg]:size-3.5" /> Getting the voices ready
+          <Spinner className="[&_svg]:size-3.5" /> {t("Getting the voices ready")}
         </p>
       );
     case "failed":
       return (
         <div className={cn("flex min-w-0 items-center gap-2", className)}>
           <Button size="sm" icon={RotateCw} onClick={start}>
-            Try again
+            {t("Try again")}
           </Button>
           <p className="line-clamp-2 min-w-0 text-2xs text-danger" title={phase.message}>
             {phase.message}
@@ -145,7 +151,8 @@ export function ModelDownload({ modelId, compact, size: iconSize = "sm", tabInde
     default:
       return (
         <Button size="sm" icon={Download} onClick={start} aria-label={offer} className={className}>
-          Download{size && <span className="font-normal text-ink-2 tabular-nums">{size}</span>}
+          {t("Download")}
+          {model && <span className="font-normal text-ink-2 tabular-nums">{model.size}</span>}
         </Button>
       );
   }

@@ -11,6 +11,7 @@ import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Select } from "@/components/ui/select";
+import { t } from "@/i18n";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { navigate } from "@/stores/router";
 import { useSettings } from "@/stores/settings";
@@ -27,7 +28,7 @@ import { useStudio } from "./store";
 export function Editor() {
   const sessions = useSessions();
   const chosen = useStudio((state) => state.sessionId);
-  // Without a history the last session can still be edited, until the next one starts or LINGUA is closed.
+  // Without a history the last session can still be edited, until the next one starts or LINGUA quits.
   const unsaved = useUnsavedSession(sessions.newest);
   const id = chosen ?? unsaved ?? sessions.newest ?? null;
 
@@ -41,19 +42,19 @@ function NothingToEdit() {
   return (
     <EmptyState
       icon={Captions}
-      title="Nothing to edit yet"
+      title={t("Nothing to edit yet")}
       description={
         saving
-          ? "After your first translation you can correct its lines here, name the speakers and export the subtitles."
-          : "Your sessions are not saved. The last one can be edited here until the next one starts or LINGUA is closed."
+          ? t("After your first translation you can correct its lines here, name the speakers and export the subtitles.")
+          : t("Your sessions are not saved. The last one can be edited here until the next one starts or you quit LINGUA.")
       }
       action={
         <div className="flex gap-2">
           {!saving && (
-            <Button onClick={() => navigate({ page: "settings", section: "privacy" })}>Privacy settings</Button>
+            <Button onClick={() => navigate({ page: "settings", section: "privacy" })}>{t("Privacy settings")}</Button>
           )}
           <Button variant="primary" icon={Play} onClick={() => navigate({ page: "live" })}>
-            Go to Live Translator
+            {t("Go to Live Translator")}
           </Button>
         </div>
       }
@@ -88,14 +89,18 @@ function SessionEditor({ id, sessions, unsaved }: SessionEditorProps) {
             session={session}
             onChange={(sessionId) => navigate({ page: "studio", sessionId }, { replace: true })}
           />
-          {unsaved && <Badge>Not saved</Badge>}
+          {unsaved && <Badge>{t("Not saved")}</Badge>}
         </div>
         {session && !unsaved && (
           <DropdownMenu
-            trigger={<IconButton icon={Ellipsis} label="More actions for this session" />}
+            trigger={<IconButton icon={Ellipsis} label={t("More actions for this session")} />}
             items={[
-              { label: "Rename…", icon: Pencil, onSelect: () => setRenaming(true) },
-              { label: "Show in history", icon: History, onSelect: () => navigate({ page: "history", sessionId: id }) },
+              { label: t("Rename…"), icon: Pencil, onSelect: () => setRenaming(true) },
+              {
+                label: t("Show in history"),
+                icon: History,
+                onSelect: () => navigate({ page: "history", sessionId: id }),
+              },
             ]}
           />
         )}
@@ -104,7 +109,7 @@ function SessionEditor({ id, sessions, unsaved }: SessionEditorProps) {
             sessionId={id}
             trigger={
               <Button variant="primary" icon={Download}>
-                Export
+                {t("Export")}
               </Button>
             }
           />
@@ -115,8 +120,8 @@ function SessionEditor({ id, sessions, unsaved }: SessionEditorProps) {
       ) : error?.code === "not_found" ? (
         <EmptyState
           icon={FileX2}
-          title="This session no longer exists"
-          description="It was deleted. Choose another one above."
+          title={t("This session no longer exists")}
+          description={t("It was deleted. Choose another one above.")}
           className="flex-1"
         />
       ) : error ? (
@@ -159,9 +164,18 @@ function Lines({ detail, stored: { onChange, onSpeaker } }: { detail: SessionDet
 
   return (
     <div className="flex min-h-0 flex-1 gap-5">
-      <section aria-label="Lines" className="flex min-w-0 flex-1 flex-col rounded-lg border border-line bg-surface shadow-panel">
+      <section
+        aria-label={t("Lines")}
+        className="flex min-w-0 flex-1 flex-col rounded-lg border border-line bg-surface shadow-panel"
+      >
         <div className="flex shrink-0 gap-2 border-line border-b p-3">
-          <Select label="Lines to show" value={filter} options={options} onChange={setFilter} className="w-48 shrink-0" />
+          <Select
+            label={t("Lines to show")}
+            value={filter}
+            options={options}
+            onChange={setFilter}
+            className="w-52 shrink-0 min-[1120px]:w-56"
+          />
           <TranscriptSearch search={search} className="flex-1" />
         </div>
         <div className="min-h-0 flex-1 px-1">

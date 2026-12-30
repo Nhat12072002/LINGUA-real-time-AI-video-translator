@@ -14,6 +14,7 @@ async function open(sessionId: string, commands: Parameters<typeof startApp>[0] 
   const backend = await startApp({
     commands: {
       render_export: ({ options }) => `preview ${(options as { format: string }).format}`,
+      get_session: () => ({ session: { title: "All applications", captureLabel: "All applications" } }),
       ...commands?.commands,
     },
   });
@@ -43,8 +44,16 @@ it("saves what was chosen, and stays open when the user gives no file name", asy
   await user.clear(screen.getByRole("textbox", { name: "Shift" }));
   await user.type(screen.getByRole("textbox", { name: "Shift" }), "-1,5");
   await user.click(button("Save file"));
-  const options = { format: "vtt", content: "both", includeSpeakers: true, includeTimestamps: true, offsetMs: -1500 };
-  await waitFor(() => expect(backend.argsOf("export_session")).toEqual([{ sessionId: "s1", options }]));
+  const options = {
+    format: "vtt",
+    content: "both",
+    includeSpeakers: true,
+    includeTimestamps: true,
+    offsetMs: -1500,
+    unnamedSpeaker: "Speaker {number}",
+  };
+  const names = { kind: "WebVTT subtitles", title: "All applications" };
+  await waitFor(() => expect(backend.argsOf("export_session")).toEqual([{ sessionId: "s1", options, ...names }]));
   expect(backend.argsOf("render_export").at(-1)).toEqual({ sessionId: "s1", options });
   await waitFor(() => expect(button("Save file")).toBeEnabled());
 

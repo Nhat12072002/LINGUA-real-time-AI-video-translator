@@ -10,7 +10,9 @@ import { Button, IconButton } from "@/components/ui/button";
 import { DropdownMenu } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNotice } from "@/components/ui/error-notice";
-import { formatDuration } from "@/lib/format";
+import { t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
+import { formatDuration, titleOf } from "@/lib/format";
 import { navigate } from "@/stores/router";
 import type { Session } from "@/types";
 import { fullStart, lineCount, useLanguagesOf, wordCount } from "./describe";
@@ -52,8 +54,8 @@ export function SessionView({ id, listed, searched, dialog, onDialog, onRenamed,
     return (
       <EmptyState
         icon={FileX2}
-        title="This session no longer exists"
-        description="It was deleted. Choose another one from the list."
+        title={t("This session no longer exists")}
+        description={t("It was deleted. Choose another one from the list.")}
         className="h-full"
       />
     );
@@ -110,12 +112,13 @@ function SessionHeader({ session, onDialog }: SessionHeaderProps) {
   const { id, recognitionName, translationName, speechName, captureLabel } = session;
   const languagesOf = useLanguagesOf();
   const running = useRunningSession() === id;
+  const title = titleOf(session);
   const facts = [
-    ["Languages", languagesOf(session)],
-    ["Sound", captureLabel],
-    ["Recognition", recognitionName],
-    ["Translation", translationName],
-    ["Voice", speechName],
+    [t("Languages"), languagesOf(session)],
+    [t("Sound from"), fromBackend(captureLabel)],
+    [t("Recognition"), fromBackend(recognitionName)],
+    [t("Translation"), fromBackend(translationName)],
+    [t("Voice"), fromBackend(speechName)],
   ].filter((fact): fact is [string, string] => Boolean(fact[1]));
 
   return (
@@ -123,29 +126,29 @@ function SessionHeader({ session, onDialog }: SessionHeaderProps) {
       <div className="flex items-start gap-4">
         <h2
           dir="auto"
-          title={session.title}
+          title={title}
           className="wrap-anywhere mt-1.25 line-clamp-2 min-w-0 flex-1 select-text text-left font-semibold text-lg tracking-tight"
         >
-          {session.title}
+          {title}
         </h2>
         <div className="flex shrink-0 items-center gap-2">
           {running ? (
             <Button icon={AudioLines} onClick={() => navigate({ page: "live" })}>
-              Open live view
+              {t("Open live view")}
             </Button>
           ) : (
             <Button icon={Captions} onClick={() => navigate({ page: "studio", sessionId: id })}>
-              Edit in studio
+              {t("Edit in studio")}
             </Button>
           )}
-          <ExportDialog sessionId={id} trigger={<Button icon={Download}>Export</Button>} />
+          <ExportDialog sessionId={id} trigger={<Button icon={Download}>{t("Export")}</Button>} />
           <DropdownMenu
-            trigger={<IconButton icon={Ellipsis} label="More actions for this session" />}
+            trigger={<IconButton icon={Ellipsis} label={t("More actions for this session")} />}
             items={[
-              { label: "Rename…", icon: Pencil, shortcut: "F2", onSelect: () => onDialog("rename") },
+              { label: t("Rename…"), icon: Pencil, shortcut: "F2", onSelect: () => onDialog("rename") },
               "separator",
               {
-                label: running ? "Stop the translation to delete" : "Delete session…",
+                label: running ? t("Stop the translation to delete") : t("Delete session…"),
                 icon: Trash2,
                 shortcut: running ? undefined : "Delete",
                 danger: true,
@@ -159,7 +162,7 @@ function SessionHeader({ session, onDialog }: SessionHeaderProps) {
       {running ? (
         <p className="flex items-center gap-2 text-teal text-xs">
           <StatusDot tone="teal" active />
-          Running now
+          {t("Running now")}
         </p>
       ) : (
         <p className="text-ink-2 text-xs tabular-nums">
@@ -172,8 +175,8 @@ function SessionHeader({ session, onDialog }: SessionHeaderProps) {
         </p>
       )}
       <dl className="flex flex-wrap gap-x-5 gap-y-1 text-xs">
-        {facts.map(([name, value]) => (
-          <div key={name} className="flex min-w-0 gap-1.5">
+        {facts.map(([name, value], index) => (
+          <div key={index} className="flex min-w-0 gap-1.5">
             <dt className="shrink-0 text-ink-3">{name}</dt>
             <dd className="truncate text-ink-2" title={value}>
               {value}

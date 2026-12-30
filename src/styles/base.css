@@ -19,6 +19,21 @@
     user-select: none;
   }
 
+  /* A browser may break these languages behind every letter. Words are easier to read when they stay whole. */
+  :root:lang(ko) {
+    word-break: keep-all;
+    overflow-wrap: break-word;
+  }
+
+  /* Lines of a dialogue in these languages have no spaces where a row could end. */
+  :root:lang(ko) :is(:lang(ja), :lang(zh), :lang(yue)) {
+    word-break: normal;
+  }
+
+  :root:lang(ja) {
+    word-break: auto-phrase;
+  }
+
   button,
   select,
   [role="button"],

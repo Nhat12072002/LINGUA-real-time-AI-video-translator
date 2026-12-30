@@ -1,11 +1,13 @@
 /** What the chosen provider of a job can do right now. On this computer that depends on the models that work. */
 import { QUICK_TRANSLATION, useLocalTranslation } from "@/components/models/local-translation";
 import { useLocalModels } from "@/components/models/store";
+import { t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { useBackend } from "@/stores/backend";
 import { useSettings } from "@/stores/settings";
 import type { Capabilities, LocalModel, ProviderDescriptor, ServiceKind } from "@/types";
 import { useDetectedLanguages } from "./language-support";
-import { chosenService, describeService, useConnection, useProvider } from "./services";
+import { chosenService, connectionName, describeService, useConnection, useProvider } from "./services";
 
 /** The quick packs work alone. They see one line at a time and know nothing else. */
 function useOnlyQuick(): boolean {
@@ -56,12 +58,12 @@ export function useTranslatorCapability(capability: keyof Capabilities): Transla
   const largeHelps = onlyQuick && provider !== undefined && has(provider);
   const large = models?.find(({ kind, installed }) => kind === "translation" && !installed);
   return {
-    name: onlyQuick ? "Quick translation" : (connection?.name ?? "The translator"),
+    name: onlyQuick ? t("Quick translation") : connection ? connectionName(connection) : t("The translator"),
     // A provider that LINGUA does not know hides nothing.
     supported: capabilities?.[capability] ?? true,
     others: [
-      ...(largeHelps ? ["the large model"] : []),
-      ...providers.filter((other) => other !== provider && has(other)).map((other) => other.name),
+      ...(largeHelps ? [t("the large model")] : []),
+      ...providers.filter((other) => other !== provider && has(other)).map((other) => fromBackend(other.name)),
     ],
     download: (largeHelps && local?.automatic && large) || null,
     isSlower: local !== null && local.automatic && local.large !== null,

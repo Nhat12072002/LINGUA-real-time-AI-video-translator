@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 import { StatusDot } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { cn } from "@/lib/cn";
 import { useBackend } from "@/stores/backend";
 import type { PreviewState, TranscriptSegment } from "@/types";
@@ -25,8 +27,8 @@ function Waiting({ mark, children }: { mark: ReactNode; children: ReactNode }) {
 /** Both only while a session runs, because a line that is still spoken is never stored. */
 function SpeakingState() {
   const transcribing = useBackend(({ activity }) => activity.transcribing > 0 && !activity.hearingSpeech);
-  if (transcribing) return <Waiting mark={<Spinner />}>Transcribing</Waiting>;
-  return <Waiting mark={<StatusDot tone="teal" active />}>Still speaking</Waiting>;
+  if (transcribing) return <Waiting mark={<Spinner />}>{t("Transcribing")}</Waiting>;
+  return <Waiting mark={<StatusDot tone="teal" active />}>{t("Still speaking")}</Waiting>;
 }
 
 function Problem({ text, reason, onRetry }: { text: string; reason: string | null; onRetry?: () => void }) {
@@ -34,10 +36,10 @@ function Problem({ text, reason, onRetry }: { text: string; reason: string | nul
     <span className="flex items-start gap-2 text-sm">
       <CircleAlert className="mt-1 size-3.5 shrink-0 text-warning" aria-hidden />
       <span className="wrap-anywhere min-w-0 py-0.5 text-ink-2">
-        <span className="font-medium text-warning">{text}.</span> {reason}
+        <span className="font-medium text-warning">{text}</span> {reason}
         {onRetry && (
           <Button variant="ghost" size="sm" className="-my-1 ml-1 h-6 px-2 text-accent hover:text-accent" onClick={onRetry}>
-            Try again
+            {t("Try again")}
           </Button>
         )}
       </span>
@@ -55,13 +57,17 @@ export interface TranslationStateProps {
 /** Stands where the translation will be, and says why there is none. */
 export function TranslationState({ line, busy, onRetry }: TranslationStateProps) {
   if (isSpeaking(line)) return <SpeakingState />;
-  if (line.transcriptionStatus === "failed") return <Problem text="Not recognised" reason={line.error} />;
-  if (busy || line.translationStatus === "translating") return <Waiting mark={<Spinner />}>Translating</Waiting>;
-  if (isBeingTranslated(line)) return <Waiting mark={<Clock aria-hidden />}>Waiting for translation</Waiting>;
+  if (line.transcriptionStatus === "failed") {
+    return <Problem text={t("Not recognised.")} reason={fromBackend(line.error)} />;
+  }
+  if (busy || line.translationStatus === "translating") {
+    return <Waiting mark={<Spinner />}>{t("Translating")}</Waiting>;
+  }
+  if (isBeingTranslated(line)) return <Waiting mark={<Clock aria-hidden />}>{t("Waiting for translation")}</Waiting>;
   return (
     <Problem
-      text="Translation unavailable"
-      reason={line.error}
+      text={t("Translation unavailable.")}
+      reason={fromBackend(line.error)}
       onRetry={canRetranslate(line) ? onRetry : undefined}
     />
   );
@@ -97,24 +103,24 @@ function Mark({ icon: Icon, text, detail, tone = "quiet", iconOnly }: MarkProps)
 }
 
 function voiceMark(line: TranscriptSegment, preview: ReturnType<typeof usePreview>): MarkProps | null {
-  if (preview === "loading") return { icon: "spinner", text: "Preparing voice" };
-  if (preview === "playing") return { icon: "dot", text: "Playing", tone: "live" };
+  if (preview === "loading") return { icon: "spinner", text: t("Preparing voice") };
+  if (preview === "playing") return { icon: "dot", text: t("Playing##the voice of a line"), tone: "live" };
   // Without a translation there was never anything to say, and that problem is shown already.
   if (!line.translatedText) return null;
   switch (line.voiceStatus) {
     case "generating":
-      return { icon: "spinner", text: "Creating voice" };
+      return { icon: "spinner", text: t("Creating voice") };
     case "ready":
-      return { icon: AudioLines, text: "Voice ready", detail: "Plays when it is its turn" };
+      return { icon: AudioLines, text: t("Voice ready"), detail: t("Plays when it is its turn") };
     case "playing":
-      return { icon: "dot", text: "Playing", tone: "live" };
+      return { icon: "dot", text: t("Playing##the voice of a line"), tone: "live" };
     case "played":
-      return { icon: Volume2, text: "Voice played", iconOnly: true };
+      return { icon: Volume2, text: t("Voice played"), iconOnly: true };
     // Too late, switched off, stopped, broken off: the state is the same, so the text fits all of them.
     case "skipped":
-      return { icon: VolumeX, text: "Voice skipped", detail: "This line was not spoken, or not to its end" };
+      return { icon: VolumeX, text: t("Voice skipped"), detail: t("This line was not spoken, or not to its end") };
     case "failed":
-      return { icon: VolumeX, text: "Voice failed", detail: line.error ?? undefined, tone: "warning" };
+      return { icon: VolumeX, text: t("Voice failed"), detail: fromBackend(line.error) ?? undefined, tone: "warning" };
     case "off":
     case "pending":
       return null;
@@ -129,11 +135,16 @@ export function LineMarks({ line, busy, className }: { line: TranscriptSegment; 
   const failedAgain = line.translatedText && line.translationStatus === "failed";
   return (
     <span className={cn("flex min-w-0 items-center justify-end gap-3 whitespace-nowrap text-2xs", className)}>
-      {again && <Mark icon="spinner" text="Translating again" />}
+      {again && <Mark icon="spinner" text={t("Translating again")} />}
       {failedAgain && !again && (
-        <Mark icon={CircleAlert} text="Not translated again" detail={line.error ?? undefined} tone="warning" />
+        <Mark
+          icon={CircleAlert}
+          text={t("New translation failed")}
+          detail={fromBackend(line.error) ?? undefined}
+          tone="warning"
+        />
       )}
-      {isCorrected(line) && <Mark icon={UserRoundPen} text="Corrected by you" iconOnly />}
+      {isCorrected(line) && <Mark icon={UserRoundPen} text={t("Corrected by you")} iconOnly />}
       {voice && <Mark {...voice} />}
     </span>
   );

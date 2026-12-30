@@ -1,6 +1,7 @@
 import { X } from "lucide-react";
 import { AlertDialog, Dialog as Radix } from "radix-ui";
 import { type KeyboardEvent as ReactKeyboardEvent, type ReactNode, useRef, useState } from "react";
+import { t } from "@/i18n";
 import { isSecondClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { toAppError } from "@/lib/ipc";
@@ -124,7 +125,7 @@ export function Dialog({
                 {description && <Radix.Description className="mt-1 text-ink-2">{description}</Radix.Description>}
               </div>
               <Radix.Close asChild>
-                <IconButton icon={X} label="Close" size="sm" className="-mr-2" />
+                <IconButton icon={X} label={t("Close")} size="sm" className="-mr-2" />
               </Radix.Close>
             </header>
             <div data-dialog-body className="min-h-0 flex-1 overflow-y-auto px-6 pt-1 pb-6">{children}</div>
@@ -209,7 +210,7 @@ export function ConfirmDialog({
           {error && <ErrorNotice error={error} compact className="mt-4" />}
           <div className="mt-6 flex justify-end gap-2">
             <AlertDialog.Cancel asChild>
-              <Button disabled={busy}>Cancel</Button>
+              <Button disabled={busy}>{t("Cancel")}</Button>
             </AlertDialog.Cancel>
             <Button variant={danger ? "danger" : "primary"} busy={busy} onClick={() => void confirm()}>
               {confirmLabel}

@@ -1,5 +1,6 @@
 /** The mirror of the backend. Only `start.ts`, `settings.ts`, `session.ts` and `setup.ts` write to it. */
 import { create } from "zustand";
+import { nameLanguages } from "@/i18n/names";
 import type {
   AppError,
   AppEvent,
@@ -92,6 +93,7 @@ export function fromBootstrap({ segments, ...rest }: Bootstrap): Backend {
   const sorted = segments.toSorted((a, b) => a.sequence - b.sequence);
   return {
     ...rest,
+    languages: nameLanguages(rest.languages),
     switchedAt: -Infinity,
     activity: QUIET,
     metrics: null,

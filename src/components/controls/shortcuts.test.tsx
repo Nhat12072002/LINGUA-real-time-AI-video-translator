@@ -81,7 +81,7 @@ describe("the field", () => {
     const backend = await open();
     await userEvent.click(field());
     pressLetter("s", { shiftKey: true });
-    expect(await screen.findByRole("alert")).toHaveTextContent("already belongs to “Start or stop listening”");
+    expect(await screen.findByRole("alert")).toHaveTextContent("already belongs to “Start or stop translating”");
     expect(field()).toHaveTextContent("Press the keys");
     expect(backend.argsOf("update_settings")).toEqual([]);
   });

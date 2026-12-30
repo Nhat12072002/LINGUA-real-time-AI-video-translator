@@ -3,8 +3,9 @@ import { type KeyboardEvent, memo, type Ref, useEffect, useId, useImperativeHand
 import { PairLabel } from "@/components/pair-label";
 import { StatusDot } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/progress";
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
-import { formatDuration } from "@/lib/format";
+import { formatDuration, titleOf } from "@/lib/format";
 import type { Session } from "@/types";
 import { lineCount, periodOf, startOf } from "./describe";
 import { useRunningSession } from "./useSessions";
@@ -121,7 +122,7 @@ export function SessionList({ sessions, total, selected, onOpen, opensOnMove, on
     <div
       ref={scroller}
       role="listbox"
-      aria-label="Sessions"
+      aria-label={t("Sessions")}
       tabIndex={0}
       aria-activedescendant={active === null ? undefined : `${listId}-${active}`}
       onKeyDown={handleKey}
@@ -189,6 +190,7 @@ interface SessionRowProps {
 
 const SessionRow = memo(function SessionRow({ id, session, now, selected, active, position, total, onOpen }: SessionRowProps) {
   const running = useRunningSession() === session.id;
+  const title = titleOf(session);
   return (
     <div
       id={id}
@@ -203,14 +205,14 @@ const SessionRow = memo(function SessionRow({ id, session, now, selected, active
         active && "group-focus-visible/list:outline-2 group-focus-visible/list:-outline-offset-2 group-focus-visible/list:outline-accent",
       )}
     >
-      <p dir="auto" title={session.title} className="truncate text-left font-medium">
-        {session.title}
+      <p dir="auto" title={title} className="truncate text-left font-medium">
+        {title}
       </p>
       <PairLabel source={session.sourceLanguage} target={session.targetLanguage} className="max-w-full text-ink-2 text-xs" />
       {running ? (
         <p className="flex items-center gap-2 text-teal text-xs">
           <StatusDot tone="teal" active />
-          Running now
+          {t("Running now")}
         </p>
       ) : (
         <p className="truncate text-ink-3 text-xs tabular-nums">
@@ -224,7 +226,11 @@ const SessionRow = memo(function SessionRow({ id, session, now, selected, active
 /** Takes the place of the list until the first answer. Appears only when that takes a moment. */
 export function SessionListSkeleton() {
   return (
-    <div role="status" aria-label="Loading the sessions" className="fade-in-0 flex animate-in flex-col gap-6 fill-mode-both px-4 pt-4 delay-200 duration-200">
+    <div
+      role="status"
+      aria-label={t("Loading the sessions")}
+      className="fade-in-0 flex animate-in flex-col gap-6 fill-mode-both px-4 pt-4 delay-200 duration-200"
+    >
       {["w-4/5", "w-3/5", "w-11/12", "w-2/3", "w-3/4"].map((width) => (
         <div key={width} className="flex flex-col gap-2">
           <Skeleton className={`h-3 ${width}`} />

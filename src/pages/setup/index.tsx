@@ -1,9 +1,12 @@
 import { ArrowLeft, ArrowRight, Play } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { InterfaceLanguageSelect } from "@/components/interface-language";
 import { useModelSet } from "@/components/models/download-panel";
-import { joinWords } from "@/components/providers/services";
+import { connectionName, joinWords } from "@/components/providers/services";
 import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
+import { t } from "@/i18n";
+import { languagePair } from "@/i18n/names";
 import { onFirstClick } from "@/lib/click";
 import { useBackend } from "@/stores/backend";
 import { useLanguage } from "@/stores/hooks";
@@ -27,11 +30,16 @@ type StepName = (typeof STEPS)[number];
 /** Whoever opens the setup again because something is missing should see that at once. */
 const firstStep = (setupDone: boolean, ready: boolean): StepName => (setupDone && !ready ? "place" : "languages");
 
+/** Another display language draws the whole window again. The choice stands on the first step, and so it stays there. */
+let languageChanged = false;
+
 export default function SetupPage() {
   const setupDone = useSettings((settings) => settings.general.setupDone);
   const { ready, missing, status } = useSetup();
   const { active, start } = useSession();
-  const [step, setStep] = useState<StepName>(() => firstStep(setupDone, status === null || ready));
+  const [step, setStep] = useState<StepName>(() =>
+    languageChanged ? "languages" : firstStep(setupDone, status === null || ready),
+  );
   const [moved, setMoved] = useState(false);
   const place = usePlace();
   const wanted = useWantedModels();
@@ -41,6 +49,9 @@ export default function SetupPage() {
   const content = useRef<HTMLDivElement>(null);
   const summaries = useSummaries();
 
+  useEffect(() => {
+    languageChanged = false;
+  }, []);
   useEffect(() => {
     if (content.current) content.current.scrollTop = 0;
   }, [step]);
@@ -79,51 +90,64 @@ export default function SetupPage() {
 
   const texts: Record<StepName, { title: string; description: ReactNode }> = {
     languages: {
-      title: "What do you want to understand?",
-      description:
+      title: t("What should LINGUA translate?"),
+      description: t(
         "LINGUA listens to the sound of this computer and shows the translation above the video, in every browser and every player.",
+      ),
     },
     place: {
-      title: "Where should LINGUA work?",
-      description: "Most people start with this computer. You can change it at any time in the settings.",
+      title: t("Where should LINGUA work?"),
+      description: t("Most people start with this computer. You can change it at any time in the settings."),
     },
     voice: {
-      title: "Do you want to hear the translation?",
-      description: "Subtitles are enough for many people. The voice is an extra, and you can add it later.",
+      title: t("Do you want to hear the translation?"),
+      description: t("Subtitles are enough for many people. The voice is an extra, and you can add it later."),
     },
     ready: readyTexts({ ready, active, loading, missing: missing.length }),
   };
 
   const entries: StepEntry<StepName>[] = [
-    { id: "languages", label: "Languages", summary: summaries.languages },
+    { id: "languages", label: t("Languages"), summary: summaries.languages },
     {
       id: "place",
-      label: "Where it works",
+      label: t("Where it works"),
       ...summarize(missing.filter((state) => state.service !== "speech"), arrives, summaries.providers),
     },
     {
       id: "voice",
-      label: "Voice",
+      label: t("Voice"),
       ...summarize(missing.filter((state) => state.service === "speech"), arrives, summaries.voice),
     },
-    { id: "ready", label: "Good to know", summary: "Shortcuts and privacy" },
+    { id: "ready", label: t("Good to know"), summary: t("Shortcuts and privacy") },
   ];
 
   return (
     <Page
       layout="fill"
-      title={setupDone ? "Setup" : "Welcome to LINGUA"}
+      title={setupDone ? t("Setup") : t("Welcome to LINGUA")}
       description={
         setupDone
-          ? "Every choice counts at once. You can leave whenever you want."
-          : "Four short steps, and you can skip each of them."
+          ? t("Every choice counts at once. You can leave whenever you want.")
+          : t("Four short steps, and you can skip each of them.")
       }
       actions={
-        !setupDone && next && (
-          <Button variant="ghost" onClick={() => leave({ page: "dashboard" })}>
-            {ready ? "Skip the rest" : "Set up later"}
-          </Button>
-        )
+        <>
+          {step === "languages" && (
+            <InterfaceLanguageSelect
+              concrete
+              label={t("Display language")}
+              className="w-48"
+              onShown={() => {
+                languageChanged = true;
+              }}
+            />
+          )}
+          {!setupDone && next && (
+            <Button variant="ghost" onClick={() => leave({ page: "dashboard" })}>
+              {ready ? t("Skip the rest") : t("Set up later")}
+            </Button>
+          )}
+        </>
       }
       className="flex gap-8"
     >
@@ -143,7 +167,7 @@ export default function SetupPage() {
         <footer className="flex shrink-0 items-center gap-2 border-line border-t py-4 pr-8 pl-1">
           {back && (
             <Button variant="ghost" icon={ArrowLeft} className="-ml-3.5" onClick={onFirstClick(() => open(back))}>
-              Back
+              {t("Back")}
             </Button>
           )}
           <span className="flex-1" />
@@ -151,22 +175,22 @@ export default function SetupPage() {
             <>
               {canStart && (
                 <Button icon={Play} onClick={translate}>
-                  Start translating
+                  {t("Start translating")}
                 </Button>
               )}
               <Button variant={hasMainAction ? "secondary" : "primary"} onClick={onFirstClick(() => open(next))}>
-                Continue
+                {t("Continue")}
                 <ArrowRight aria-hidden />
               </Button>
             </>
           ) : (
             <>
               <Button variant={hasMainAction ? "secondary" : "primary"} onClick={() => leave({ page: "dashboard" })}>
-                Go to the dashboard
+                {t("Go to the dashboard")}
               </Button>
               {canStart && (
                 <Button variant="primary" icon={Play} onClick={translate}>
-                  Start translating
+                  {t("Start translating")}
                 </Button>
               )}
             </>
@@ -187,43 +211,52 @@ function useArrives(): Arrives {
 
 function readyTexts({ ready, active, loading, missing }: { ready: boolean; active: boolean; loading: boolean; missing: number }) {
   if (active) {
-    return { title: "LINGUA is translating", description: "Play a video. Your changes here count at once." };
+    return { title: t("LINGUA is translating"), description: t("Play a video. Your changes here count at once.") };
   }
   if (ready) {
-    return { title: "Everything is ready", description: "Start LINGUA, then play a video in your browser or in a player." };
+    return {
+      title: t("Everything is ready"),
+      description: t("Start translating, then play a video in your browser or in a player."),
+    };
   }
   if (loading) {
     return {
-      title: "Almost ready",
-      description: "You can start as soon as the download has finished. Look around meanwhile, it goes on in the background.",
+      title: t("Almost ready"),
+      description: t(
+        "You can start as soon as the download has finished. Look around meanwhile, it goes on in the background.",
+      ),
     };
   }
   if (missing > 0) {
-    return { title: "Something is still missing", description: "LINGUA cannot translate before this is done. You can also do it later." };
+    return {
+      title: t("Something is still missing"),
+      description: t("LINGUA cannot translate before this is done. You can also do it later."),
+    };
   }
-  return { title: "Good to know", description: "What helps you while you watch." };
+  return { title: t("Good to know"), description: t("What helps you while you watch.") };
 }
 
 /** What is chosen in a step, or what it still needs. */
 function summarize(missing: readonly ServiceState[], arrives: Arrives, choice: string) {
   if (missing.length === 0) return { summary: choice };
-  if (missing.every(arrives)) return { summary: "Downloading" };
+  if (missing.every(arrives)) return { summary: t("Downloading") };
   const onlyModels = missing.every((state) => state.missingModels.length > 0);
-  return { summary: onlyModels ? "Needs a download" : "Needs your attention", open: true };
+  return { summary: onlyModels ? t("Needs a download") : t("Needs your attention"), open: true };
 }
 
 /** The choices in a few words, for the list of steps. */
 function useSummaries() {
   const source = useLanguage(useSettings((settings) => settings.recognition.sourceLanguage));
-  const target = useLanguage(useSettings((settings) => settings.translation.targetLanguage));
+  const code = useSettings((settings) => settings.translation.targetLanguage);
+  const target = useLanguage(code)?.name ?? code;
   const voice = useSettings((settings) => settings.features.voice);
   const recognizer = useSettings((settings) => settings.recognition.service.connectionId);
   const translator = useSettings((settings) => settings.translation.service.connectionId);
   const connections = useBackend((backend) => backend.connections);
-  const names = [recognizer, translator].flatMap((id) => connections.find((entry) => entry.id === id)?.name ?? []);
+  const used = [recognizer, translator].flatMap((id) => connections.find((entry) => entry.id === id) ?? []);
   return {
-    languages: `${source?.name ?? "Any language"} to ${target?.name ?? "yours"}`,
-    providers: joinWords([...new Set(names)]),
-    voice: voice ? "On" : "Off",
+    languages: languagePair(source?.name ?? null, target),
+    providers: joinWords([...new Set(used.map(connectionName))]),
+    voice: voice ? t("On##the voice") : t("Off##the voice"),
   };
 }

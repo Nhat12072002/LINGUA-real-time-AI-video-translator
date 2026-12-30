@@ -1,7 +1,10 @@
 import { TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { joinWords } from "@/components/providers/services";
 import { ExternalLink } from "@/components/ui/external-link";
 import { Popover } from "@/components/ui/popover";
+import { interfaceLanguage, t } from "@/i18n";
+import { inSentence } from "@/i18n/names";
 import { formatBytes, formatLanguage } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
 import type { LocalModel } from "@/types";
@@ -12,7 +15,11 @@ const STEPS = [1, 2, 3, 4, 5];
 /** A value from 1 to 5 as small bars. */
 export function Rating({ label, value }: { label: string; value: number }) {
   return (
-    <span role="img" aria-label={`${label}: ${value} of 5`} className="inline-flex items-center gap-1.5">
+    <span
+      role="img"
+      aria-label={t("{label}: {value} of 5", { label, value })}
+      className="inline-flex items-center gap-1.5"
+    >
       <span aria-hidden>{label}</span>
       <span aria-hidden className="flex gap-0.5">
         {STEPS.map((step) => (
@@ -26,24 +33,27 @@ export function Rating({ label, value }: { label: string; value: number }) {
 /** A button that lists the languages. Their number would differ from the description, which counts those LINGUA lacks. */
 export function LanguageList({ codes }: { codes: readonly string[] }) {
   const languages = useBackend((backend) => backend.languages);
-  if (codes.length === 0) return <span>Any language</span>;
-  const names = codes.map((code) => formatLanguage(code, languages)).sort((a, b) => a.localeCompare(b, "en"));
-  if (codes.length === 1) return <span>{names[0]} only</span>;
+  const names = codes
+    .map((code) => formatLanguage(code, languages))
+    .sort((a, b) => a.localeCompare(b, interfaceLanguage()));
+  const [first] = names;
+  if (first === undefined) return <span>{t("Any language")}</span>;
+  if (names.length === 1) return <span>{t("{language} only", { language: inSentence(first) })}</span>;
   return (
     <Popover
-      label="Languages"
+      label={t("Languages")}
       className="w-80"
       trigger={
         <button
           type="button"
           className="rounded-sm underline decoration-line-strong underline-offset-3 transition-colors duration-150 hover:text-ink"
         >
-          Languages
+          {t("Languages")}
         </button>
       }
     >
-      <p className="mb-1.5 font-medium">Knows these languages</p>
-      <p className="select-text text-ink-2 text-xs">{names.join(", ")}</p>
+      <p className="mb-1.5 font-medium">{t("Knows these languages")}</p>
+      <p className="select-text text-ink-2 text-xs">{joinWords(names, "plain")}</p>
     </Popover>
   );
 }
@@ -70,17 +80,17 @@ export function ModelFacts({ model }: { model: LocalModel }) {
       {unknown && (
         <span className="inline-flex items-center gap-1 text-warning">
           <TriangleAlert className="size-3.5" aria-hidden />
-          Does not know {unknown}
+          {t("Does not know {language}", { language: inSentence(unknown) })}
         </span>
       )}
-      <Rating label="Speed" value={model.speed} />
-      <Rating label="Quality" value={model.quality} />
+      <Rating label={t("Speed")} value={model.speed} />
+      <Rating label={t("Quality")} value={model.quality} />
       {model.licenseUrl ? (
         <ExternalLink href={model.licenseUrl} className={quiet}>{model.license}</ExternalLink>
       ) : (
         <span>{model.license}</span>
       )}
-      <ExternalLink href={model.sourceUrl} className={quiet}>Model page</ExternalLink>
+      <ExternalLink href={model.sourceUrl} className={quiet}>{t("Model page")}</ExternalLink>
     </div>
   );
 }

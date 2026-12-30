@@ -5,11 +5,11 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Tooltip } from "@/components/ui/tooltip";
+import { plural, sentenceGap, sentences, t } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { navigate, type RouteParams } from "@/stores/router";
 import { useSession } from "@/stores/session";
 import { useSettings } from "@/stores/settings";
-import { sessionCount } from "./describe";
 import { SessionBrowser } from "./session-browser";
 import { DeleteAllDialog } from "./session-dialogs";
 import type { SessionListHandle } from "./session-list";
@@ -60,7 +60,7 @@ export default function HistoryPage({ sessionId }: RouteParams<"history">) {
   return (
     <Page
       layout="fill"
-      title="Translation History"
+      title={t("Translation History")}
       description={<Summary total={total} />}
       className="flex flex-col gap-4"
       actions={total ? <DeleteAll total={total} onDeleted={onAllDeleted} /> : undefined}
@@ -86,9 +86,9 @@ export default function HistoryPage({ sessionId }: RouteParams<"history">) {
               onOpen={open}
               opensOnMove
               onKeyDown={onListKey}
-              className="w-70 shrink-0 border-line border-r"
+              className="w-72 shrink-0 border-line border-r min-[1120px]:w-80"
             />
-            <section aria-label="Session" className="min-w-0 flex-1">
+            <section aria-label={t("Session")} className="min-w-0 flex-1">
               {selected !== null && (
                 <SessionView
                   id={selected}
@@ -110,9 +110,14 @@ export default function HistoryPage({ sessionId }: RouteParams<"history">) {
 
 function Summary({ total }: { total: number | null }) {
   const days = useSettings((settings) => settings.privacy.historyDays);
-  if (!total) return "Read, search and export what you have translated.";
-  const kept = `${sessionCount(total)} on this computer. Only the text is kept, never the sound.`;
-  return days === null ? kept : `${kept} Deleted after ${days === 1 ? "one day" : `${days} days`}.`;
+  if (!total) return t("Read, search and export what you have translated.");
+  const kept = plural(
+    total,
+    "{count} session on this computer. Only the text is kept, never the sound.",
+    "{count} sessions on this computer. Only the text is kept, never the sound.",
+  );
+  if (days === null) return kept;
+  return sentences(kept, plural(days, "Sessions are deleted after one day.", "Sessions are deleted after {count} days."));
 }
 
 function DeleteAll({ total, onDeleted }: { total: number; onDeleted: () => void }) {
@@ -120,7 +125,7 @@ function DeleteAll({ total, onDeleted }: { total: number; onDeleted: () => void 
   const { active } = useSession();
   return (
     <>
-      <Tooltip label={active && "Stop the translation first"} side="bottom">
+      <Tooltip label={active && t("Stop the translation first")} side="bottom">
         <Button
           variant="ghost"
           icon={Trash2}
@@ -128,7 +133,7 @@ function DeleteAll({ total, onDeleted }: { total: number; onDeleted: () => void 
           className="aria-disabled:opacity-45"
           onClick={() => !active && setAsking(true)}
         >
-          Delete all
+          {t("Delete all")}
         </Button>
       </Tooltip>
       <DeleteAllDialog total={total} open={asking} onOpenChange={setAsking} onDeleted={onDeleted} />
@@ -143,20 +148,21 @@ function NotSaving({ unsaved }: { unsaved: string | null }) {
     <div role="note" className="flex shrink-0 items-center gap-3 rounded-lg border border-line bg-surface py-2 pr-2 pl-4 shadow-panel">
       <ShieldCheck className="size-4 shrink-0 text-ink-2" aria-hidden />
       <p className="min-w-0 flex-1 text-pretty">
-        New sessions are not saved.{" "}
+        {t("New sessions are not saved.")}
+        {sentenceGap()}
         <span className="text-ink-2">
           {unsaved
-            ? "The last one stays in the studio until the next session starts or LINGUA is closed."
-            : "The ones below stay until you delete them."}
+            ? t("The last one stays in the studio until the next session starts or you quit LINGUA.")
+            : t("The ones below stay until you delete them.")}
         </span>
       </p>
       {unsaved && (
         <Button size="sm" onClick={() => navigate({ page: "studio", sessionId: unsaved })}>
-          Open the last session
+          {t("Open the last session")}
         </Button>
       )}
       <Button size="sm" onClick={openPrivacy}>
-        Privacy settings
+        {t("Privacy settings")}
       </Button>
     </div>
   );
@@ -167,11 +173,11 @@ function NothingStored({ saving, unsaved }: { saving: boolean; unsaved: string |
     return (
       <EmptyState
         icon={History}
-        title="No sessions yet"
-        description="Everything you translate is kept here as text, so that you can read, search and export it later."
+        title={t("No sessions yet")}
+        description={t("Everything you translate is kept here as text, so that you can read, search and export it later.")}
         action={
           <Button variant="primary" icon={Play} onClick={() => navigate({ page: "live" })}>
-            Go to Live Translator
+            {t("Go to Live Translator")}
           </Button>
         }
         className="flex-1"
@@ -181,18 +187,22 @@ function NothingStored({ saving, unsaved }: { saving: boolean; unsaved: string |
   return (
     <EmptyState
       icon={ShieldCheck}
-      title="Your sessions are not saved"
+      title={t("Your sessions are not saved")}
       description={
         unsaved
-          ? "You have switched the history off. The last session stays in the studio until the next one starts or LINGUA is closed."
-          : "You have switched the history off, so a session is gone when the next one starts or LINGUA is closed. You can change that in the privacy settings."
+          ? t(
+              "You have switched the history off. The last session stays in the studio until the next one starts or you quit LINGUA.",
+            )
+          : t(
+              "You have switched the history off, so a session is gone when the next one starts or you quit LINGUA. You can change that in the privacy settings.",
+            )
       }
       action={
         <div className="flex gap-2">
           {unsaved && (
-            <Button onClick={() => navigate({ page: "studio", sessionId: unsaved })}>Open the last session</Button>
+            <Button onClick={() => navigate({ page: "studio", sessionId: unsaved })}>{t("Open the last session")}</Button>
           )}
-          <Button onClick={openPrivacy}>Privacy settings</Button>
+          <Button onClick={openPrivacy}>{t("Privacy settings")}</Button>
         </div>
       }
       className="flex-1"

@@ -1,4 +1,6 @@
 import { ArrowLeftRight } from "lucide-react";
+import { useMemo } from "react";
+import { plural, t, tr } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { useBackend } from "@/stores/backend";
 import { updateSettings, useSettings } from "@/stores/settings";
@@ -22,9 +24,13 @@ function useSupported(service: Extract<ServiceKind, "recognition" | "translation
 function useAutoDetect() {
   const languages = useBackend((backend) => backend.languages);
   const detected = useDetectedLanguages();
-  if (detected === null) return AUTO_DETECT;
-  const count = nameSpoken(detected, languages).length;
-  return { ...AUTO_DETECT, detail: count === 0 ? "Not with this model" : `Recognises ${count} languages` };
+  const count = detected && nameSpoken(detected, languages).length;
+  return useMemo(() => {
+    const label = tr(AUTO_DETECT.label);
+    if (count === null) return { label, detail: tr(AUTO_DETECT.detail) };
+    if (count === 0) return { label, detail: t("Not with this model") };
+    return { label, detail: plural(count, "Recognises {count} language", "Recognises {count} languages") };
+  }, [count]);
 }
 
 function setLanguages(next: { source?: string | null; target?: string }) {
@@ -57,7 +63,7 @@ export function LanguagePair({ disabled, className }: { disabled?: boolean; clas
   return (
     <div className={cn("flex min-w-0 items-center gap-1.5", className)}>
       <LanguageSelect
-        label="Spoken language"
+        label={t("Spoken language")}
         value={source}
         none={autoDetect}
         supported={sources}
@@ -66,12 +72,12 @@ export function LanguagePair({ disabled, className }: { disabled?: boolean; clas
       />
       <IconButton
         icon={ArrowLeftRight}
-        label={canSwap ? "Swap languages" : "Choose two different languages to swap them"}
+        label={canSwap ? t("Swap languages") : t("Choose two different languages to swap them")}
         disabled={disabled || !canSwap}
         onClick={() => spoken !== null && setLanguages({ source: target, target: spoken })}
       />
       <LanguageSelect
-        label="Translate into"
+        label={t("Translate into")}
         value={target}
         supported={targets}
         disabled={disabled}

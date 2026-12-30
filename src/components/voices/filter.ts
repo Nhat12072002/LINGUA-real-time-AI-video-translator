@@ -1,7 +1,9 @@
+import { interfaceLanguage } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { fold, matches } from "@/lib/text";
 import { speaks } from "@/stores/voices";
 import type { Connection, Gender, Voice } from "@/types";
-import { ageName, genderName } from "./describe";
+import { ageName, genderName, toWords } from "./describe";
 
 export interface VoiceFilter {
   /** Words that occur in the name, provider, gender, age, accent, description or traits. */
@@ -56,12 +58,26 @@ export function filterVoices(
 }
 
 function isFound(voice: Voice, query: string, provider: string | undefined): boolean {
-  const { name, providerName, description, accent, age, tags } = voice;
+  const { name, providerName, description, accent, gender, age, tags } = voice;
   // "male" is the end of "female", so the gender counts from its start, and a description cannot contradict it.
-  const gender = fold(genderName(voice.gender) ?? "");
-  const words = fold(query).split(/\s+/).filter((word) => !gender.startsWith(word));
-  if (voice.gender === "female" && words.includes("male")) return false;
-  return matches(words.join(" "), name, providerName, provider, description, accent, age && ageName(age), ...tags);
+  const genders = gender === "unknown" ? [] : fold(`${genderName(gender)} ${gender}`).split(/\s+/);
+  const words = fold(query).split(/\s+/).filter((word) => !genders.some((part) => part.startsWith(word)));
+  if (gender === "female" && words.includes("male")) return false;
+  // The words of the backend also count in English.
+  const facts = [provider, description, accent, age, ...tags];
+  const texts = [name, providerName, age && ageName(age), ...facts, ...facts.map((fact) => fromBackend(fact))];
+  return !asksForOther(gender, words, texts) && matches(words.join(" "), ...texts);
+}
+
+/**
+ * Whether the query names the other gender in the language of LINGUA. In Vietnamese that is "nam", which without its
+ * accents is also in "nằm" and "Vietnamese". A female voice "miền Nam", from the south, has it as a word of its own.
+ */
+function asksForOther(gender: Gender, words: readonly string[], texts: readonly (string | null | undefined)[]): boolean {
+  const other = gender === "female" ? genderName("male") : gender === "male" ? genderName("female") : null;
+  if (!other || !words.includes(fold(other))) return false;
+  const written = (text: string) => text.normalize("NFC").toLowerCase();
+  return !texts.some((text) => text && written(text).split(/[^\p{L}\p{M}]+/u).includes(written(other)));
 }
 
 export interface VoiceChoices {
@@ -82,15 +98,16 @@ const TRAIT_LIMIT = 18;
 export function choicesOf(voices: readonly Voice[]): VoiceChoices {
   const distinct = (values: (string | null)[]) => [...new Set(values.filter((value) => value !== null))];
   const rank = (age: string) => (AGES.includes(age) ? AGES.indexOf(age) : AGES.length);
+  const byName = (a: string, b: string) => toWords(a).localeCompare(toWords(b), interfaceLanguage());
   const counts = new Map<string, number>();
   for (const tag of voices.flatMap((voice) => voice.tags)) counts.set(tag, (counts.get(tag) ?? 0) + 1);
   return {
     connectionIds: distinct(voices.map((voice) => voice.connectionId)),
     genders: GENDERS.filter((gender) => voices.some((voice) => voice.gender === gender)),
     ages: distinct(voices.map((voice) => voice.age)).toSorted((a, b) => rank(a) - rank(b)),
-    accents: distinct(voices.map((voice) => voice.accent)).toSorted((a, b) => a.localeCompare(b)),
+    accents: distinct(voices.map((voice) => voice.accent)).toSorted(byName),
     traits: [...counts]
-      .toSorted(([a, many], [b, few]) => few - many || a.localeCompare(b))
+      .toSorted(([a, many], [b, few]) => few - many || byName(a, b))
       .slice(0, TRAIT_LIMIT)
       .map(([tag]) => tag),
   };

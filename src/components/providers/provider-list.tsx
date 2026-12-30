@@ -1,4 +1,6 @@
 import { ChevronRight, Laptop } from "lucide-react";
+import { t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { useBackend } from "@/stores/backend";
 import { useSettings } from "@/stores/settings";
 import type { ProviderDescriptor, ServiceKind } from "@/types";
@@ -26,8 +28,8 @@ export function ProviderList({ service, onChoose }: ProviderListProps) {
       <p className="flex items-start gap-2 text-pretty rounded-md bg-hover px-3 py-2.5 text-ink-2 text-xs">
         <Laptop className="mt-0.5 size-3.5 shrink-0" aria-hidden />
         {localOnly
-          ? "Your privacy settings keep everything on this computer. Until you change them, only a server on this computer can be used."
-          : "You do not need a provider. LINGUA can recognise, translate and speak with models on this computer. A provider can add more languages, other voices or more speed."}
+          ? t("Your privacy settings keep everything on this computer. Until you change them, only a server on this computer can be used.")
+          : t("You do not need a provider. LINGUA can recognise, translate and speak with models on this computer. A provider can add more languages, other voices or more speed.")}
       </p>
       <ul className="flex flex-col gap-2">
         {offered.map((provider) => {
@@ -43,11 +45,11 @@ export function ProviderList({ service, onChoose }: ProviderListProps) {
                 <ProviderMark kind={provider.kind} name={provider.name} />
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-baseline justify-between gap-x-3">
-                    <span className="font-semibold text-md">{provider.name}</span>
+                    <span className="font-semibold text-md">{fromBackend(provider.name)}</span>
                     <span className="text-ink-2 text-xs">{capitalize(nameJobs(jobs(provider)))}</span>
                   </span>
-                  <span className="mt-0.5 block text-pretty text-ink-2">{provider.summary}</span>
-                  <PrivacyNote local={false} text={provider.privacyNote} className="mt-2" />
+                  <span className="mt-0.5 block text-pretty text-ink-2">{fromBackend(provider.summary)}</span>
+                  <PrivacyNote local={false} text={fromBackend(provider.privacyNote)} className="mt-2" />
                 </span>
                 <ChevronRight
                   className="size-4 shrink-0 self-center text-ink-3 transition-colors duration-150 group-hover:text-ink"

@@ -6,6 +6,8 @@ import { UseRules } from "@/components/models/use-rules";
 import { Button } from "@/components/ui/button";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { ExternalLink } from "@/components/ui/external-link";
+import { type Message, msg, sentences, t, tr } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
@@ -13,7 +15,7 @@ import { navigate } from "@/stores/router";
 import { useSettings } from "@/stores/settings";
 import { useSetup } from "@/stores/setup";
 import { chooseVoice } from "@/stores/voices";
-import type { Connection, ProviderDescriptor, ServiceState } from "@/types";
+import type { Connection, ProviderDescriptor, ServiceKind, ServiceState } from "@/types";
 import { ConnectionDialog } from "./connection-dialog";
 import { useLanguageProblems } from "./language-support";
 import {
@@ -21,8 +23,9 @@ import {
   chosenService,
   describeService,
   isLocal,
+  JOB_WORDS,
+  joinWords,
   LOCAL_CONNECTION,
-  SERVICE_WORDS,
   useConnection,
   useProvider,
 } from "./services";
@@ -59,12 +62,16 @@ function Reason({ title, hint }: { title: string; hint?: string | null }) {
   );
 }
 
-const fallbackTitle = (state: ServiceState) => `${SERVICE_WORDS[state.service].label} is not ready.`;
+const NOT_READY: Record<ServiceKind, Message> = {
+  recognition: msg("Recognition is not ready."),
+  translation: msg("Translation is not ready."),
+  speech: msg("Voice is not ready."),
+};
 
-function ChooseAnother({ service }: { service: ServiceState["service"] }) {
+function ChooseAnother({ service }: { service: ServiceKind }) {
   return (
-    <Button size="sm" icon={Shuffle} onClick={() => navigate({ page: "settings", section: SERVICE_WORDS[service].section })}>
-      Choose another provider
+    <Button size="sm" icon={Shuffle} onClick={() => navigate({ page: "settings", section: JOB_WORDS[service].section })}>
+      {t("Choose another provider")}
     </Button>
   );
 }
@@ -76,24 +83,29 @@ function MissingModels({ state, offerChoice, className }: SetupNeedProps) {
   if (error && !models) return <ErrorNotice compact error={error} onRetry={() => void reload()} className={className} />;
   const open = models?.filter((model) => !model.installed) ?? [];
   const failed = sum.failed[0]?.error;
-  const names = open.map((model) => model.name).join(", ");
+  const names = joinWords(open.map((model) => fromBackend(model.name)), "plain");
+  const label = tr(NOT_READY[state.service]);
   return (
-    <section aria-label={fallbackTitle(state)} className={cn(frame, className)}>
+    <section aria-label={label} className={cn(frame, className)}>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <div className="min-w-0 flex-1 basis-56">
           <Reason
-            title={failed?.message ?? state.problem?.message ?? fallbackTitle(state)}
-            hint={failed ? failed.hint : names && `${names}. Works on this computer, without an account.`}
+            title={fromBackend(failed?.message ?? state.problem?.message) ?? label}
+            hint={
+              failed
+                ? fromBackend(failed.hint)
+                : names && t("{models}. Works on this computer, without an account.", { models: names })
+            }
           />
         </div>
         {sum.active > 0 ? (
           <Button size="sm" onClick={onFirstClick(() => open.forEach((model) => void cancelDownload(model.id)))}>
-            Cancel download
+            {t("Cancel download")}
           </Button>
         ) : models !== null && open.length === 0 ? (
           // Everything is there by now, only the last check is older.
           <Button size="sm" icon={RotateCw} busy={checking} onClick={() => void refresh()}>
-            Check again
+            {t("Check again")}
           </Button>
         ) : (
           <div className="flex flex-wrap gap-2">
@@ -105,7 +117,7 @@ function MissingModels({ state, offerChoice, className }: SetupNeedProps) {
               busy={starting || models === null}
               onClick={onFirstClick(() => void start(open.map((model) => model.id)))}
             >
-              {failed ? "Try again" : `Download ${formatBytes(sum.totalBytes - sum.loadedBytes)}`}
+              {failed ? t("Try again") : t("Download {size}", { size: formatBytes(sum.totalBytes - sum.loadedBytes) })}
             </Button>
           </div>
         )}
@@ -137,25 +149,29 @@ function Fix({ state: { service, problem }, connection, provider, model }: FixPr
     // Neither another key nor another check teaches a model a language.
     return model === null ? null : (
       <Button size="sm" variant="primary" onClick={() => void chooseService(service, { connectionId: connection.id, model: null })}>
-        {connection.id === LOCAL_CONNECTION ? "Choose the model automatically" : "Use the default model"}
+        {connection.id === LOCAL_CONNECTION ? t("Choose the model automatically") : t("Use the default model")}
       </Button>
     );
   }
   if (problem?.retryable || connection.builtin) {
     return (
       <Button size="sm" icon={RotateCw} busy={checking} onClick={() => void refresh()}>
-        Check again
+        {t("Check again")}
       </Button>
     );
   }
   if (code === "quota_exceeded") {
-    return provider.keyUrl ? <ExternalLink href={provider.keyUrl}>Open your account</ExternalLink> : null;
+    return provider.keyUrl ? <ExternalLink href={provider.keyUrl}>{t("Go to your account")}</ExternalLink> : null;
   }
   const aboutKey = code === "missing_api_key" || code === "invalid_api_key";
   return (
     <>
       <Button size="sm" variant="primary" icon={aboutKey ? KeyRound : Pencil} onClick={() => setEditing(true)}>
-        {code === "missing_api_key" ? "Enter a key" : aboutKey ? "Change the key" : `Set up ${connection.name}`}
+        {code === "missing_api_key"
+          ? t("Enter a key")
+          : aboutKey
+            ? t("Change the key")
+            : t("Set up {name}", { name: connection.name })}
       </Button>
       <ConnectionDialog open={editing} onOpenChange={setEditing} connection={connection} />
     </>
@@ -170,8 +186,8 @@ function MissingSetup({ state, offerChoice, className }: SetupNeedProps) {
   const provider = useProvider(connection?.kind);
   const model = connection?.id === choice.connectionId ? choice.model : null;
   const whoKnows = useLanguageProblems(provider, service, model).map(({ help }) => help);
-  const hint =
-    problem?.code === "unsupported_language" ? [problem.hint, ...whoKnows].filter(Boolean).join(" ") : problem?.hint;
+  const reason = fromBackend(problem?.hint);
+  const hint = problem?.code === "unsupported_language" ? sentences(reason, ...whoKnows) : reason;
   const localOnly = useSettings((settings) => settings.privacy.localOnly);
   const localProvider = useProvider("local");
   const blocked = localOnly && connection !== undefined && !isLocal(connection, provider);
@@ -183,24 +199,25 @@ function MissingSetup({ state, offerChoice, className }: SetupNeedProps) {
     // With its voice, the provider would go on speaking.
     if (service === "speech" && voice?.connectionId === connection?.id) void chooseVoice(target, null);
   };
+  const label = tr(NOT_READY[service]);
   return (
-    <section aria-label={fallbackTitle(state)} className={cn(frame, className)}>
+    <section aria-label={label} className={cn(frame, className)}>
       <Reason
-        title={problem?.message ?? fallbackTitle(state)}
+        title={fromBackend(problem?.message) ?? label}
         // The button next to it says the same.
         hint={problem?.code === "missing_api_key" ? null : hint}
       />
       <div className="mt-3 flex flex-wrap items-center gap-2 pl-6.5 empty:hidden">
         {blocked ? (
           <Button size="sm" onClick={() => navigate({ page: "settings", section: "privacy" })}>
-            Privacy settings
+            {t("Privacy settings")}
           </Button>
         ) : (
           connection && provider && <Fix state={state} connection={connection} provider={provider} model={model} />
         )}
         {canUseLocal && (
           <Button size="sm" icon={Laptop} onClick={switchToLocal}>
-            Use this computer
+            {t("Use this computer")}
           </Button>
         )}
         {offerChoice && <ChooseAnother service={service} />}

@@ -3,6 +3,7 @@ import { useLocalTranslation } from "@/components/models/local-translation";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
+import { type Message, msg, sentences, t, tr } from "@/i18n";
 import { useBackend } from "@/stores/backend";
 import { useSection } from "@/stores/settings";
 import type { LatencyMode } from "@/types";
@@ -10,31 +11,34 @@ import { type CompactProps, Setting } from "./setting";
 
 interface Speed {
   value: LatencyMode;
-  label: string;
-  meaning: string;
+  label: Message;
+  meaning: Message;
   /** Who translates when this computer does it and may choose the model. */
-  local: string;
+  local: Message;
 }
 
 const SPEEDS: Speed[] = [
   {
     value: "low_latency",
-    label: "Fast",
-    meaning: "Translates short pieces. Subtitles come sooner, but long sentences are cut more often.",
-    local:
-      "The quick models translate every language. They get colloquial Vietnamese, Chinese, Japanese and Korean wrong more often.",
+    label: msg("Fast"),
+    meaning: msg("Translates short pieces. Subtitles come sooner, but long sentences are cut more often."),
+    local: msg(
+      "The quick models translate every language that has a pack on this computer, and the large model writes the others. The quick models get colloquial Vietnamese, Chinese, Japanese and Korean wrong more often.",
+    ),
   },
   {
     value: "balanced",
-    label: "Balanced",
-    meaning: "Waits for a short pause, and cuts very long sentences.",
-    local: "The quick models translate the languages they are good at, and the large model writes the others.",
+    label: msg("Balanced"),
+    meaning: msg("Waits for a short pause, and cuts very long sentences."),
+    local: msg("The quick models translate the languages they are good at, and the large model writes the others."),
   },
   {
     value: "accuracy",
-    label: "Accurate",
-    meaning: "Waits for whole sentences, and takes the richest voice. The translation is better, and it comes later.",
-    local: "The large model writes every line.",
+    label: msg("Accurate"),
+    meaning: msg(
+      "Waits for whole sentences, and takes the richest voice. The translation is better, and it comes later.",
+    ),
+    local: msg("The large model writes every line."),
   },
 ];
 
@@ -43,12 +47,13 @@ export function LatencyModeSetting({ compact }: CompactProps) {
   const translation = useLocalTranslation();
   const speed = SPEEDS.find(({ value }) => value === latencyMode);
   // With only one kind of model there is no choice to explain.
-  const meaning = translation?.automatic && translation.large ? `${speed?.meaning} ${speed?.local}` : speed?.meaning;
+  const hasChoice = translation?.automatic && translation.large;
+  const meaning = speed && sentences(tr(speed.meaning), hasChoice && tr(speed.local));
   return (
-    <Setting compact={compact} label="Speed or accuracy" description={meaning} note={compact && meaning}>
+    <Setting compact={compact} label={t("Speed or accuracy")} description={meaning} note={compact && meaning}>
       <SegmentedControl
         value={latencyMode}
-        options={SPEEDS}
+        options={SPEEDS.map(({ value, label }) => ({ value, label: tr(label) }))}
         onChange={(choice) => void setRecognition({ latencyMode: choice })}
         stretch={compact}
         size={compact ? "sm" : "md"}
@@ -57,7 +62,7 @@ export function LatencyModeSetting({ compact }: CompactProps) {
   );
 }
 
-const percent = (value: number) => `${value}%`;
+const percent = (value: number) => t("{percent}%", { percent: value });
 
 /** The backend counts the other way round: a low threshold hears more. */
 const toPercent = (threshold: number) => Math.round((1 - threshold) * 100);
@@ -67,8 +72,8 @@ export function VoiceSensitivitySetting({ compact }: CompactProps) {
   return (
     <Setting
       compact={compact}
-      label="Voice sensitivity"
-      description="Raise it when quiet voices are missed. Lower it when music or noise is taken for speech."
+      label={t("Voice sensitivity")}
+      description={t("Raise it when quiet voices are missed. Lower it when music or noise is taken for speech.")}
     >
       <Slider
         value={toPercent(voiceThreshold)}
@@ -91,9 +96,16 @@ export function LivePreviewSetting({ compact }: CompactProps) {
     <Setting
       compact={compact}
       inline
-      label="Live preview"
-      description="Shows a sentence while it is still being spoken. With the quick translation you see its translation as well."
-      note={cloud && `Only with recognition on this computer, because ${service.name} would charge for every attempt.`}
+      label={t("Live text")}
+      description={t(
+        "Shows a sentence while it is still being spoken. With the quick translation you see its translation as well.",
+      )}
+      note={
+        cloud &&
+        t("Only with recognition on this computer, because {service} would charge for every attempt.", {
+          service: service.name,
+        })
+      }
     >
       <Switch
         checked={livePreview && !cloud}
@@ -110,8 +122,10 @@ export function SpeakersSetting({ compact }: CompactProps) {
     <Setting
       compact={compact}
       inline
-      label="Tell speakers apart"
-      description="Recognises voices, so that every speaker can have a name and a voice. This always happens on this computer."
+      label={t("Tell speakers apart")}
+      description={t(
+        "Recognises voices, so that every speaker can have a name and a voice. This always happens on this computer.",
+      )}
     >
       <Switch checked={identifySpeakers} onChange={(on) => void setRecognition({ identifySpeakers: on })} />
     </Setting>

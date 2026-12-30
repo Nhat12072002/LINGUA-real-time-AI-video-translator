@@ -1,5 +1,6 @@
 import { Languages } from "lucide-react";
 import { type CSSProperties, memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { t } from "@/i18n";
 import type { SubtitleSettings } from "@/types";
 import { LayoutMemory, layout } from "./layout";
 import "./subtitles.css";
@@ -113,7 +114,7 @@ function Line({ line, settings }: { line: SubtitleLine; settings: SubtitleSettin
       {missing === "unavailable" && (
         <span className="subtitles-missing">
           <Languages aria-hidden />
-          Translation unavailable
+          {t("Translation unavailable")}
         </span>
       )}
     </div>

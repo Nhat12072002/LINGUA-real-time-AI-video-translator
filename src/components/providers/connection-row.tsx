@@ -4,6 +4,8 @@ import { totalSize } from "@/components/models/describe";
 import { useLocalModels } from "@/components/models/store";
 import { StatusDot } from "@/components/ui/badge";
 import { Button, IconButton } from "@/components/ui/button";
+import { plural, t } from "@/i18n";
+import { inSentence } from "@/i18n/names";
 import { cn } from "@/lib/cn";
 import { formatBytes, formatLatency, formatRelativeDate } from "@/lib/format";
 import { ipc } from "@/lib/ipc";
@@ -16,16 +18,30 @@ import { draftOf, toInput } from "./connection-form";
 import { describeState, type StateWords } from "./connection-state";
 import { DeleteConnection } from "./delete-connection";
 import { PlaceBadge, ProviderMark } from "./provider-mark";
-import { describeService, isLocal, jobsOf, LOCAL_CONNECTION, nameJobs, SERVICES, useProvider } from "./services";
+import {
+  connectionName,
+  describeService,
+  isLocal,
+  jobsOf,
+  LOCAL_CONNECTION,
+  nameJobs,
+  SERVICES,
+  useProvider,
+} from "./services";
 
 /** The models on this computer have no key and no server, so their state is what is installed. */
 function useLocalState(): StateWords {
   const { models } = useLocalModels();
-  if (models === null) return { tone: "neutral", label: "Checking", detail: null };
+  if (models === null) return { tone: "neutral", label: t("Checking"), detail: null };
   const installed = models.filter((model) => model.installed);
-  if (installed.length === 0) return { tone: "warning", label: "No models yet", detail: "Download a model to start." };
-  const count = installed.length === 1 ? "1 model" : `${installed.length} models`;
-  return { tone: "success", label: `${count} installed`, detail: `They use ${formatBytes(totalSize(installed))}.` };
+  if (installed.length === 0) {
+    return { tone: "warning", label: t("No models yet"), detail: t("Download a model to start.") };
+  }
+  return {
+    tone: "success",
+    label: plural(installed.length, "{count} model installed", "{count} models installed"),
+    detail: t("Space used on the disk: {size}.", { size: formatBytes(totalSize(installed)) }),
+  };
 }
 
 function useTest(connection: Connection) {
@@ -68,9 +84,9 @@ function RowState({ state, latencyMs, checkedAt }: RowStateProps) {
         {state.label}
       </span>
       {state.detail && `${state.detail} `}
-      {latencyMs !== null && `Answered in ${formatLatency(latencyMs)}.`}
+      {latencyMs !== null && t("Answered in {time}.", { time: formatLatency(latencyMs) })}
       {latencyMs === null && checkedAt !== null && (
-        <span className="text-ink-3">Checked: {formatRelativeDate(checkedAt)}</span>
+        <span className="text-ink-3">{t("Checked: {date}", { date: inSentence(formatRelativeDate(checkedAt)) })}</span>
       )}
     </p>
   );
@@ -88,9 +104,10 @@ export function ConnectionRow({ connection }: { connection: Connection }) {
   const local = isLocal(connection, provider);
   const blocked = localOnly && !local;
   const others = SERVICES.filter((service) => !selected.includes(service) && describeService(provider, service));
+  const name = connectionName(connection);
 
   const state: StateWords = blocked
-    ? { tone: "neutral", label: "Not allowed", detail: "Your privacy settings keep everything on this computer." }
+    ? { tone: "neutral", label: t("Not allowed"), detail: t("Your privacy settings keep everything on this computer.") }
     : isModels
       ? localState
       : describeState(connection, result);
@@ -100,24 +117,35 @@ export function ConnectionRow({ connection }: { connection: Connection }) {
       <ProviderMark kind={connection.kind} name={connection.name} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <h3 className="wrap-anywhere min-w-0 font-medium">{connection.name}</h3>
+          <h3 className="wrap-anywhere min-w-0 font-medium">{name}</h3>
           <PlaceBadge kind={connection.kind} local={local} />
         </div>
         <p className="text-ink-2 text-xs">
-          {selected.length > 0 && <span className="text-ink">Selected for {nameJobs(selected)}. </span>}
-          {others.length > 0 && `${selected.length > 0 ? "Also available" : "Available"} for ${nameJobs(others)}.`}
+          {selected.length > 0 && (
+            <span className="text-ink">{t("Selected for {jobs}.", { jobs: nameJobs(selected) })} </span>
+          )}
+          {others.length > 0 &&
+            (selected.length > 0
+              ? t("Also available for {jobs}.", { jobs: nameJobs(others) })
+              : t("Available for {jobs}.", { jobs: nameJobs(others) }))}
         </p>
         <RowState state={state} latencyMs={blocked ? null : (result?.latencyMs ?? null)} checkedAt={blocked || isModels ? null : connection.checkedAt} />
       </div>
       <div className="flex shrink-0 items-center gap-1">
         {!isModels && !blocked && (
-          <Button size="sm" busy={testing} aria-label={`Test ${connection.name}`} onClick={() => void run()} className={cn(!connection.builtin && "mr-1")}>
-            Test
+          <Button
+            size="sm"
+            busy={testing}
+            aria-label={t("Test {name}", { name })}
+            onClick={() => void run()}
+            className={cn(!connection.builtin && "mr-1")}
+          >
+            {t("Test")}
           </Button>
         )}
         {!connection.builtin && (
           <>
-            <IconButton icon={Pencil} label={`Edit ${connection.name}`} onClick={() => setEditing(true)} />
+            <IconButton icon={Pencil} label={t("Edit {name}", { name })} onClick={() => setEditing(true)} />
             <DeleteConnection connection={connection} />
             <ConnectionDialog open={editing} onOpenChange={setEditing} connection={connection} />
           </>

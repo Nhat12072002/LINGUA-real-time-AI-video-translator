@@ -2,8 +2,7 @@
 
 use crate::text;
 use lingua_types::{
-    ExportContent, ExportFormat, ExportOptions, Session, SessionDetail, SpeakerProfile, TranscriptSegment,
-    TranscriptionStatus,
+    ExportContent, ExportFormat, ExportOptions, SessionDetail, SpeakerProfile, TranscriptSegment, TranscriptionStatus,
 };
 use std::fmt::Write;
 
@@ -60,14 +59,14 @@ fn cue(line: &TranscriptSegment, detail: &SessionDetail, options: &ExportOptions
     if options.include_speakers
         && let Some(speaker) = detail.speakers.iter().find(|s| Some(&s.id) == line.speaker_id.as_ref())
     {
-        *first = format!("{}: {first}", speaker_name(speaker));
+        *first = format!("{}: {first}", speaker_name(speaker, &options.unnamed_speaker));
     }
     Some(Cue { start: line.start_ms, end: line.end_ms, texts })
 }
 
-fn speaker_name(speaker: &SpeakerProfile) -> String {
+fn speaker_name(speaker: &SpeakerProfile, unnamed: &str) -> String {
     match text::single_line(speaker.name.as_deref().unwrap_or_default()) {
-        name if name.is_empty() => format!("Speaker {}", speaker.number),
+        name if name.is_empty() => unnamed.replace("{number}", &speaker.number.to_string()),
         name => name,
     }
 }
@@ -152,19 +151,19 @@ fn span(cue: &Cue, sign: char) -> String {
 
 /// A valid Windows file name such as `2026-03-10 Film night.srt`. The date comes first,
 /// which sorts the files and keeps reserved names such as `CON.srt` impossible.
-pub fn file_name(session: &Session, format: ExportFormat) -> String {
+pub fn file_name(title: &str, started_at: i64, format: ExportFormat) -> String {
     let extension = match format {
         ExportFormat::Srt => "srt",
         ExportFormat::Vtt => "vtt",
         ExportFormat::Txt => "txt",
     };
-    let allowed = session.title.replace(['<', '>', ':', '"', '/', '\\', '|', '?', '*'], " ");
+    let allowed = title.replace(['<', '>', ':', '"', '/', '\\', '|', '?', '*'], " ");
     let short: String = text::single_line(&allowed).chars().take(MAX_TITLE).collect();
     let title = match short.trim_matches([' ', '.']) {
         "" => "Transcript",
         title => title,
     };
-    match local_date(session.started_at) {
+    match local_date(started_at) {
         Some(date) => format!("{date} {title}.{extension}"),
         None => format!("LINGUA {title}.{extension}"),
     }
@@ -186,7 +185,14 @@ mod tests {
     use crate::testing::{line, sample_session, speaker};
 
     fn options(format: ExportFormat, content: ExportContent) -> ExportOptions {
-        ExportOptions { format, content, include_speakers: false, include_timestamps: false, offset_ms: 0 }
+        ExportOptions {
+            format,
+            content,
+            include_speakers: false,
+            include_timestamps: false,
+            offset_ms: 0,
+            unnamed_speaker: "Người nói {number}".into(),
+        }
     }
 
     fn said(n: i64, start_ms: i64, end_ms: i64, original: &str, translated: Option<&str>) -> TranscriptSegment {
@@ -234,7 +240,7 @@ Where are you?
 
 2
 00:00:04,000 --> 00:00:06,000
-Speaker 2: At R&D, <now>
+Người nói 2: At R&D, <now>
 
 3
 01:01:01,001 --> 01:01:03,000
@@ -275,7 +281,7 @@ Tạm biệt.
 [00:00:01] Mai: Anh đang ở đâu?
 Where are you?
 
-[00:00:04] Speaker 2: At R&D, <now>
+[00:00:04] Người nói 2: At R&D, <now>
 
 [01:01:01] Tạm biệt.
 Goodbye.
@@ -365,9 +371,7 @@ Goodbye.
     #[test]
     fn file_names_are_valid_on_windows() {
         let noon = 1_773_144_000_000; // 2026-03-10 12:00 UTC
-        let name = |title: &str| {
-            file_name(&Session { title: title.into(), started_at: noon, ..sample_session("s") }, ExportFormat::Srt)
-        };
+        let name = |title: &str| file_name(title, noon, ExportFormat::Srt);
         let date = name("x").split(' ').next().unwrap().to_owned();
         assert!(["2026-03-10", "2026-03-11"].contains(&date.as_str()), "{date}");
         for (title, want) in [
@@ -379,8 +383,7 @@ Goodbye.
             assert_eq!(name(title), format!("{date} {want}.srt"));
         }
         assert!(name(&"🎬".repeat(300)).encode_utf16().count() < 255);
-        let vtt = file_name(&sample_session("s"), ExportFormat::Vtt);
-        assert!(vtt.ends_with(" Untitled.vtt"), "{vtt}");
+        assert_eq!(file_name("x", noon, ExportFormat::Vtt), format!("{date} x.vtt"));
         let folder = crate::testing::TempFolder::new();
         for title in ["CON.a", "NUL", "a|b<c>\"d\"", "đêm 夜 🎬"] {
             std::fs::write(folder.path().join(name(title)), "x").unwrap();

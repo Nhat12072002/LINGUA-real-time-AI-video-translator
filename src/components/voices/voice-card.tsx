@@ -1,8 +1,12 @@
 import { Check, Globe, Info, Scale, WandSparkles } from "lucide-react";
 import { memo, type ReactNode } from "react";
+import { joinWords } from "@/components/providers/services";
 import { Badge } from "@/components/ui/badge";
 import { Button, IconButton } from "@/components/ui/button";
 import { Popover } from "@/components/ui/popover";
+import { plural, t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
+import { inSentence } from "@/i18n/names";
 import { cn } from "@/lib/cn";
 import { useLanguage, useProviderName } from "@/stores/hooks";
 import { useSettings } from "@/stores/settings";
@@ -45,6 +49,7 @@ export const VoiceCard = memo(function VoiceCard({
   const inUse = useSettings(({ dubbing }) => sameVoice(dubbing.voices[language], voice));
   const names = useLanguageNames(voice, language);
   const facts = voiceFacts(voice);
+  const details = t("Details of {name}", { name: voice.name });
   return (
     <article
       aria-label={voice.name}
@@ -66,7 +71,7 @@ export const VoiceCard = memo(function VoiceCard({
           {onCompare && (
             <IconButton
               icon={Scale}
-              label={compareProblem ?? (compared ? "Remove from the comparison" : "Compare with other voices")}
+              label={compareProblem ?? (compared ? t("Remove from the comparison") : t("Compare with other voices"))}
               pressed={compared}
               disabled={compareProblem !== null}
               size="sm"
@@ -80,16 +85,16 @@ export const VoiceCard = memo(function VoiceCard({
 
       <div className="mt-3 flex flex-1 flex-col gap-2">
         {voice.description && (
-          <p dir="auto" className="line-clamp-2 text-pretty text-ink-2 text-xs">
-            {voice.description}
+          <p dir="auto" className="line-clamp-3 text-pretty text-ink-2 text-xs">
+            {fromBackend(voice.description)}
           </p>
         )}
         {(automatic || facts.length > 0 || voice.tags.length > 0) && (
-          <ul className="flex flex-wrap gap-1 *:flex" aria-label="About this voice">
+          <ul className="flex flex-wrap gap-1 *:flex" aria-label={t("About this voice")}>
             {automatic && (
               <li>
                 <Badge tone="accent" icon={WandSparkles}>
-                  Automatic choice
+                  {t("Automatic choice")}
                 </Badge>
               </li>
             )}
@@ -109,20 +114,30 @@ export const VoiceCard = memo(function VoiceCard({
         )}
         <p className="flex min-w-0 items-center gap-1.5 text-ink-3 text-xs">
           <Globe className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate">{names.slice(0, LANGUAGES_SHOWN).join(", ") || "Many languages"}</span>
-          {names.length > LANGUAGES_SHOWN && <span className="shrink-0">+{names.length - LANGUAGES_SHOWN} more</span>}
+          <span className="truncate">{joinWords(names.slice(0, LANGUAGES_SHOWN), "plain") || t("Many languages")}</span>
+          {names.length > LANGUAGES_SHOWN && (
+            <span className="shrink-0">{plural(names.length - LANGUAGES_SHOWN, "+{count} more", "+{count} more")}</span>
+          )}
         </p>
       </div>
 
       <footer className="mt-3.5 flex min-h-7 items-center gap-2">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-auto">
           <Action voice={voice} language={language} inUse={inUse} />
         </div>
-        {voice.license && <span className="max-w-24 truncate text-2xs text-ink-3" title={`Licence: ${voice.license}`}>{voice.license}</span>}
+        {voice.license && (
+          // The first to become shorter, because the details name the licence as well.
+          <span
+            className="min-w-0 max-w-24 shrink-99 truncate text-2xs text-ink-3"
+            title={t("Licence: {license}", { license: voice.license })}
+          >
+            {voice.license}
+          </span>
+        )}
         <Popover
-          label={`Details of ${voice.name}`}
+          label={details}
           align="end"
-          trigger={<IconButton icon={Info} label={`Details of ${voice.name}`} size="sm" className="-mr-1.5 text-ink-3" />}
+          trigger={<IconButton icon={Info} label={details} size="sm" className="-mr-1.5 text-ink-3" />}
           className="w-80"
         >
           <VoiceDetails voice={voice} language={language} />
@@ -134,7 +149,7 @@ export const VoiceCard = memo(function VoiceCard({
 
 /** What the user can do with the voice right now, or why nothing. */
 function Action({ voice, language, inUse }: { voice: Voice; language: string; inUse: boolean }) {
-  const name = useLanguage(language)?.name ?? language;
+  const name = inSentence(useLanguage(language)?.name ?? language);
   // Also for the chosen voice, because another one speaks until it is there.
   if (!voice.installed && voice.modelId) return <ModelDownload modelId={voice.modelId} />;
   if (inUse) {
@@ -142,18 +157,25 @@ function Action({ voice, language, inUse }: { voice: Voice; language: string; in
       <div className="flex min-w-0 items-center gap-1">
         <span className="flex min-w-0 items-center gap-1.5 font-medium text-accent text-xs">
           <Check className="size-3.5 shrink-0" aria-hidden />
-          <span className="truncate">In use for {name}</span>
+          <span className="truncate">{t("In use for {language}", { language: name })}</span>
         </span>
-        <Button size="sm" variant="ghost" onClick={() => void chooseVoice(language, null)} title="LINGUA then chooses the voice">
-          Stop using
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => void chooseVoice(language, null)}
+          title={t("LINGUA then chooses the voice")}
+        >
+          {t("Stop using")}
         </Button>
       </div>
     );
   }
-  if (!speaks(voice, language)) return <p className="truncate text-ink-3 text-xs">Does not speak {name}</p>;
+  if (!speaks(voice, language)) {
+    return <p className="truncate text-ink-3 text-xs">{t("Does not speak {language}", { language: name })}</p>;
+  }
   return (
     <Button size="sm" onClick={() => void chooseVoice(language, voice)} className="max-w-full">
-      <span className="truncate">Use for {name}</span>
+      <span className="truncate">{t("Use for {language}", { language: name })}</span>
     </Button>
   );
 }
@@ -170,29 +192,30 @@ function VoiceDetails({ voice, language }: { voice: Voice; language: string }) {
   const connection = useConnection(voice.connectionId);
   const provider = useProviderName(voice.connectionId);
   const names = useLanguageNames(voice, language);
-  const facts = voiceFacts(voice);
+  const facts = voiceFacts({ ...voice, accent: null });
   // Several accounts can belong to one provider, and one model on this computer has several voices.
   const source = voice.providerName && voice.providerName !== provider ? `${voice.providerName}, ${provider}` : provider;
+  const isHere = connection?.kind === "local" || connection?.kind === "windows";
   return (
     <div className="flex flex-col gap-3">
       <div>
         <h4 className="font-semibold">{voice.name}</h4>
         {voice.description && (
           <p dir="auto" className="mt-0.5 select-text text-pretty text-ink-2 text-xs">
-            {voice.description}
+            {fromBackend(voice.description)}
           </p>
         )}
       </div>
       <dl className="flex flex-col gap-2.5">
-        <Fact name="From">
-          {source}
-          {connection?.kind === "local" || connection?.kind === "windows" ? ". Works without internet." : ""}
-        </Fact>
-        {facts.length > 0 && <Fact name="Voice">{facts.join(", ")}</Fact>}
-        {voice.tags.length > 0 && <Fact name="Traits">{voice.tags.map(toWords).join(", ")}</Fact>}
-        {voice.styles.length > 0 && <Fact name="Speaking styles">{voice.styles.map(toWords).join(", ")}</Fact>}
-        <Fact name="Languages">{names.join(", ") || "Every language of its model"}</Fact>
-        {voice.license && <Fact name="Licence">{voice.license}</Fact>}
+        <Fact name={t("From")}>{isHere ? t("{source}. Works without internet.", { source }) : source}</Fact>
+        {facts.length > 0 && <Fact name={t("Voice##of a woman or a man")}>{joinWords(facts, "plain")}</Fact>}
+        {voice.accent && <Fact name={t("Accent")}>{fromBackend(voice.accent)}</Fact>}
+        {voice.tags.length > 0 && <Fact name={t("Traits")}>{joinWords(voice.tags.map(toWords), "plain")}</Fact>}
+        {voice.styles.length > 0 && (
+          <Fact name={t("Speaking styles")}>{joinWords(voice.styles.map(toWords), "plain")}</Fact>
+        )}
+        <Fact name={t("Languages")}>{joinWords(names, "plain") || t("Every language of its model")}</Fact>
+        {voice.license && <Fact name={t("Licence")}>{voice.license}</Fact>}
       </dl>
     </div>
   );

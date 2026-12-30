@@ -2,6 +2,7 @@ import { AudioLines, Captions } from "lucide-react";
 import { memo, type ReactNode, type Ref, useMemo, useState } from "react";
 import { useStore } from "zustand";
 import { EmptyState } from "@/components/ui/empty-state";
+import { t } from "@/i18n";
 import { useBackend } from "@/stores/backend";
 import { useLine, useLineIds } from "@/stores/hooks";
 import { lineSaved, speakerSaved } from "@/stores/session";
@@ -83,8 +84,16 @@ const LiveLine = memo(function LiveLine({ id, previousId, ...props }: LiveLinePr
 function NothingYet() {
   const listening = useBackend((backend) => backend.status.state === "listening");
   return listening ? (
-    <EmptyState icon={AudioLines} title="Waiting for speech" description="The dialogue appears here as soon as somebody speaks." />
+    <EmptyState
+      icon={AudioLines}
+      title={t("Waiting for speech")}
+      description={t("The dialogue appears here as soon as somebody speaks.")}
+    />
   ) : (
-    <EmptyState icon={Captions} title="No lines yet" description="Start listening, and the dialogue appears here while you watch." />
+    <EmptyState
+      icon={Captions}
+      title={t("No lines yet")}
+      description={t("Start translating, and the dialogue appears here while you watch.")}
+    />
   );
 }

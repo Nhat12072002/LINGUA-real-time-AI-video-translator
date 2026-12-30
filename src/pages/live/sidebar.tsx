@@ -14,6 +14,8 @@ import { useCurrentVoice } from "@/components/voices/describe";
 import { SpeakerVoices } from "@/components/voices/speaker-voices";
 import { VoiceControls } from "@/components/voices/voice-controls";
 import { LanguageVoicePicker } from "@/components/voices/voice-picker";
+import { type Message, msg, t, tr } from "@/i18n";
+import { formatNumber } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
 import { updateSection, useSettings } from "@/stores/settings";
 import type { LatencyMode } from "@/types";
@@ -54,7 +56,7 @@ function Section({ name, title, icon: Icon, summary, standard = false, children 
 export function Sidebar() {
   return (
     <aside
-      aria-label="Session controls"
+      aria-label={t("Session controls")}
       className="fade-in-0 flex w-76 shrink-0 animate-in flex-col overflow-y-auto border-line border-l bg-surface duration-150"
     >
       <div className="px-5 pt-6 pb-5">
@@ -73,7 +75,13 @@ function Look() {
   const size = useSettings((settings) => settings.subtitles.fontSize);
   const hasSubtitles = useSettings(({ features }) => features.originalSubtitles || features.translatedSubtitles);
   return (
-    <Section name="look" title="Subtitle look" icon={Captions} summary={`${size} px`} standard={hasSubtitles}>
+    <Section
+      name="look"
+      title={t("Subtitle look")}
+      icon={Captions}
+      summary={t("{pixels} px", { pixels: formatNumber(size) })}
+      standard={hasSubtitles}
+    >
       <SubtitleQuickSettings />
     </Section>
   );
@@ -82,7 +90,12 @@ function Look() {
 function SubtitleWindow() {
   const { visible, locked } = useSettings((settings) => settings.overlay);
   return (
-    <Section name="window" title="Subtitle window" icon={AppWindow} summary={!visible ? "Hidden" : locked ? "Locked" : "Shown"}>
+    <Section
+      name="window"
+      title={t("Subtitle window")}
+      icon={AppWindow}
+      summary={!visible ? t("Hidden") : locked ? t("Locked") : t("Shown")}
+    >
       <OverlayControls compact />
     </Section>
   );
@@ -91,10 +104,16 @@ function SubtitleWindow() {
 function Voice() {
   const isOn = useSettings((settings) => settings.features.voice);
   return (
-    <Section name="voice" title="Voice" icon={Volume2} summary={isOn ? <VoiceName /> : "Off"} standard={isOn}>
+    <Section
+      name="voice"
+      title={t("Voice")}
+      icon={Volume2}
+      summary={isOn ? <VoiceName /> : t("Off##the voice")}
+      standard={isOn}
+    >
       {isOn ? (
         <>
-          <Field label="Voice">
+          <Field label={t("Voice##one voice of the list")}>
             <LanguageVoicePicker preview={false} />
           </Field>
           <VoiceControls compact />
@@ -103,9 +122,11 @@ function Voice() {
         </>
       ) : (
         <>
-          <p className="text-pretty text-ink-2 text-xs">LINGUA can speak the translation, so that you do not have to read.</p>
+          <p className="text-pretty text-ink-2 text-xs">
+            {t("LINGUA can speak the translation, so that you do not have to read.")}
+          </p>
           <Button size="sm" className="self-start" onClick={() => void updateSection("features", { voice: true })}>
-            Switch voice on
+            {t("Switch voice on")}
           </Button>
         </>
       )}
@@ -124,18 +145,27 @@ function Speakers() {
   const count = useBackend((backend) => backend.speakers.length);
   const identify = useSettings((settings) => settings.recognition.identifySpeakers);
   return (
-    <Section name="speakers" title="Speakers" icon={Users} summary={!identify ? "Off" : count > 0 && count}>
+    <Section
+      name="speakers"
+      title={t("Speakers")}
+      icon={Users}
+      summary={!identify ? t("Off##telling speakers apart") : count > 0 && count}
+    >
       <SpeakerVoices />
     </Section>
   );
 }
 
-const SPEEDS: Record<LatencyMode, string> = { low_latency: "Fast", balanced: "Balanced", accuracy: "Accurate" };
+const SPEEDS: Record<LatencyMode, Message> = {
+  low_latency: msg("Fast"),
+  balanced: msg("Balanced"),
+  accuracy: msg("Accurate"),
+};
 
 function Translation() {
   const speed = useSettings((settings) => settings.recognition.latencyMode);
   return (
-    <Section name="translation" title="Translation" icon={Languages} summary={SPEEDS[speed]}>
+    <Section name="translation" title={t("Translation")} icon={Languages} summary={tr(SPEEDS[speed])}>
       <LatencyModeSetting compact />
       <TranslationStyleSetting compact />
       <ContextLinesSetting compact />

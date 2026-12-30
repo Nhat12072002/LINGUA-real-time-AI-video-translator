@@ -6,6 +6,8 @@ import { SetupNeed } from "@/components/providers/setup-need";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { Kbd } from "@/components/ui/kbd";
 import { Panel } from "@/components/ui/panel";
+import { plural, t, tr } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { useBackend } from "@/stores/backend";
 import { useSettings } from "@/stores/settings";
 import { requiredServices, useSetup } from "@/stores/setup";
@@ -39,11 +41,11 @@ function Shortcuts() {
   const shown = SHOWN_SHORTCUTS.map((action) => ({ action, keys: keysOf(shortcuts, action) })).filter(({ keys }) => keys);
   if (shown.length === 0) return null;
   return (
-    <Panel title="Shortcuts" description="They also work while you watch the video.">
+    <Panel title={t("Shortcuts")} description={t("They also work while you watch the video.")}>
       <dl className="flex flex-col gap-3">
         {shown.map(({ action, keys }) => (
           <div key={action} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-            <dt>{SHORTCUT_TEXTS[action].label}</dt>
+            <dt>{tr(SHORTCUT_TEXTS[action].label)}</dt>
             <dd>
               <Kbd keys={keys} />
             </dd>
@@ -72,22 +74,30 @@ function usePrivacyNotes(): string[] {
 
 function useHistoryNote(): string {
   const { saveHistory, historyDays } = useSettings((settings) => settings.privacy);
-  if (!saveHistory) return "Neither the sound nor the text is saved.";
-  const time = historyDays === null ? "until you delete it" : historyDays === 1 ? "for one day" : `for ${historyDays} days`;
-  return `The sound is never saved. The text stays in your history on this computer ${time}.`;
+  if (!saveHistory) return t("Neither the sound nor the text is saved.");
+  if (historyDays === null) {
+    return t("The sound is never saved. The text stays in your history on this computer until you delete it.");
+  }
+  return plural(
+    historyDays,
+    "The sound is never saved. The text stays in your history on this computer for one day.",
+    "The sound is never saved. The text stays in your history on this computer for {count} days.",
+  );
 }
 
 function Privacy() {
   const notes = usePrivacyNotes();
   const historyNote = useHistoryNote();
   return (
-    <Panel title="What happens with the sound">
+    <Panel title={t("What happens with the sound")}>
       <ul className="flex flex-col gap-3">
-        <Fact icon={Radio}>LINGUA listens only while you translate. The top of the window shows it, with a button to stop.</Fact>
-        {notes.length === 0 && <Fact icon={ShieldCheck}>Sound and text never leave this computer.</Fact>}
+        <Fact icon={Radio}>
+          {t("LINGUA listens only while you translate. The top of the window shows it, with a button to stop.")}
+        </Fact>
+        {notes.length === 0 && <Fact icon={ShieldCheck}>{t("Sound and text never leave this computer.")}</Fact>}
         {notes.map((note) => (
           <Fact key={note} icon={Cloud}>
-            {note}
+            {fromBackend(note)}
           </Fact>
         ))}
         <Fact icon={FileText}>{historyNote}</Fact>

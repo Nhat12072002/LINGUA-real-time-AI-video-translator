@@ -3,6 +3,8 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { sentenceGap, t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { formatLatency } from "@/lib/format";
 import type { Connection, ProviderDescriptor, ServiceKind } from "@/types";
 import { ConnectionFields } from "./connection-fields";
@@ -44,7 +46,8 @@ type OpenDialogProps = Omit<ConnectionDialogProps, "open" | "connection">;
 function EditDialog({ connection, ...props }: OpenDialogProps & { connection: Connection }) {
   const provider = useProvider(connection.kind);
   if (!provider) return null;
-  return <FormDialog title={`Edit ${connection.name}`} provider={provider} connection={connection} {...props} />;
+  const title = t("Edit {name}", { name: connection.name });
+  return <FormDialog title={title} provider={provider} connection={connection} {...props} />;
 }
 
 function AddDialog({ service, onOpenChange, onSaved }: OpenDialogProps) {
@@ -53,7 +56,7 @@ function AddDialog({ service, onOpenChange, onSaved }: OpenDialogProps) {
     return (
       <FormDialog
         key={provider.kind}
-        title={`Connect ${provider.name}`}
+        title={t("Connect {name}", { name: fromBackend(provider.name) })}
         provider={provider}
         connection={null}
         onOpenChange={onOpenChange}
@@ -66,8 +69,8 @@ function AddDialog({ service, onOpenChange, onSaved }: OpenDialogProps) {
     <Dialog
       open
       onOpenChange={onOpenChange}
-      title="Add a provider"
-      description="You can connect several and pick one for each job."
+      title={t("Add a provider")}
+      description={t("You can connect several and pick one for each job.")}
       size="lg"
     >
       <ProviderList service={service} onChoose={setProvider} />
@@ -99,7 +102,9 @@ function TestResult({ form }: { form: ConnectionForm }) {
     return strip(
       "success",
       <>
-        {test.message} <span className="text-ink-2">Answered in {formatLatency(test.latencyMs)}.</span>
+        {fromBackend(test.message)}
+        {sentenceGap()}
+        <span className="text-ink-2">{t("Answered in {time}.", { time: formatLatency(test.latencyMs) })}</span>
       </>,
     );
   }
@@ -108,8 +113,8 @@ function TestResult({ form }: { form: ConnectionForm }) {
     return strip(
       "danger",
       <>
-        <p className="font-medium">{error?.message ?? test?.message}</p>
-        {error?.hint && <p className="text-ink-2">{error.hint}</p>}
+        <p className="font-medium">{fromBackend(error?.message ?? test?.message)}</p>
+        {error?.hint && <p className="text-ink-2">{fromBackend(error.hint)}</p>}
       </>,
     );
   }
@@ -117,13 +122,13 @@ function TestResult({ form }: { form: ConnectionForm }) {
 }
 
 function hintFor({ draft, test, busy, errors, problem, saved, accessChanged }: ConnectionForm, isNew: boolean): string {
-  if (busy === "testing") return "Waiting for an answer";
-  if (Object.keys(errors).length > 0) return "Check the marked fields.";
+  if (busy === "testing") return t("Waiting for an answer");
+  if (Object.keys(errors).length > 0) return t("Check the marked fields.");
   if (test || problem) return "";
-  if (saved === null) return "Not tested. You can save it anyway.";
-  if (accessChanged) return "The changes are not tested.";
+  if (saved === null) return t("Not tested. You can save it anyway.");
+  if (accessChanged) return t("The changes are not tested.");
   // Only after "Save and load models", where the dialog stays open.
-  return isNew && draft.models === saved.models ? "The server is saved." : "";
+  return isNew && draft.models === saved.models ? t("The server is saved.") : "";
 }
 
 interface FormDialogProps extends Omit<OpenDialogProps, "service"> {
@@ -165,15 +170,15 @@ function FormDialog({ title, provider, connection, onOpenChange, onSaved, onBack
           <div className="flex items-center gap-2">
             {onBack && form.saved === null && (
               <Button variant="ghost" icon={ArrowLeft} className="-ml-3" onClick={onBack}>
-                Back
+                {t("Back")}
               </Button>
             )}
             <p className="min-w-0 flex-1 truncate text-ink-3 text-xs">{hintFor(form, isNew)}</p>
             <Button busy={busy === "testing"} disabled={busy === "saving"} onClick={() => void form.runTest()}>
-              Test connection
+              {t("Test connection")}
             </Button>
             <Button variant="primary" busy={busy === "saving"} onClick={() => void save()}>
-              Save
+              {t("Save")}
             </Button>
           </div>
         </div>
@@ -182,7 +187,7 @@ function FormDialog({ title, provider, connection, onOpenChange, onSaved, onBack
       <div ref={body} className="flex flex-col gap-5">
         <PrivacyNote
           local={isLocal({ kind: draft.kind, endpoint: draft.endpoint }, provider)}
-          text={provider.privacyNote}
+          text={fromBackend(provider.privacyNote)}
           className="rounded-md bg-hover px-3 py-2.5"
         />
         <ConnectionFields form={form} provider={provider} />

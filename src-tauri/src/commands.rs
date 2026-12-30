@@ -5,6 +5,7 @@
 use crate::explorer;
 use crate::overlay::{self, MouseArea, Overlay};
 use crate::shortcuts;
+use crate::tray::{Tray, TrayTexts};
 use lingua_app::App;
 use lingua_types::{
     AppError, AppResult, AudioApp, AudioDevice, Bootstrap, Connection, ConnectionInput, ConnectionTest, EngineStatus,
@@ -212,19 +213,22 @@ pub async fn render_export(app: State<'_, App>, session_id: String, options: Exp
     app.render_export(session_id, options).await
 }
 
-/// Asks where to save the file. Returns its path, or nothing when the user has changed their mind.
+/// Asks where to save the file. `kind` names its format in the window that asks, and `title` the session in the file
+/// name. Returns the path, or nothing when the user has changed their mind.
 #[tauri::command]
 pub async fn export_session(
     app: State<'_, App>,
     window: WebviewWindow,
     session_id: String,
     options: ExportOptions,
+    kind: String,
+    title: String,
 ) -> AppResult<Option<String>> {
-    let name = app.export_name(session_id.clone(), &options).await?;
-    let (kind, extension) = match options.format {
-        ExportFormat::Srt => ("SubRip subtitles", "srt"),
-        ExportFormat::Vtt => ("WebVTT subtitles", "vtt"),
-        ExportFormat::Txt => ("Text", "txt"),
+    let name = app.export_name(session_id.clone(), &title, &options).await?;
+    let extension = match options.format {
+        ExportFormat::Srt => "srt",
+        ExportFormat::Vtt => "vtt",
+        ExportFormat::Txt => "txt",
     };
     let mut dialog = window.dialog().file().set_parent(&window).set_file_name(name).add_filter(kind, &[extension]);
     if let Ok(documents) = window.path().document_dir() {
@@ -300,6 +304,15 @@ pub fn set_overlay_goodbye(overlay: State<'_, Overlay>, goodbye: bool) {
 pub async fn set_overlay_mouse_area(overlay: State<'_, Overlay>, area: Option<MouseArea>) -> AppResult<()> {
     overlay.set_mouse_area(area);
     Ok(())
+}
+
+/// The page translates LINGUA. The menu beside the clock is the only part that it does not draw itself.
+#[tauri::command]
+pub fn set_tray_texts(app: State<'_, App>, tray: State<'_, Tray>, texts: TrayTexts) -> AppResult<()> {
+    tray.rename(texts, app.status().state).map_err(|error| {
+        tracing::warn!(%error, "the menu beside the clock could not be translated");
+        AppError::internal("Windows could not change the menu beside the clock.")
+    })
 }
 
 #[tauri::command]

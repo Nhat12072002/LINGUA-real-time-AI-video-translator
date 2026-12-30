@@ -1,5 +1,6 @@
 import { Search, X } from "lucide-react";
 import { type ComponentProps, type KeyboardEvent, type ReactNode, useRef } from "react";
+import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { useFieldProps } from "./field";
 
@@ -26,7 +27,7 @@ export function Input({ value, onChange, label, start, end, className, id, ref, 
         type="text"
         autoComplete="off"
         spellCheck={false}
-        className={cn(controlLook, "h-8.5 w-full rounded-md px-3 text-sm", start && "pl-8.5", end && "pr-9")}
+        className={cn(controlLook, "h-8.5 w-full rounded-md px-3 text-sm placeholder:text-ellipsis", start && "pl-8.5", end && "pr-9")}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         {...field}
@@ -94,7 +95,7 @@ export function SearchInput({ label, value, onChange, onKeyDown, ...props }: Sea
         value && (
           <button
             type="button"
-            aria-label="Clear search"
+            aria-label={t("Clear search")}
             onClick={clear}
             className="flex size-7 items-center justify-center rounded-md text-ink-3 transition-colors duration-150 hover:text-ink"
           >

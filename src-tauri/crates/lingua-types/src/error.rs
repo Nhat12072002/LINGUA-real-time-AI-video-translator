@@ -91,7 +91,9 @@ impl AppError {
     /// Message and hint in one text, for places that show only one.
     pub fn full_text(&self) -> String {
         match &self.hint {
-            Some(hint) => format!("{} {hint}", self.message),
+            Some(hint) if self.message.ends_with(['.', '!', '?']) => format!("{} {hint}", self.message),
+            // It ends with the words of Windows or of a library, and these often have no full stop.
+            Some(hint) => format!("{}. {hint}", self.message),
             None => self.message.clone(),
         }
     }
@@ -106,5 +108,18 @@ impl AppError {
 
     pub fn is_cancelled(&self) -> bool {
         self.code == ErrorCode::Cancelled
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_message_ends_before_the_hint_begins() {
+        let text = |message: &str| AppError::internal(message).with_hint("Try again.").full_text();
+        assert_eq!(text("LINGUA ran into a problem."), "LINGUA ran into a problem. Try again.");
+        assert_eq!(text("It stopped: no reason"), "It stopped: no reason. Try again.");
+        assert_eq!(AppError::internal("It stopped: no reason").full_text(), "It stopped: no reason");
     }
 }

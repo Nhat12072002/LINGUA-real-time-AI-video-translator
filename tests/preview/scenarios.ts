@@ -48,7 +48,7 @@ const download = (modelId: string, state: "queued" | "downloading" | "failed", p
     downloadedBytes: Math.round(total * part),
     totalBytes: total,
     bytesPerSecond: state === "downloading" ? 11_400_000 : 0,
-    error: state === "failed" ? appError("offline", "The download was interrupted.", "Check the internet connection.") : null,
+    error: state === "failed" ? appError("offline", "The download was interrupted.", "Try again, and it goes on where it has stopped.") : null,
   },
 });
 
@@ -147,7 +147,8 @@ export const SCENARIOS = {
           source: { type: "application", processId: 4120, executable: "player.exe", name: data.LONG_NAME },
           label: data.LONG_NAME,
           excludesOwnVoice: true,
-          warning: "This application cannot be recorded alone, so LINGUA hears everything that this computer plays.",
+          warning:
+            "This Windows version cannot exclude LINGUA's own voice from the capture. Send the translated voice to another device to avoid an echo.",
         },
         recognition: { connectionId: "server", name: data.LONG_NAME, model: null, isLocal: false },
       }),
@@ -156,7 +157,7 @@ export const SCENARIOS = {
   },
   starting: {
     description: "The models are being loaded.",
-    state: () => ({ status: exampleStatus("starting", { sessionId: data.LIVE_SESSION, detail: "Loading the speech model" }) }),
+    state: () => ({ status: exampleStatus("starting", { sessionId: data.LIVE_SESSION, detail: "Getting everything ready" }) }),
   },
   "provider-missing": {
     description: "No model is installed and a key is missing.",
@@ -168,7 +169,11 @@ export const SCENARIOS = {
       ),
     }),
     failing: {
-      start_session: appError("model_not_installed", "The speech model is not installed.", "Download it in the setup."),
+      start_session: appError(
+        "model_not_installed",
+        "Speech recognition on this computer needs a model that is not installed yet.",
+        "Download Cohere Transcribe 2 Nano in Settings, under Advanced.",
+      ),
     },
   },
   offline: {
@@ -180,8 +185,8 @@ export const SCENARIOS = {
         type: "notice",
         notice: {
           level: "warning",
-          title: "No internet connection",
-          message: "OpenAI is paused. LINGUA keeps listening and translates again when the connection is back.",
+          title: "The translation is not available",
+          message: "OpenAI cannot be reached. Check the internet connection, or the address of your server.",
           code: "offline",
         },
       },
@@ -226,7 +231,7 @@ export const SCENARIOS = {
     description: "The provider that speaks has no key yet. One voice was chosen for another language.",
     setup: {
       ...data.setup,
-      speech: { ...data.setup.speech, ready: false, provider: data.SERVICES.cloudSpeech, problem: appError("missing_api_key", "ElevenLabs has no API key.") },
+      speech: { ...data.setup.speech, ready: false, provider: data.SERVICES.cloudSpeech, problem: appError("missing_api_key", "ElevenLabs needs an API key.", "Enter the key in the settings of LINGUA, under this provider.") },
     },
     voices: data.voices.filter(({ connectionId }) => connectionId !== "elevenlabs"),
     state: ({ settings }) => ({
@@ -246,7 +251,7 @@ export const SCENARIOS = {
   "voices-none": { description: "No provider has a voice yet.", voices: [] },
   "voices-failed": {
     description: "The list of voices cannot be loaded.",
-    failing: { list_voices: appError("offline", "The voices could not be loaded.", "Check the internet connection.") },
+    failing: { list_voices: appError("offline", "ElevenLabs cannot be reached.", "Check the internet connection, or the address of your server.") },
   },
   "voices-loading": { description: "The list of voices takes long.", silent: ["list_voices"] },
   "glossary-many": { description: "Thousands of glossary entries.", glossary: data.largeGlossary },
@@ -266,7 +271,7 @@ export const SCENARIOS = {
   },
   "glossary-failed": {
     description: "The glossary cannot be read, and nothing can be saved.",
-    failing: { list_glossary: appError("database", "The glossary could not be read.", "Close other copies of LINGUA and try again.") },
+    failing: { list_glossary: appError("database", "Another program is using the LINGUA database.", "Close the other program and try again.") },
   },
   "glossary-loading": { description: "The glossary takes long.", silent: ["list_glossary"] },
   "history-many": { description: "Thousands of stored sessions.", sessions: data.manySessions },
@@ -281,7 +286,7 @@ export const SCENARIOS = {
   },
   "history-failed": {
     description: "The history cannot be read.",
-    failing: { list_sessions: appError("database", "The history could not be read.", "Restart LINGUA and try again.") },
+    failing: { list_sessions: appError("database", "The local database reported a problem.", "Restart LINGUA and try again. (unreadable value in column title)") },
   },
   failed: {
     description: "The audio device disappeared during the session.",
@@ -291,7 +296,7 @@ export const SCENARIOS = {
       segments: data.liveLines.slice(0, 11),
       status: exampleStatus("failed", {
         sessionId: data.LIVE_SESSION,
-        error: appError("audio_device_lost", "The playback device disappeared.", "Connect it again or choose another one."),
+        error: appError("audio_device_lost", "The audio device was disconnected or changed.", "Reconnect the device or choose another one."),
       }),
     }),
   },
@@ -320,8 +325,8 @@ export const SCENARIOS = {
     failing: {
       bootstrap: appError(
         "database",
-        "The database could not be opened because another program uses it.",
-        "Close other copies of LINGUA and try again.",
+        "Another program is using the LINGUA database.",
+        "Close the other program and try again.",
       ),
     },
   },

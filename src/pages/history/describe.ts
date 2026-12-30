@@ -1,49 +1,62 @@
 /** Turns the facts of a session into words. */
 import { useCallback } from "react";
-import { formatLanguage, formatNumber, formatRelativeDate, formatTime } from "@/lib/format";
+import { interfaceLanguage, plural, t } from "@/i18n";
+import { formatLanguage, formatRelativeDate, formatTime } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
 import type { Session } from "@/types";
 
 const DAY = 24 * 60 * 60 * 1000;
-const month = new Intl.DateTimeFormat("en", { month: "long", year: "numeric" });
-const fullDate = new Intl.DateTimeFormat("en", {
-  weekday: "short",
-  month: "short",
-  day: "numeric",
-  year: "numeric",
-  hour: "numeric",
-  minute: "2-digit",
+
+const dateFormats = (language: string) => ({
+  language,
+  month: new Intl.DateTimeFormat(language, { month: "long", year: "numeric" }),
+  full: new Intl.DateTimeFormat(language, {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }),
 });
+/** Expensive to make, so they are made again only for another language. */
+let formats = dateFormats("en");
+
+function formatDate(at: number, kind: "month" | "full"): string {
+  const language = interfaceLanguage();
+  if (formats.language !== language) formats = dateFormats(language);
+  const text = formats[kind].format(at);
+  // Some languages write "december". At the beginning of a line it is "December".
+  return text.charAt(0).toLocaleUpperCase(language) + text.slice(1);
+}
 
 const startOfDay = (time: number) => new Date(time).setHours(0, 0, 0, 0);
+/** Rounded, because a day with a clock change has 23 or 25 hours. */
+const daysAgo = (at: number, now: number) => Math.round((startOfDay(now) - startOfDay(at)) / DAY);
 
 /** The heading of a session in the list: "Today", "Yesterday", "Last 7 days", "December 2026". */
 export function periodOf(startedAt: number, now: number): string {
-  // Rounded, because a day with a clock change has 23 or 25 hours.
-  const days = Math.round((startOfDay(now) - startOfDay(startedAt)) / DAY);
-  if (days <= 0) return "Today";
-  if (days === 1) return "Yesterday";
-  return days < 7 ? "Last 7 days" : month.format(startedAt);
+  const days = daysAgo(startedAt, now);
+  if (days <= 0) return t("Today");
+  if (days === 1) return t("Yesterday");
+  return days < 7 ? t("Last 7 days") : formatDate(startedAt, "month");
 }
 
 /** What the heading above the session does not say yet. */
-export function startOf(startedAt: number, now: number): string {
-  const period = periodOf(startedAt, now);
-  return period === "Today" || period === "Yesterday" ? formatTime(startedAt) : formatRelativeDate(startedAt, now);
-}
+export const startOf = (startedAt: number, now: number): string =>
+  daysAgo(startedAt, now) <= 1 ? formatTime(startedAt) : formatRelativeDate(startedAt, now);
 
-export const fullStart = (startedAt: number) => fullDate.format(startedAt);
+export const fullStart = (startedAt: number) => formatDate(startedAt, "full");
 
-export const lineCount = (count: number) => (count === 1 ? "1 line" : `${formatNumber(count)} lines`);
-export const wordCount = (count: number) => (count === 1 ? "1 word" : `${formatNumber(count)} words`);
-export const sessionCount = (count: number) => (count === 1 ? "1 session" : `${formatNumber(count)} sessions`);
+export const lineCount = (count: number) => plural(count, "{count} line", "{count} lines");
+export const wordCount = (count: number) => plural(count, "{count} word", "{count} words");
 
 /** "Japanese → Vietnamese". */
 export function useLanguagesOf(): (session: Session) => string {
   const languages = useBackend((backend) => backend.languages);
   return useCallback(
     ({ sourceLanguage, targetLanguage }) => {
-      const source = sourceLanguage === null ? "Auto detect" : formatLanguage(sourceLanguage, languages);
+      const source = sourceLanguage === null ? t("Auto detect") : formatLanguage(sourceLanguage, languages);
       return `${source} → ${formatLanguage(targetLanguage, languages)}`;
     },
     [languages],

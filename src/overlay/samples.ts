@@ -1,4 +1,5 @@
 import type { SubtitleLine } from "@/components/subtitles/SubtitleView";
+import { t } from "@/i18n";
 import type { Settings } from "@/types";
 
 const SAMPLES: Record<string, string> = {
@@ -31,7 +32,7 @@ export function sampleLine({ features, translation, recognition }: Settings): Su
   const sample = (language: string) => ({ text: SAMPLES[language] ?? "", language });
   return {
     id: "sample",
-    speaker: "Speaker 1",
+    speaker: t("Speaker {number}", { number: 1 }),
     translation: features.translatedSubtitles ? sample(target) : null,
     original: features.originalSubtitles ? sample(source) : null,
     missing: null,

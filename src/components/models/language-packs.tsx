@@ -3,6 +3,8 @@ import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { IconButton } from "@/components/ui/button";
 import { ExternalLink } from "@/components/ui/external-link";
+import { interfaceLanguage, t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { formatBytes, formatLanguage } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
 import type { LocalModel } from "@/types";
@@ -24,8 +26,10 @@ function Pack({ pack, language, chosen }: PackProps) {
   const active = !pack.installed && isActive(download);
   const percent =
     active && download.state === "downloading" && download.totalBytes > 0
-      ? `${Math.floor((download.downloadedBytes / download.totalBytes) * 100)} %`
+      ? t("{percent}%", { percent: Math.floor((download.downloadedBytes / download.totalBytes) * 100) })
       : null;
+  const size = formatBytes(pack.downloadBytes);
+  const name = fromBackend(pack.name);
   return (
     <li className="flex min-h-13 items-center gap-3 border-line border-t px-5 py-1.5 odd:border-r nth-[-n+2]:border-t-0">
       <Check className={cn("size-4 shrink-0", pack.installed ? "text-success" : "invisible")} aria-hidden />
@@ -34,7 +38,11 @@ function Pack({ pack, language, chosen }: PackProps) {
         <p className="truncate text-ink-3 text-xs tabular-nums">
           {active
             ? (percent ?? describeDownload(download))
-            : `${formatBytes(pack.downloadBytes)}${pack.installed ? ", installed" : chosen ? ", for your languages" : ""}`}
+            : pack.installed
+              ? t("{size}, installed", { size })
+              : chosen
+                ? t("{size}, for your languages", { size })
+                : size}
         </p>
       </div>
       {pack.installed ? (
@@ -42,13 +50,13 @@ function Pack({ pack, language, chosen }: PackProps) {
       ) : active ? (
         <IconButton
           icon={X}
-          label={`Cancel the download of ${pack.name}`}
+          label={t("Cancel the download of {name}", { name })}
           onClick={onFirstClick(() => void cancelDownload(pack.id))}
         />
       ) : (
         <IconButton
           icon={Download}
-          label={`Download ${pack.name}`}
+          label={t("Download {name}", { name })}
           busy={starting}
           className={chosen ? "text-accent" : undefined}
           onClick={onFirstClick(() => void start([pack.id]))}
@@ -69,7 +77,9 @@ export function LanguagePacks({ packs }: { packs: readonly LocalModel[] }) {
       return { pack, language: formatLanguage(code, languages), chosen: code === source || code === target };
     })
     // An installed pack stays where it is, so that nothing jumps when a download ends.
-    .toSorted((a, b) => Number(b.chosen) - Number(a.chosen) || a.language.localeCompare(b.language, "en"));
+    .toSorted(
+      (a, b) => Number(b.chosen) - Number(a.chosen) || a.language.localeCompare(b.language, interfaceLanguage()),
+    );
   const [first] = packs;
   return (
     <>
@@ -84,10 +94,10 @@ export function LanguagePacks({ packs }: { packs: readonly LocalModel[] }) {
         ))}
         {first && (
           <p className="flex flex-wrap gap-x-4 px-5 pt-3 text-ink-3 text-xs">
-            <span>Trained by Mozilla for the translation in Firefox</span>
+            <span>{t("Trained by Mozilla for the translation in Firefox")}</span>
             <span>{first.license}</span>
             <ExternalLink href={first.sourceUrl} className="text-ink-3 transition-colors duration-150 hover:text-ink">
-              About these models
+              {t("About these models")}
             </ExternalLink>
           </p>
         )}

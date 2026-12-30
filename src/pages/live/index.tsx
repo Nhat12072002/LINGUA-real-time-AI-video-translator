@@ -6,6 +6,7 @@ import type { TranscriptHandle } from "@/components/transcript/transcript-list";
 import { Button, IconButton } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { AiVoiceNote } from "@/components/voices/ai-voice-note";
+import { t } from "@/i18n";
 import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { useBackend } from "@/stores/backend";
@@ -40,14 +41,14 @@ export default function LivePage() {
       <div className="min-w-0 flex-1">
         <Page
           layout="fill"
-          title="Live Translator"
-          description="Translates what you hear, while you watch."
+          title={t("Live Translator")}
+          description={t("Translates what you hear, while you watch.")}
           className="flex flex-col gap-3"
           actions={
             <>
               <IconButton
                 icon={PanelRight}
-                label={isOpen ? "Hide the controls" : "Show the controls"}
+                label={isOpen ? t("Hide the controls") : t("Show the controls")}
                 pressed={isOpen}
                 className={isOpen ? "bg-hover text-ink" : undefined}
                 onClick={toggle}
@@ -82,7 +83,7 @@ function StartButton() {
   const keys = useStartKeys();
   if (!active) {
     return (
-      <Tooltip label={keys && "Start"} shortcut={keys}>
+      <Tooltip label={keys && t("Start")} shortcut={keys}>
         {/* The page says what is missing. */}
         <Button
           variant="primary"
@@ -92,13 +93,13 @@ function StartButton() {
           className={START_WIDTH}
           onClick={onFirstClick(() => void start())}
         >
-          Start translating
+          {t("Start translating")}
         </Button>
       </Tooltip>
     );
   }
   return (
-    <Tooltip label={keys && (starting ? "Cancel" : "Stop")} shortcut={keys}>
+    <Tooltip label={keys && (starting ? t("Cancel") : t("Stop"))} shortcut={keys}>
       <Button
         variant={starting ? "secondary" : "danger"}
         size="lg"
@@ -107,7 +108,7 @@ function StartButton() {
         className={cn(START_WIDTH, !stopping && "[&_svg]:size-3.5 [&_svg]:fill-current")}
         onClick={onFirstClick(() => void stop())}
       >
-        {starting ? "Cancel" : stopping ? "Stopping" : "Stop"}
+        {starting ? t("Cancel") : stopping ? t("Stopping") : t("Stop")}
       </Button>
     </Tooltip>
   );

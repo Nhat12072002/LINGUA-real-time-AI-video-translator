@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { type Message, msg, sentences, t, tr } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { formatBytes, formatLatency, formatNumber } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
@@ -34,44 +35,66 @@ function Item({ name, title, value, working, isWarning }: ItemProps) {
       </dt>
       <dd className={cn("tabular-nums", isWarning ? "text-warning" : "text-ink-2")}>
         {value}
-        {working && <span className="sr-only"> working</span>}
+        {working && <span className="sr-only"> {t("working##this step is busy")}</span>}
       </dd>
     </div>
   );
 }
 
 const describe = (what: string, stage: StageLatency | undefined) =>
-  stage?.averageMs == null
-    ? `${what}. Nothing measured yet.`
-    : `${what}. Average ${formatLatency(stage.averageMs)}, last ${formatLatency(stage.lastMs)}. The slowest 5% took ${formatLatency(stage.p95Ms)} or longer.`;
+  sentences(
+    what,
+    stage?.averageMs == null
+      ? t("Nothing measured yet.")
+      : t("Average {average}, last {last}. The slowest 5% took {slowest} or longer.", {
+          average: formatLatency(stage.averageMs),
+          last: formatLatency(stage.lastMs),
+          slowest: formatLatency(stage.p95Ms),
+        }),
+  );
 
-const NETWORK: Record<NetworkState, string> = { not_needed: "Not needed", online: "Online", offline: "Offline" };
+const NETWORK: Record<NetworkState, Message> = {
+  not_needed: msg("Not needed"),
+  online: msg("Online"),
+  offline: msg("Offline"),
+};
 
 function Resources({ metrics }: { metrics: EngineMetrics | null }) {
   const waiting = metrics && metrics.waitingRecognition + metrics.waitingTranslation + metrics.waitingVoice;
   return (
     <>
       <Item
-        name="Waiting"
+        name={t("Waiting##lines in the queue")}
         value={waiting === null ? "–" : formatNumber(waiting)}
         title={
           metrics
-            ? `Lines in the queue: ${metrics.waitingRecognition} for recognition, ${metrics.waitingTranslation} for translation, ${metrics.waitingVoice} for the voice.`
-            : "Lines in the queue"
+            ? t(
+                "Lines in the queue: {recognition} for recognition, {translation} for translation, {voice} for the voice.",
+                {
+                  recognition: metrics.waitingRecognition,
+                  translation: metrics.waitingTranslation,
+                  voice: metrics.waitingVoice,
+                },
+              )
+            : t("Lines in the queue")
         }
       />
       <Dropped metrics={metrics} />
       <Item
-        name="Processor"
-        value={metrics ? `${Math.round(metrics.cpuPercent)}%` : "–"}
-        title="How much of the processor LINGUA uses, with all cores together"
+        name={t("Processor")}
+        value={metrics ? t("{percent}%", { percent: Math.round(metrics.cpuPercent) }) : "–"}
+        title={t("How much of the processor LINGUA uses, with all cores together")}
       />
-      <Item name="Memory" value={metrics ? formatBytes(metrics.memoryMb * 1_000_000) : "–"} title="Memory that LINGUA uses" />
       <Item
-        name="Internet"
-        value={metrics ? NETWORK[metrics.network] : "–"}
+        name={t("Memory")}
+        value={metrics ? formatBytes(metrics.memoryMb * 1_000_000) : "–"}
+        title={t("Memory that LINGUA uses")}
+      />
+      <Item
+        name={t("Internet")}
+        value={metrics ? tr(NETWORK[metrics.network]) : "–"}
         isWarning={metrics?.network === "offline"}
-        title="Only needed while a cloud service works for you"
+        title={t("Only needed while an online service works for you")}
       />
     </>
   );
@@ -81,10 +104,10 @@ function Dropped({ metrics }: { metrics: EngineMetrics | null }) {
   const count = metrics && metrics.droppedLines + metrics.droppedVoices;
   return (
     <Item
-      name="Skipped"
+      name={t("Skipped##lines")}
       value={count === null ? "–" : formatNumber(count)}
       isWarning={Boolean(count)}
-      title="Lines that LINGUA gave up, because this computer or a provider was too slow"
+      title={t("Lines that LINGUA gave up, because this computer or a provider was too slow")}
     />
   );
 }
@@ -99,56 +122,67 @@ export function Performance() {
   const { features } = status;
   const stage = (work: boolean) => (active ? work : undefined);
   return (
-    <dl aria-label="Performance" className="flex shrink-0 flex-wrap justify-between gap-x-4.5 gap-y-1 text-ink-3 text-xs">
+    <dl
+      aria-label={t("Performance")}
+      className="flex shrink-0 flex-wrap justify-between gap-x-4.5 gap-y-1 text-ink-3 text-xs"
+    >
       <div className="flex flex-wrap gap-x-4.5 gap-y-1">
         {running && (
-          <Item name="Speech" working={activity.hearingSpeech} title="Lights up while LINGUA hears somebody speak" />
+          <Item
+            name={t("Speech##somebody speaks")}
+            working={activity.hearingSpeech}
+            title={t("Lights up while LINGUA hears somebody speak")}
+          />
         )}
         <Item
-          name="Recognition"
+          name={t("Recognition")}
           value={formatLatency(metrics?.recognition.averageMs)}
           working={stage(activity.transcribing > 0)}
-          title={describe("Time to understand a line", metrics?.recognition)}
+          title={describe(t("Time to understand a line."), metrics?.recognition)}
         />
         {(features.translatedSubtitles || features.voice) && (
           <Item
-            name="Translation"
+            name={t("Translation")}
             value={formatLatency(metrics?.translation.averageMs)}
             working={stage(activity.translating > 0)}
-            title={describe("Time to translate a line", metrics?.translation)}
+            title={describe(t("Time to translate a line."), metrics?.translation)}
           />
         )}
         {features.voice && (
           <Item
-            name="Voice"
+            name={t("Voice")}
             value={formatLatency(metrics?.voice.averageMs)}
             working={stage(activity.generatingVoice > 0)}
-            title={describe("Time until the voice can start", metrics?.voice)}
+            title={describe(t("Time until the voice can start."), metrics?.voice)}
           />
         )}
         {features.voice && running && (
-          <Item name="Playing" working={activity.playingVoice} title="Lights up while LINGUA speaks" />
+          <Item
+            name={t("Playing##name of a lamp")}
+            working={activity.playingVoice}
+            title={t("Lights up while LINGUA speaks")}
+          />
         )}
         {hasLiveText && (
           <Item
-            name="Live text"
+            name={t("Live text")}
             value={formatLatency(metrics?.liveText.averageMs)}
-            title={describe("From a spoken word to its text", metrics?.liveText)}
+            title={describe(t("From a spoken word to its text."), metrics?.liveText)}
           />
         )}
         {/* Only the delay of a translation is measured. */}
         {features.translatedSubtitles && (
           <Item
-            name="Subtitle delay"
+            name={t("Subtitle delay")}
             value={formatLatency(metrics?.subtitleDelay.averageMs)}
-            title={describe("From the end of a sentence to its subtitle", metrics?.subtitleDelay)}
+            title={describe(t("From the end of a sentence to its subtitle."), metrics?.subtitleDelay)}
           />
         )}
         {features.voice && (
           <Item
-            name="Voice delay"
+            name={t("Voice delay")}
             value={formatLatency(metrics?.voiceDelay.averageMs)}
-            title={describe("From the end of a sentence to its voice", metrics?.voiceDelay)}
+            title={describe(t("From the end of a sentence to its voice."), metrics?.voiceDelay)}
           />
         )}
       </div>

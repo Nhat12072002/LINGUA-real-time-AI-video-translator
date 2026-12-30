@@ -1,4 +1,6 @@
 import { ExternalLink } from "@/components/ui/external-link";
+import { rich, sentenceGap, t, tr } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { cn } from "@/lib/cn";
 import { RULES_IN_SHORT, rulesOf } from "@/lib/model-rules";
 import type { LocalModel } from "@/types";
@@ -10,8 +12,12 @@ export function UseRules({ models, className }: { models: readonly LocalModel[];
   if (!rules) return null;
   return (
     <p className={cn("text-pretty text-ink-2 text-xs", className)}>
-      With the download of {model.name} you accept its <ExternalLink href={rules}>rules of use</ExternalLink>.{" "}
-      {RULES_IN_SHORT}
+      {rich("With the download of {name} you accept its {rules}.", {
+        name: fromBackend(model.name),
+        rules: <ExternalLink href={rules}>{t("rules of use")}</ExternalLink>,
+      })}
+      {sentenceGap()}
+      {tr(RULES_IN_SHORT)}
     </p>
   );
 }

@@ -662,6 +662,7 @@ async fn a_spoken_line_is_recognised_translated_spoken_and_stored() {
         include_speakers: false,
         include_timestamps: true,
         offset_ms: 0,
+        unnamed_speaker: "Speaker {number}".into(),
     };
     let file = app.render_export(page.sessions[0].id.clone(), options).await.unwrap();
     assert!(file.contains("-->") && file.contains("Tàu đến muộn."), "{file}");

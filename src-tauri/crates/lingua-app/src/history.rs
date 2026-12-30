@@ -71,9 +71,9 @@ impl App {
         Ok(export::render(&self.get_session(session_id).await?, &options))
     }
 
-    /// A good name for the file of an export.
-    pub async fn export_name(&self, session_id: String, options: &ExportOptions) -> AppResult<String> {
-        Ok(export::file_name(&self.get_session(session_id).await?.session, options.format))
+    /// A good name for the file of an export. The title comes from the page, which has it in the language of LINGUA.
+    pub async fn export_name(&self, session_id: String, title: &str, options: &ExportOptions) -> AppResult<String> {
+        Ok(export::file_name(title, self.get_session(session_id).await?.session.started_at, options.format))
     }
 
     /// Writes an export to the place the user has chosen.

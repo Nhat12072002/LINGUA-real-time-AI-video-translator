@@ -10,4 +10,8 @@ includeTimestamps: boolean,
 /**
  * Shifts every time, to line the file up with a video.
  */
-offsetMs: number, };
+offsetMs: number, 
+/**
+ * What a speaker without a name is called in the language of the interface, with `{number}` in it.
+ */
+unnamedSpeaker: string, };

@@ -12,7 +12,7 @@ if (!data) return <TranscriptSkeleton />;
 return (
   <>
     <TranscriptSearch search={search} />
-    <ExportDialog sessionId={sessionId} trigger={<Button icon={Download}>Export</Button>} />
+    <ExportDialog sessionId={sessionId} trigger={<Button icon={Download}>{t("Export")}</Button>} />
     <div className="min-h-0 flex-1">
       <StoredTranscript segments={data.segments} speakers={data.speakers} {...{ search, onChange, onSpeaker }} />
     </div>

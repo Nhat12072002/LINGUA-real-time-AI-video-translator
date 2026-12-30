@@ -104,4 +104,6 @@ pub struct ExportOptions {
     /// Shifts every time, to line the file up with a video.
     #[ts(type = "number")]
     pub offset_ms: i64,
+    /// What a speaker without a name is called in the language of the interface, with `{number}` in it.
+    pub unnamed_speaker: String,
 }

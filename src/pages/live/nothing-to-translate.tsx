@@ -5,6 +5,8 @@ import { languagesOf, nameSpoken } from "@/components/providers/language-support
 import { useConnection, useProvider } from "@/components/providers/services";
 import { isOriginalOnly, isSpeaking, isTargetLanguage } from "@/components/transcript/line";
 import { Button } from "@/components/ui/button";
+import { sentenceGap, sentences, t } from "@/i18n";
+import { inSentence } from "@/i18n/names";
 import { formatLanguage } from "@/lib/format";
 import { type Backend, useBackend } from "@/stores/backend";
 import { useSettings } from "@/stores/settings";
@@ -65,18 +67,23 @@ export function NothingToTranslate() {
 function Notice({ language }: { language: string }) {
   const languages = useBackend((backend) => backend.languages);
   const offer = useOffer(language);
+  const nameOf = (code: string) => inSentence(formatLanguage(code, languages));
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-3 rounded-lg border border-line bg-surface px-4 py-2.5">
       <Info className="size-4 shrink-0 text-ink-2" aria-hidden />
       <p role="status" className="min-w-0 flex-1 basis-72 text-pretty">
-        <span className="font-medium">This is already {formatLanguage(language, languages)}.</span>{" "}
+        <span className="font-medium">{t("This is already {language}.", { language: nameOf(language) })}</span>
+        {sentenceGap()}
         <span className="text-ink-2">
-          There is nothing to translate and nothing to speak.{offer === null && " Choose another language above."}
+          {sentences(
+            t("There is nothing to translate and nothing to speak."),
+            offer === null && t("Choose another language above."),
+          )}
         </span>
       </p>
       {offer !== null && (
         <Button size="sm" onClick={() => translateInto(offer)}>
-          Translate to {formatLanguage(offer, languages)}
+          {t("Translate to {language}", { language: nameOf(offer) })}
         </Button>
       )}
     </div>

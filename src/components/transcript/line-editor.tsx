@@ -4,15 +4,16 @@ import { ErrorNotice } from "@/components/ui/error-notice";
 import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/input";
 import { Kbd } from "@/components/ui/kbd";
+import { msg, t, tr } from "@/i18n";
 import { toAppError } from "@/lib/ipc";
 import type { AppError, SegmentPatch, TranscriptSegment } from "@/types";
 import { type LineDraft, useControls } from "./controls";
 import { isTargetLanguage } from "./line";
 
 const KEYS = [
-  ["Enter", "Save"],
-  ["Shift+Enter", "New row"],
-  ["Esc", "Cancel"],
+  ["Enter", msg("Save")],
+  ["Shift+Enter", msg("New row")],
+  ["Esc", msg("Cancel")],
 ] as const;
 
 /**
@@ -85,8 +86,14 @@ export function LineEditor({ line }: { line: TranscriptSegment }) {
   };
 
   return (
-    <div ref={box} role="group" aria-label="Edit line" onKeyDown={onKeyDown} className="flex flex-col gap-3 pt-1.5 pb-1">
-      <Field label="Original" error={tried && emptyOriginal ? "The original cannot be empty." : null}>
+    <div
+      ref={box}
+      role="group"
+      aria-label={t("Edit line")}
+      onKeyDown={onKeyDown}
+      className="flex flex-col gap-3 pt-1.5 pb-1"
+    >
+      <Field label={t("Original")} error={tried && emptyOriginal ? t("The original cannot be empty.") : null}>
         <Textarea
           value={original ?? line.originalText}
           onChange={(text) => change({ original: text })}
@@ -97,7 +104,10 @@ export function LineEditor({ line }: { line: TranscriptSegment }) {
         />
       </Field>
       {hasTranslation && (
-        <Field label="Translation" error={tried && emptyTranslation ? "The translation cannot be empty." : null}>
+        <Field
+          label={t("Translation##the translated text")}
+          error={tried && emptyTranslation ? t("The translation cannot be empty.") : null}
+        >
           <Textarea
             value={translation ?? line.translatedText ?? ""}
             onChange={(text) => change({ translation: text })}
@@ -111,15 +121,15 @@ export function LineEditor({ line }: { line: TranscriptSegment }) {
       {error && <ErrorNotice error={error} compact />}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" size="sm" busy={busy} onClick={() => void save()}>
-          Save
+          {t("Save")}
         </Button>
         <Button variant="ghost" size="sm" disabled={busy} onClick={() => controls.closeEditor(line.id)}>
-          Cancel
+          {t("Cancel")}
         </Button>
         <span className="ml-auto flex items-center gap-3 text-2xs text-ink-3">
           {KEYS.map(([keys, text]) => (
             <span key={keys} className="flex items-center gap-1.5">
-              <Kbd keys={keys} /> {text}
+              <Kbd keys={keys} /> {tr(text)}
             </span>
           ))}
         </span>

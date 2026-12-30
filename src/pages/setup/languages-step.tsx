@@ -3,6 +3,7 @@ import { LanguagePair } from "@/components/language-pair";
 import { SpokenLanguageNote } from "@/components/providers/detected-languages";
 import { DEFAULT_SUBTITLES } from "@/components/subtitles/appearance";
 import { SubtitleView } from "@/components/subtitles/SubtitleView";
+import { t } from "@/i18n";
 import { sampleLine } from "@/overlay/samples";
 import { useSettings } from "@/stores/settings";
 import "@/components/subtitles/stage.css";
@@ -33,8 +34,8 @@ export function LanguagesStep() {
       <div>
         {/* The two controls have names of their own. The gap is the button that swaps them. */}
         <div aria-hidden className="mb-1.5 flex gap-11.5 font-medium">
-          <span className="flex-1">The video speaks</span>
-          <span className="flex-1">I want to read</span>
+          <span className="flex-1">{t("The video speaks")}</span>
+          <span className="flex-1">{t("I want to read")}</span>
         </div>
         <LanguagePair />
         <SpokenLanguageNote />

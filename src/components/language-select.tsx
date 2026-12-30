@@ -1,5 +1,7 @@
 import { Star, WandSparkles } from "lucide-react";
 import { type KeyboardEvent, useMemo } from "react";
+import { msg, t } from "@/i18n";
+import { englishName, inSentence } from "@/i18n/names";
 import { cn } from "@/lib/cn";
 import { useBackend } from "@/stores/backend";
 import { updateSettings, useSettings } from "@/stores/settings";
@@ -16,7 +18,7 @@ export interface LanguageSelectProps {
   /** A LINGUA language code, or `null` for the choice described by `none`. */
   value: string | null;
   onChange: (code: string | null) => void;
-  /** Adds a first choice with the value `null`, for example `AUTO_DETECT`. */
+  /** Adds a first choice with the value `null`, for example "Auto detect". */
   none?: { label: string; detail?: string };
   /** Codes that can be chosen. The others stay visible as "Not supported". Leave it out when it is not known. */
   supported?: readonly string[];
@@ -25,8 +27,8 @@ export interface LanguageSelectProps {
   className?: string;
 }
 
-/** The `none` of a source language. */
-export const AUTO_DETECT = { label: "Auto detect", detail: "Recognises the language" };
+/** The texts of `none` for a source language. */
+export const AUTO_DETECT = { label: msg("Auto detect"), detail: msg("Recognises the language") };
 
 function toggleFavorite(code: string) {
   void updateSettings(({ general }) => {
@@ -67,9 +69,9 @@ export function LanguageSelect({
       return {
         value: language.code,
         label: language.name,
-        detail: off ? "Not supported" : language.nativeName === language.name ? undefined : language.nativeName,
+        detail: off ? t("Not supported") : language.nativeName === language.name ? undefined : language.nativeName,
         icon: <Flag country={language.flag} />,
-        keywords: [language.nativeName],
+        keywords: [language.nativeName, englishName(language.code) ?? ""],
         disabled: off,
         group,
       };
@@ -86,9 +88,9 @@ export function LanguageSelect({
     const first: ComboboxOption[] = none ? [{ ...none, value: NONE, icon: <WandSparkles /> }] : [];
     return [
       ...first,
-      ...pick(favorites, "Favourites"),
-      ...pick(recent, "Recent"),
-      ...pick([...byCode.keys()], "All languages"),
+      ...pick(favorites, t("Favourites")),
+      ...pick(recent, t("Recent")),
+      ...pick([...byCode.keys()], t("All languages")),
     ];
   }, [languages, favorites, recent, none, supported]);
 
@@ -106,23 +108,27 @@ export function LanguageSelect({
         if (next !== NONE) rememberLanguage(next);
         onChange(next === NONE ? null : next);
       }}
-      placeholder={value === null ? "Choose a language" : value}
-      searchLabel="Search languages"
-      emptyText="No language matches"
+      placeholder={value === null ? t("Choose a language") : value}
+      searchLabel={t("Search languages")}
+      emptyText={t("No language matches")}
       label={label}
       disabled={disabled}
       className={className}
       onListKeyDown={onListKeyDown}
       footer={
         <span className="flex items-center gap-2">
-          <Kbd keys="Ctrl+D" /> Add or remove a favourite
+          <Kbd keys="Ctrl+D" /> {t("Add or remove a favourite")}
         </span>
       }
       renderEnd={(option) =>
         option.value !== NONE && (
           <>
             <span className="font-mono text-2xs text-ink-3">{option.value}</span>
-            <LanguageStar name={option.label} active={favorites.includes(option.value)} code={option.value} />
+            <LanguageStar
+              name={inSentence(option.label)}
+              active={favorites.includes(option.value)}
+              code={option.value}
+            />
           </>
         )
       }
@@ -136,7 +142,7 @@ function LanguageStar({ name, code, active }: { name: string; code: string; acti
     <button
       type="button"
       tabIndex={-1}
-      aria-label={active ? `Remove ${name} from favourites` : `Add ${name} to favourites`}
+      aria-label={active ? t("Remove {language} from favourites", { language: name }) : t("Add {language} to favourites", { language: name })}
       aria-pressed={active}
       onClick={(event) => {
         // The row around the star would choose the language.

@@ -2,6 +2,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AArrowDown, AArrowUp, CircleAlert, EyeOff, Lock, LockOpen } from "lucide-react";
 import { type MouseEvent, type PointerEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { SubtitleView } from "@/components/subtitles/SubtitleView";
+import { rich, sentences, t, useInterfaceLanguage } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { onFirstClick } from "@/lib/click";
 import { ipc } from "@/lib/ipc";
 import { useMouseArea } from "./useMouseArea";
@@ -12,7 +14,8 @@ type Model = NonNullable<ReturnType<typeof useOverlay>>;
 
 export function Overlay() {
   const model = useOverlay();
-  return model && <OverlayWindow {...model} />;
+  const language = useInterfaceLanguage();
+  return model && <OverlayWindow key={language} {...model} />;
 }
 
 function OverlayWindow({ settings, lines, problem, goodbye, sayGoodbye, stay, applySettings }: Model) {
@@ -61,29 +64,29 @@ function OverlayWindow({ settings, lines, problem, goodbye, sayGoodbye, stay, ap
       ) : (
         <p className="overlay-problem" role="alert">
           <CircleAlert aria-hidden />
-          <span>LINGUA has stopped. {problem}</span>
+          <span>{sentences(t("LINGUA has stopped."), fromBackend(problem))}</span>
         </p>
       )}
       {!fixed && (
         <>
           <div className="overlay-frame" />
           {mouse.active && (
-            <div className="overlay-tools" role="toolbar" aria-label="Subtitle overlay">
-              <ToolButton label="Smaller text" onClick={size.smaller} disabled={!size.canShrink}>
+            <div className="overlay-tools" role="toolbar" aria-label={t("Subtitle window")}>
+              <ToolButton label={t("Smaller text")} onClick={size.smaller} disabled={!size.canShrink}>
                 <AArrowDown />
               </ToolButton>
-              <output className="overlay-size" aria-label="Text size">
+              <output className="overlay-size" aria-label={t("Text size")}>
                 {size.fontSize}
               </output>
-              <ToolButton label="Larger text" onClick={size.larger} disabled={!size.canGrow}>
+              <ToolButton label={t("Larger text")} onClick={size.larger} disabled={!size.canGrow}>
                 <AArrowUp />
               </ToolButton>
               <span className="overlay-divider" />
-              <ToolButton label="Lock position" onClick={() => setLocked(true)}>
+              <ToolButton label={t("Lock position")} onClick={() => setLocked(true)}>
                 <Lock />
               </ToolButton>
               {/* It appears where "Unlock position" has been, under the mouse. */}
-              <ToolButton label="Hide subtitles" onClick={onFirstClick(sayGoodbye)}>
+              <ToolButton label={t("Hide subtitles")} onClick={onFirstClick(sayGoodbye)}>
                 <EyeOff />
               </ToolButton>
             </div>
@@ -95,7 +98,7 @@ function OverlayWindow({ settings, lines, problem, goodbye, sayGoodbye, stay, ap
       )}
       {locked && !goodbye && !clickThrough && mouse.active && (
         <div className="overlay-tools">
-          <ToolButton label="Unlock position" onClick={() => setLocked(false)}>
+          <ToolButton label={t("Unlock position")} onClick={() => setLocked(false)}>
             <LockOpen />
           </ToolButton>
         </div>
@@ -110,19 +113,14 @@ function Goodbye({ keys, onMove, onUndo }: { keys: string; onMove: () => void; o
     <div className="overlay-goodbye" onPointerMove={onMove} onPointerDown={onMove}>
       <EyeOff aria-hidden />
       <p role="status">
-        Subtitles are hidden.{" "}
-        {keys ? (
-          <>
-            <kbd>{keys}</kbd> brings them back.
-          </>
-        ) : (
-          "Switch them on again in LINGUA, under Live Translator."
-        )}
+        {keys
+          ? rich("Subtitles are hidden. {keys} brings them back.", { keys: <kbd>{keys}</kbd> })
+          : t("Subtitles are hidden. Switch them on again in LINGUA, under Live Translator.")}
       </p>
       {/* In a small window it appears close to the mouse, which may be in the middle of a double click. */}
       {onUndo && (
         <button type="button" onClick={onFirstClick(onUndo)}>
-          Undo
+          {t("Undo")}
         </button>
       )}
     </div>

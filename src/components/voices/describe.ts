@@ -1,25 +1,40 @@
 /** Turns the facts of a voice into words. What a provider does not document is left out. */
 import { useMemo } from "react";
+import { type Message, msg, tr } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { useBackend } from "@/stores/backend";
 import { useSettings } from "@/stores/settings";
 import { useAutomaticVoice, useVoice } from "@/stores/voices";
 import type { Connection, Gender, ServiceDescriptor, Voice, VoiceRef } from "@/types";
 
-const GENDERS: Record<Gender, string | null> = { female: "Female", male: "Male", neutral: "Neutral", unknown: null };
-const AGES: Record<string, string> = { young: "Young", "middle-aged": "Middle-aged", old: "Older" };
+const GENDERS: Record<Gender, Message | null> = {
+  female: msg("Female"),
+  male: msg("Male"),
+  neutral: msg("Neutral"),
+  unknown: null,
+};
+const AGES: Record<string, Message> = { young: msg("Young"), "middle-aged": msg("Middle-aged"), old: msg("Older") };
 
-/** "customer-service" becomes "Customer service". */
+/** "customer-service" becomes "Customer service". A trait or style that LINGUA knows is translated. */
 export function toWords(text: string): string {
-  const words = text.replace(/[-_]+/g, " ").trim();
+  const known = fromBackend(text);
+  const words = known === text ? text.replace(/[-_]+/g, " ").trim() : known;
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export const genderName = (gender: Gender) => GENDERS[gender];
-export const ageName = (age: string) => AGES[age] ?? toWords(age);
+export function genderName(gender: Gender): string | null {
+  const name = GENDERS[gender];
+  return name && tr(name);
+}
+
+export function ageName(age: string): string {
+  const name = AGES[age];
+  return name ? tr(name) : toWords(age);
+}
 
 /** Gender, age and accent, for example `["Female", "Young", "Northern"]`. */
 export const voiceFacts = ({ gender, age, accent }: Voice): string[] =>
-  [genderName(gender), age && ageName(age), accent].flatMap((fact) => fact || []);
+  [genderName(gender), age && ageName(age), fromBackend(accent)].flatMap((fact) => fact || []);
 
 /** Languages in words, the wanted one first. An empty list means every language of the model. */
 export function useLanguageNames({ languages }: Pick<Voice, "languages">, first: string): string[] {

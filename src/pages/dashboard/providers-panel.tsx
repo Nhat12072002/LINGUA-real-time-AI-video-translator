@@ -1,8 +1,10 @@
 import { describeState, type StateWords } from "@/components/providers/connection-state";
 import { ProviderMark } from "@/components/providers/provider-mark";
-import { capitalize, chosenService, nameJobs, SERVICE_WORDS } from "@/components/providers/services";
+import { capitalize, chosenService, connectionName, JOB_WORDS, nameJobs } from "@/components/providers/services";
 import { StatusDot } from "@/components/ui/badge";
 import { Panel } from "@/components/ui/panel";
+import { plural, t } from "@/i18n";
+import { fromBackend } from "@/i18n/backend";
 import { cn } from "@/lib/cn";
 import { useBackend } from "@/stores/backend";
 import { navigate } from "@/stores/router";
@@ -29,9 +31,9 @@ export function ProvidersPanel() {
     .filter((entry) => entry.jobs.length > 0 || !entry.connection.builtin);
   return (
     <Panel
-      title="Providers"
+      title={t("Providers")}
       padded={false}
-      actions={<More label="Manage" to={{ page: "settings", section: "translation" }} />}
+      actions={<More label={t("Manage")} to={{ page: "settings", section: "translation" }} />}
     >
       <ul className="p-1.5">
         {shown.map((entry) => (
@@ -51,14 +53,19 @@ function useWords(connection: Connection, jobs: readonly ServiceKind[]): Pick<St
   // The session goes on without it, whatever the last check said.
   const missing = running ? jobs.filter((service) => engine[service] === null) : [];
   if (missing.length > 0) {
-    const label = missing.length < jobs.length ? `${capitalize(nameJobs(missing))} not available` : "Not available";
+    const label =
+      missing.length < jobs.length
+        ? plural(missing.length, "{jobs} not available", "{jobs} not available", {
+            jobs: capitalize(nameJobs(missing)),
+          })
+        : t("Not available");
     return { tone: "neutral", label, detail: null };
   }
   const states = jobs.flatMap((service) => status?.[service] ?? []);
   if (states.length > 0 && states.every((state) => state.provider?.connectionId === connection.id)) {
     const problem = states.find((state) => !state.ready);
-    if (problem) return { tone: "warning", label: "Not ready", detail: problem.problem?.message ?? null };
-    return { tone: "success", label: "Ready", detail: null };
+    if (problem) return { tone: "warning", label: t("Not ready"), detail: fromBackend(problem.problem?.message) };
+    return { tone: "success", label: t("Ready"), detail: null };
   }
   const { tone, label, detail } = describeState(connection);
   return { tone: tone === "accent" || tone === "teal" ? "neutral" : tone, label, detail };
@@ -67,7 +74,7 @@ function useWords(connection: Connection, jobs: readonly ServiceKind[]): Pick<St
 function Row({ connection, jobs }: { connection: Connection; jobs: readonly ServiceKind[] }) {
   const { tone, label, detail } = useWords(connection, jobs);
   const [first] = jobs;
-  const section = first ? SERVICE_WORDS[first].section : "translation";
+  const section = first ? JOB_WORDS[first].section : "translation";
   return (
     <li>
       <button
@@ -78,8 +85,10 @@ function Row({ connection, jobs }: { connection: Connection; jobs: readonly Serv
       >
         <ProviderMark kind={connection.kind} name={connection.name} className="size-8" />
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{connection.name}</span>
-          <span className="block truncate text-ink-3 text-xs">{jobs.length > 0 ? capitalize(nameJobs(jobs)) : "Not in use"}</span>
+          <span className="block truncate font-medium">{connectionName(connection)}</span>
+          <span className="block text-pretty text-ink-3 text-xs">
+            {jobs.length > 0 ? capitalize(nameJobs(jobs)) : t("Not in use")}
+          </span>
         </span>
         <span className={cn("flex shrink-0 items-center gap-1.5 text-xs", TEXT[tone])}>
           <StatusDot tone={tone} className="size-1.5" />

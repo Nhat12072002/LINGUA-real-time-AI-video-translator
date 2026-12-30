@@ -1,4 +1,5 @@
 /** The choices for the look of subtitles: fonts, weights, limits and presets. */
+import { type Message, msg } from "@/i18n";
 import type { SubtitleSettings } from "@/types";
 
 /** The same values as in the backend. A test compares them. */
@@ -26,7 +27,7 @@ export const FONT_SIZE = { min: 14, max: 96 };
 
 export interface SubtitleFont {
   family: string;
-  description: string;
+  description: Message;
   /** What the font files really contain. The browser would draw any other weight with one of these. */
   weights: readonly number[];
 }
@@ -36,24 +37,24 @@ export interface SubtitleFont {
  * Arial Black lack some of them, and the letters that are missing would come from another font.
  */
 export const FONTS: readonly SubtitleFont[] = [
-  { family: "Be Vietnam Pro", description: "Comes with LINGUA", weights: [300, 400, 500, 600, 700, 800, 900] },
-  { family: "Segoe UI", description: "The font of Windows", weights: [300, 400, 600, 700, 900] },
-  { family: "Arial", description: "Neutral and familiar", weights: [400, 700] },
-  { family: "Verdana", description: "Wide, clear from far away", weights: [400, 700] },
-  { family: "Tahoma", description: "Narrow, for long lines", weights: [400, 700] },
-  { family: "Calibri", description: "Soft and compact", weights: [300, 400, 700] },
-  { family: "Cambria", description: "With serifs, sturdy", weights: [400, 700] },
-  { family: "Times New Roman", description: "With serifs, like a book", weights: [400, 700] },
+  { family: "Be Vietnam Pro", description: msg("Comes with LINGUA"), weights: [300, 400, 500, 600, 700, 800, 900] },
+  { family: "Segoe UI", description: msg("The font of Windows"), weights: [300, 400, 600, 700, 900] },
+  { family: "Arial", description: msg("Neutral and familiar"), weights: [400, 700] },
+  { family: "Verdana", description: msg("Wide, clear from far away"), weights: [400, 700] },
+  { family: "Tahoma", description: msg("Narrow, for long lines"), weights: [400, 700] },
+  { family: "Calibri", description: msg("Soft and compact"), weights: [300, 400, 700] },
+  { family: "Cambria", description: msg("With serifs, sturdy"), weights: [400, 700] },
+  { family: "Times New Roman", description: msg("With serifs, like a book"), weights: [400, 700] },
 ];
 
-export const WEIGHT_NAMES: Readonly<Record<number, string>> = {
-  300: "Light",
-  400: "Regular",
-  500: "Medium",
-  600: "Semibold",
-  700: "Bold",
-  800: "Extra bold",
-  900: "Black",
+export const WEIGHT_NAMES: Readonly<Record<number, Message>> = {
+  300: msg("Light##the weight of a font"),
+  400: msg("Regular"),
+  500: msg("Medium"),
+  600: msg("Semibold"),
+  700: msg("Bold"),
+  800: msg("Extra bold"),
+  900: msg("Black"),
 };
 
 /** A font from an older version or from another computer keeps working. It is only not known. */
@@ -96,7 +97,7 @@ export const lookOf = (settings: SubtitleSettings): Look => ({
 
 export interface SubtitlePreset {
   id: string;
-  name: string;
+  name: Message;
   /** Size, place and timing are not part of it, because they depend on the screen and the reader. */
   look: Look;
 }
@@ -104,7 +105,7 @@ export interface SubtitlePreset {
 export const PRESETS: readonly SubtitlePreset[] = [
   {
     id: "classic",
-    name: "Classic",
+    name: msg("Classic"),
     look: {
       fontFamily: "Be Vietnam Pro",
       fontWeight: 600,
@@ -118,7 +119,7 @@ export const PRESETS: readonly SubtitlePreset[] = [
   },
   {
     id: "cinema",
-    name: "Cinema",
+    name: msg("Cinema"),
     look: {
       fontFamily: "Be Vietnam Pro",
       fontWeight: 600,
@@ -132,7 +133,7 @@ export const PRESETS: readonly SubtitlePreset[] = [
   },
   {
     id: "high-contrast",
-    name: "High contrast",
+    name: msg("High contrast"),
     look: {
       fontFamily: "Arial",
       fontWeight: 700,
@@ -146,7 +147,7 @@ export const PRESETS: readonly SubtitlePreset[] = [
   },
   {
     id: "glass",
-    name: "Glass",
+    name: msg("Glass"),
     look: {
       fontFamily: "Segoe UI",
       fontWeight: 600,
@@ -160,7 +161,7 @@ export const PRESETS: readonly SubtitlePreset[] = [
   },
   {
     id: "minimal",
-    name: "Minimal",
+    name: msg("Minimal"),
     look: {
       fontFamily: "Be Vietnam Pro",
       fontWeight: 500,

@@ -48,6 +48,27 @@
   --speaker-6: #c8c26f;
   --speaker-7: #5ed1de;
   --speaker-8: #faa498;
+
+  /* The height of a line in the titles of pages. */
+  --title-line: 34px;
+}
+
+/* The same character looks different in Chinese, Japanese and Korean, so each language names its font first. */
+:root:lang(zh-Hans) {
+  --font-sans: "Inter Variable", "Microsoft YaHei UI", "Segoe UI", sans-serif;
+}
+
+:root:lang(zh-Hant) {
+  --font-sans: "Inter Variable", "Microsoft JhengHei UI", "Segoe UI", sans-serif;
+}
+
+:root:lang(ko) {
+  --font-sans: "Inter Variable", "Malgun Gothic", "Segoe UI", sans-serif;
+}
+
+/* The signs above the line of Devanagari are high. In a lower line a title would lose their upper end. */
+:root:lang(hi) {
+  --title-line: 42px;
 }
 
 :root[data-theme="light"] {
@@ -153,7 +174,7 @@
   --text-xl: 20px;
   --text-xl--line-height: 28px;
   --text-2xl: 26px;
-  --text-2xl--line-height: 34px;
+  --text-2xl--line-height: var(--title-line);
 
   --radius-sm: 5px;
   --radius-md: 8px;

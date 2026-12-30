@@ -2,7 +2,7 @@
 
 LINGUA uses models as their makers publish them. A script in this folder describes every exception, so that everybody can check it and make it again.
 
-## `nemotron_encoder.py`: instant text with less than half of the work
+## `nemotron_encoder.py`: live text with less than half of the work
 
 Nemotron 3.5 ASR Streaming listens in chunks of 320 ms. Its encoder does nearly all of the work, and the public export repeats much of it for every chunk. The script writes another graph for the same calculation:
 

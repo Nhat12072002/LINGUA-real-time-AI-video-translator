@@ -36,7 +36,7 @@ Every control takes `value` and `onChange(value)`, never an event. Inside `Field
 | `Spinner` | Short waiting without a known size |
 | `EmptyState` | Instead of an empty list: why it is empty, and what to do |
 | `ExternalLink` | A page of a provider or a model, opened in the browser |
-| `ErrorNotice` | An `AppError` in its place, with "Try again" or the way to the solution |
+| `ErrorNotice` | An `AppError` in its place, with "Try again" or the way to the solution. It translates the texts of the backend |
 | `Kbd` | `<Kbd keys="Ctrl+Shift+S"/>` |
 | `ColorField` | Colour as `#RRGGBB`, with `presets` |
 | `Toaster` | Mounted once by the application. Use `showError` and `showSuccess` |
@@ -73,4 +73,4 @@ The setup page ends with `updateSection("general", { setupDone: true })` and `re
 - **Dialogue**: `<p lang={code} dir="auto" className="select-text">`. `lang` chooses the right font for Chinese and Japanese, `dir` handles Arabic. Text that a user would copy gets `select-text`.
 - **Numbers that change** get `tabular-nums`. A missing measurement is `–` (`formatLatency(null)`), never zero.
 - **Motion**: `duration-150 ease-out` for colours, nothing longer than 200 ms.
-- **Words**: English, sentence case, no exclamation marks. A button says what it does: "Delete session", not "OK".
+- **Words**: English, sentence case, no exclamation marks. A button says what it does: "Delete session", not "OK". Every text goes through `t` from `@/i18n`, and a component gets its labels translated.

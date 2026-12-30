@@ -1,5 +1,6 @@
 import { GlossaryDialog } from "@/components/glossary/glossary-dialog";
 import { ConfirmDialog } from "@/components/ui/dialog";
+import { t } from "@/i18n";
 import { showNotice } from "@/lib/notify";
 import type { SpeakerProfile } from "@/types";
 import { useControls, useListState } from "./controls";
@@ -29,8 +30,10 @@ export function LineDialogs({ speakers, onClosed }: { speakers: readonly Speaker
           draft={dialog.draft}
           onSaved={(_, hasEffect) =>
             showNotice(
-              { level: "success", title: "Added to the glossary", message: null, code: null },
-              hasEffect && canRetranslate(line) ? { label: "Translate line again", onClick: () => controls.retranslate(line) } : undefined,
+              { level: "success", title: t("Added to the glossary"), message: null, code: null },
+              hasEffect && canRetranslate(line)
+                ? { label: t("Translate line again"), onClick: () => controls.retranslate(line) }
+                : undefined,
             )
           }
         />
@@ -40,9 +43,9 @@ export function LineDialogs({ speakers, onClosed }: { speakers: readonly Speaker
         <ConfirmDialog
           open
           onOpenChange={(open) => !open && close()}
-          title="Replace your translation?"
-          description="You have written this translation yourself. A new one takes its place, and yours is lost."
-          confirmLabel="Translate again"
+          title={t("Replace your translation?")}
+          description={t("You have written this translation yourself. A new one takes its place, and yours is lost.")}
+          confirmLabel={t("Translate again")}
           onConfirm={() => void controls.translate(line)}
         />
       );

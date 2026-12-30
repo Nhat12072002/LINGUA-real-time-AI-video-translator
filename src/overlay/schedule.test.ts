@@ -79,11 +79,10 @@ describe("which texts are shown", () => {
     expect(shown(schedule, TRANSLATION, 100)).toEqual(["Bản dịch 1"]);
   });
 
-  it("names the speaker", () => {
+  it("knows who speaks", () => {
     const speaker = { id: "a", number: 2, name: null } as SpeakerProfile;
     const schedule = play([0, translated(1, { speakerId: "a" })]);
-    expect(look(schedule, DUAL, 0, {}, [speaker]).lines[0]?.speaker).toBe("Speaker 2");
-    expect(look(schedule, DUAL, 0, {}, [{ ...speaker, name: "Anna" }]).lines[0]?.speaker).toBe("Anna");
+    expect(look(schedule, DUAL, 0, {}, [{ ...speaker, id: "b" }, speaker]).lines[0]?.speaker).toBe(speaker);
     expect(look(schedule, DUAL, 0).lines[0]?.speaker).toBeNull();
   });
 });

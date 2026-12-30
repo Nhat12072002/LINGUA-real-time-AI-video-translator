@@ -49,7 +49,7 @@ function remove<T extends { id: string }>(list: T[], id: string) {
 
 /** The first lines of a file, in the formats of the backend but without its rules for long and overlapping lines. */
 function renderExport(options: Args): string {
-  const { format, content, includeSpeakers, includeTimestamps, offsetMs } = options;
+  const { format, content, includeSpeakers, includeTimestamps, offsetMs, unnamedSpeaker } = options;
   const time = (ms: number, sign: string) => {
     const [clock, rest] = new Date(Math.max(0, ms + Number(offsetMs))).toISOString().slice(11, 23).split(".");
     return `${clock}${sign}${rest}`;
@@ -57,7 +57,8 @@ function renderExport(options: Args): string {
   const cues = data.liveLines.slice(0, 10).map((line, index) => {
     const texts = [content !== "original" && line.translatedText, content !== "translated" && line.originalText].filter(Boolean);
     const speaker = data.speakers.find(({ id }) => id === line.speakerId);
-    const body = `${includeSpeakers && speaker ? `${speaker.name ?? `Speaker ${speaker.number}`}: ` : ""}${texts.join("\n")}\n`;
+    const unnamed = String(unnamedSpeaker).replace("{number}", String(speaker?.number));
+    const body = `${includeSpeakers && speaker ? `${speaker.name ?? unnamed}: ` : ""}${texts.join("\n")}\n`;
     if (format === "txt") return `${includeTimestamps ? `[${time(line.startMs, ".").slice(0, 8)}] ` : ""}${body}`;
     const sign = format === "srt" ? "," : ".";
     return `${format === "srt" ? `${index + 1}\n` : ""}${time(line.startMs, sign)} --> ${time(line.endMs, sign)}\n${body}`;
@@ -79,10 +80,11 @@ function levelsAt(time: number) {
 
 const SILENCE = { peak: 0, rms: 0, speech: false, bars: [0, 0, 0, 0, 0] };
 
-export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
+export function installPreviewBackend(scenario: Scenario, theme: Theme | null, language: string | null) {
   const first = usedBootstrap();
   Object.assign(first, scenario.state?.(first));
   if (theme) first.settings.general.theme = theme;
+  first.settings.general.interfaceLanguage = language;
 
   let settings: Settings = first.settings;
   let status: EngineStatus = first.status;
@@ -149,7 +151,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
 
   async function start(): Promise<EngineStatus> {
     const sessionId = newId();
-    setStatus(exampleStatus("starting", { sessionId, detail: "Loading the speech model" }));
+    setStatus(exampleStatus("starting", { sessionId, detail: "Getting everything ready" }));
     await pause(900);
     if (status.sessionId !== sessionId) throw appError("cancelled", "The start was cancelled.");
     startLevels();
@@ -174,7 +176,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
       }
       if (!isMissing(id)) return { ...state, optionalModels: extra };
       const name = data.localModels.find((model) => model.id === id)?.name ?? id;
-      const problem = appError("model_not_installed", `${name} is not installed.`, "Download it in the setup.");
+      const problem = appError("model_not_installed", `${name} is not installed.`);
       return { ...state, ready: false, problem, missingModels: [id], optionalModels: extra };
     };
     const { recognition, translation, dubbing } = settings;
@@ -415,6 +417,7 @@ export function installPreviewBackend(scenario: Scenario, theme: Theme | null) {
     delete_glossary_entry: (args) => remove(glossary, text(args, "id")),
 
     pause_shortcuts: () => null,
+    set_tray_texts: () => null,
     reset_overlay_position: () => null,
     set_overlay_locked: () => null,
     hide_overlay: () => null,

@@ -240,15 +240,17 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 | `update_speaker` | `id`, `patch: SpeakerPatch` | `SpeakerProfile` |
 | `add_speaker` | `sessionId`, `name` | `SpeakerProfile` |
 | `render_export` | `sessionId`, `options: ExportOptions` | `string` |
-| `export_session` | `sessionId`, `options: ExportOptions` | path, or `null` when cancelled |
+| `export_session` | `sessionId`, `options: ExportOptions`, `kind` (name of the format in the window that asks for a file name) | path, or `null` when cancelled |
 | `statistics` | | `UsageStatistics` |
 | `list_glossary` | | `GlossaryEntry[]` |
 | `save_glossary_entry` | `input: GlossaryInput` | `GlossaryEntry` |
 | `delete_glossary_entry` | `id` | |
+| `set_tray_texts` | `texts: TrayTexts` | |
 | `pause_shortcuts` | `paused` | |
 | `reset_overlay_position` | | |
 | `set_overlay_locked` | `locked` | |
 | `hide_overlay` | | |
+| `set_overlay_goodbye` | `goodbye: boolean` | |
 | `set_overlay_mouse_area` | `area: MouseArea \| null` | |
 | `open_folder` | `folder: "data" \| "models" \| "logs"` | |
 | `open_url` | `url` | |
@@ -257,11 +259,13 @@ Arguments use camelCase in TypeScript and snake_case in Rust. Every command retu
 - `test_connection` works before a connection is saved. With an `id` and without a key it uses the stored key.
 - A stored key goes only to the address it was entered for: the same scheme, host and port. When `save_connection` gets another address and no key, the old key is deleted. An empty `apiKey` deletes it too.
 - `preview_voice` and `speak_segment` play through their own small player. While a session runs, its voice waits until the sample is over.
+- `set_tray_texts` names the entries of the menu beside the clock. Only the interface knows the translations.
 - `pause_shortcuts` is for the field that records new keys: known ones would do their work instead of reaching the page.
 - `open_url` accepts only the addresses that LINGUA itself shows: pages of the providers and the models, and the speech settings of Windows. Explorer opens them. A browser that LINGUA starts would be one of its child processes, and LINGUA does not listen to those.
 - `hide_overlay` switches the subtitles off while a session runs. Without a session it only closes the window, so the next session shows subtitles again. The shortcut for the window follows the same rule. Without a session it shows the window for a few seconds, or closes it again.
+- After a click on the eye, the window says for 6 seconds which keys bring the subtitles back, and only then calls `hide_overlay`. Meanwhile it has reported `set_overlay_goodbye(true)`: the shortcut then sends `lingua:stay` to the window, and the subtitles stay.
 - `set_overlay_mouse_area` names the part of the subtitle window that needs the mouse. Everywhere else the mouse reaches the video below.
-- The overlay window may call only `bootstrap`, `update_settings` (only the section `subtitles`), `set_overlay_locked`, `hide_overlay` and `set_overlay_mouse_area`.
+- The overlay window may call only `bootstrap`, `update_settings` (only the section `subtitles`), `set_overlay_locked`, `hide_overlay`, `set_overlay_goodbye` and `set_overlay_mouse_area`.
 
 ## Interface
 
@@ -273,6 +277,7 @@ src/
   components/ui/  building blocks: button, dialog, select, slider
   components/     parts shared by several pages
   stores/         Zustand stores filled by events, the start and the router
+  i18n/           the texts of LINGUA in 16 languages
   lib/            IPC client, formatting
   types/bindings/ generated from Rust, never edited by hand
 ```
@@ -280,6 +285,8 @@ src/
 - The stores mirror the backend. A component never keeps a second copy of backend state.
 - Settings are saved section by section. The interface shows a change at once and takes it back if saving fails.
 - The transcript is virtualised, and the meters draw on a canvas, so a long session does not slow the interface down.
+- The English text in the source is the key of every translation (`t("Delete the session")`). The file of a language is loaded when it is chosen, and a change draws the whole window again, so no component has to listen for it.
+- The backend writes English. `i18n/backend.json` lists its sentences with a name in braces where something is put in, and the interface translates them at the moment it draws them. A test compares the list with the Rust source.
 
 ## Decisions
 
@@ -292,4 +299,5 @@ src/
 | The proxy is looked up for every new connection, and never used for this computer | A proxy that is switched on or off counts at once, and what belongs to this computer does not leave it. |
 | Settings are JSON per section | A new field needs no migration, and an old file still loads. |
 | Speed, pitch and volume are LINGUA's own | They work with every voice, and catching up needs them anyway. |
+| The backend writes English, and the interface translates | All translations are in one place, a change of the language needs no restart, and everybody can read a log. |
 | The engine knows only traits | It is tested without a sound card, a network or a model. |

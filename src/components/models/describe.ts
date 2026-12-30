@@ -1,4 +1,5 @@
 /** Turns download progress into sentences and sums. */
+import { type Message, msg, t } from "@/i18n";
 import { formatBytes, formatDuration, formatSpeed } from "@/lib/format";
 import type { DownloadProgress, LocalModel, LocalModelKind } from "@/types";
 import { isActive } from "./store";
@@ -6,28 +7,29 @@ import { isActive } from "./store";
 const MINUTE = 60_000;
 
 /** The job of a kind of model, as a person would call it. */
-export const MODEL_JOBS: Record<LocalModelKind, string> = {
-  recognition: "Speech recognition",
-  instant_text: "Instant text",
-  translation: "Translation",
-  quick_translation: "Quick translation",
-  voice: "Voices",
-  speaker_identification: "Telling speakers apart",
+export const MODEL_JOBS: Record<LocalModelKind, Message> = {
+  recognition: msg("Speech recognition"),
+  instant_text: msg("Live text"),
+  translation: msg("Translation"),
+  quick_translation: msg("Quick translation"),
+  voice: msg("Voices"),
+  speaker_identification: msg("Telling speakers apart"),
 };
 
 /** What a model adds when LINGUA works without it. */
-export const EXTRAS: Partial<Record<LocalModelKind, string>> = {
-  instant_text: "Shows words while they are spoken",
-  quick_translation: "Translates before a sentence has ended",
-  voice: "Speaks the translation nearly at once",
-  speaker_identification: "Gives every speaker a colour and a voice",
+export const EXTRAS: Partial<Record<LocalModelKind, Message>> = {
+  instant_text: msg("Shows words while they are spoken"),
+  quick_translation: msg("Translates before a sentence has ended"),
+  voice: msg("Speaks the translation nearly at once"),
+  speaker_identification: msg("Gives every speaker a colour and a voice"),
 };
 
 /** Full minutes, because a countdown of seconds would jump with every change of the speed. */
 export function formatRemaining(bytes: number, bytesPerSecond: number): string | null {
   if (bytesPerSecond <= 0) return null;
   const ms = (bytes / bytesPerSecond) * 1000;
-  return ms < MINUTE ? "Less than a minute left" : `About ${formatDuration(Math.ceil(ms / MINUTE) * MINUTE)} left`;
+  if (ms < MINUTE) return t("Less than a minute left");
+  return t("About {time} left", { time: formatDuration(Math.ceil(ms / MINUTE) * MINUTE) });
 }
 
 /** Whether a model can work with a language. An empty list stands for all of them, `null` for one that is detected. */
@@ -39,24 +41,24 @@ const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(" · ")
 export function describeDownload({ state, downloadedBytes, totalBytes, bytesPerSecond }: DownloadProgress): string {
   switch (state) {
     case "queued":
-      return "Waiting to start";
+      return t("Waiting to start");
     case "downloading":
-      if (bytesPerSecond === 0 && downloadedBytes === 0) return "Starting";
+      if (bytesPerSecond === 0 && downloadedBytes === 0) return t("Starting");
       return join(
-        `${formatBytes(downloadedBytes)} of ${formatBytes(totalBytes)}`,
+        t("{loaded} of {total}", { loaded: formatBytes(downloadedBytes), total: formatBytes(totalBytes) }),
         bytesPerSecond > 0 ? formatSpeed(bytesPerSecond) : null,
         formatRemaining(totalBytes - downloadedBytes, bytesPerSecond),
       );
     case "verifying":
-      return "Checking the files";
+      return t("Checking the files");
     case "unpacking":
-      return "Unpacking";
+      return t("Unpacking");
     case "installed":
-      return "Installed";
+      return t("Installed");
     case "cancelled":
-      return "Cancelled";
+      return t("Cancelled");
     case "failed":
-      return "The download failed";
+      return t("The download failed");
   }
 }
 

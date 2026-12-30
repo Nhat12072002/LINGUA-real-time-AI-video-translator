@@ -235,7 +235,7 @@ it.each([
   const settings = defaultSettings();
   settings.privacy.saveHistory = false;
   await openHistory(count, { state: { settings, segments: [exampleLine({ sessionId: "last" })] } });
-  expect(await screen.findByText(/stays in the studio until the next (one|session) starts or LINGUA is closed/)).toBeVisible();
+  expect(await screen.findByText(/stays in the studio until the next (one|session) starts or you quit LINGUA/)).toBeVisible();
 });
 
 it("says when a session is gone, and when the history cannot be read", async () => {

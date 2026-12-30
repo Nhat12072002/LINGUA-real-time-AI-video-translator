@@ -275,8 +275,8 @@ impl SpeechSynthesizer for Synthesizer {
         if voices.is_empty() {
             let message = format!("{} does not say which voices it has.", self.server.name);
             return Err(AppError::new(ErrorCode::UnsupportedFeature, message).with_hint(
-                "Check that a speech model is installed and selected. \
-                 LINGUA can read the voices of Kokoro-FastAPI, speaches, LocalAI and Ollama.",
+                "Check that a voice model is installed and selected. \
+                 LINGUA can load the list of voices from Kokoro-FastAPI, speaches, LocalAI and Ollama.",
             ));
         }
         Ok(voices)

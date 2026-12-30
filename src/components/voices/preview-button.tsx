@@ -2,6 +2,7 @@ import { LoaderCircle, Play, Square } from "lucide-react";
 import type { CSSProperties } from "react";
 import { colorOf } from "@/components/avatar";
 import { IconButton } from "@/components/ui/button";
+import { t } from "@/i18n";
 import { onFirstClick } from "@/lib/click";
 import { cn } from "@/lib/cn";
 import { playSample, speaks, stopSample, useSampleState } from "@/stores/voices";
@@ -37,7 +38,7 @@ export function VoicePreviewButton({ voice, language, text = null, size = "sm", 
     return (
       <IconButton
         icon={Play}
-        label={`Listen to ${voice.name}`}
+        label={t("Listen to {name}", { name: voice.name })}
         variant="secondary"
         size={size}
         tabIndex={tabIndex}
@@ -55,7 +56,7 @@ export function VoicePreviewButton({ voice, language, text = null, size = "sm", 
   return (
     <IconButton
       icon={loading ? LoaderCircle : Square}
-      label={loading ? `Cancel the sample of ${voice.name}` : `Stop ${voice.name}`}
+      label={loading ? t("Cancel the sample of {name}", { name: voice.name }) : t("Stop {name}", { name: voice.name })}
       variant="secondary"
       size={size}
       tabIndex={tabIndex}

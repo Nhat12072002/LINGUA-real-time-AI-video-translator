@@ -5,6 +5,7 @@ import { ServiceChoice } from "@/components/providers/service-choice";
 import { Button } from "@/components/ui/button";
 import { Panel, SettingRow } from "@/components/ui/panel";
 import { Switch } from "@/components/ui/switch";
+import { t } from "@/i18n";
 import { navigate } from "@/stores/router";
 import { useSection } from "@/stores/settings";
 import { Column } from "./column";
@@ -15,23 +16,25 @@ function GlossarySetting() {
   const { name, supported, isSlower } = useTranslatorCapability("glossary");
   return (
     <SettingRow
-      label="Use my glossary"
+      label={t("Use my glossary")}
       description={
         !supported
-          ? `${name} cannot use a glossary.`
+          ? t("{name} cannot use a glossary.", { name })
           : isSlower
-            ? "Names and terms are translated the way you have written them down. Such a line takes longer, because only the large model knows them."
-            : "Names and terms are translated the way you have written them down."
+            ? t(
+                "Names and terms are translated the way you have written them down. A line with one of them takes longer, because only the large model knows your glossary.",
+              )
+            : t("Names and terms are translated the way you have written them down.")
       }
     >
       <div className="flex items-center gap-4">
         <Button size="sm" variant="ghost" onClick={() => navigate({ page: "glossary" })}>
-          Open glossary
+          {t("Open glossary")}
         </Button>
         {supported ? (
           <Switch checked={useGlossary} onChange={(on) => void setTranslation({ useGlossary: on })} />
         ) : (
-          <span className="text-ink-3">Not available</span>
+          <span className="text-ink-3">{t("Not available")}</span>
         )}
       </div>
     </SettingRow>
@@ -41,16 +44,16 @@ function GlossarySetting() {
 export function TranslationSection() {
   return (
     <Column>
-      <Panel title="Who translates" padded={false}>
+      <Panel title={t("Who translates")} padded={false}>
         <ServiceChoice service="translation" />
       </Panel>
-      <Panel title="How it translates" padded={false}>
+      <Panel title={t("How it translates")} padded={false}>
         <TranslationStyleSetting />
         <ContextLinesSetting />
         <GlossarySetting />
       </Panel>
       <SeeAlso labels={["Languages", "Models on this computer", "Providers"]} />
-      <Panel title="Compare translation providers">
+      <Panel title={t("Compare translation providers")}>
         <CapabilityMatrix service="translation" />
       </Panel>
     </Column>

@@ -29,9 +29,14 @@ interface Entry {
   readonly hasLeft: boolean;
 }
 
+/** A line that belongs on the screen. Its speaker gets a name in the language of LINGUA when the line is drawn. */
+export interface TimedLine extends Omit<SubtitleLine, "speaker"> {
+  speaker: SpeakerProfile | null;
+}
+
 export interface Moment {
   /** In dialogue order. The last one is the current line. */
-  lines: SubtitleLine[];
+  lines: TimedLine[];
   /** When the answer changes without a new event. `null` means it does not. */
   next: number | null;
   /** The lines whose time has run out since the last look. They are for `leave`. */
@@ -95,7 +100,7 @@ export function linesAt(
   speakers: readonly SpeakerProfile[],
   now: number,
 ): Moment {
-  const lines: SubtitleLine[] = [];
+  const lines: TimedLine[] = [];
   const leaving: string[] = [];
   let next: number | null = null;
   const lookAgainAt = (time: number) => {
@@ -168,9 +173,10 @@ function toLine(
   { segment, endedAt, translatedAt }: Entry,
   features: OutputFeatures,
   speakers: readonly SpeakerProfile[],
-): SubtitleLine | null {
+): TimedLine | null {
   const { originalText, translatedText, translationStatus } = segment;
-  const base = { id: segment.id, speaker: nameOf(segment.speakerId, speakers), speaking: endedAt === null, writing: false };
+  const speaker = speakers.find(({ id }) => id === segment.speakerId) ?? null;
+  const base = { id: segment.id, speaker, speaking: endedAt === null, writing: false };
   const original = hasText(originalText) ? { text: originalText.trim(), language: segment.sourceLanguage } : null;
   const translation = hasText(translatedText)
     ? { text: translatedText.trim(), language: segment.targetLanguage }
@@ -192,15 +198,10 @@ function toLine(
   return features.originalSubtitles ? { ...base, original, translation: null, missing: "waiting" } : null;
 }
 
-function nameOf(id: string | null, speakers: readonly SpeakerProfile[]): string | null {
-  const speaker = speakers.find((candidate) => candidate.id === id);
-  return speaker ? (speaker.name ?? `Speaker ${speaker.number}`) : null;
-}
-
 const DENSE_LETTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
 
 /** About 17 letters per second, or 7 for scripts where one letter is a syllable or a word. */
-export function readingTimeMs({ translation, original }: SubtitleLine): number {
+export function readingTimeMs({ translation, original }: Pick<SubtitleLine, "translation" | "original">): number {
   let time = 0;
   for (const letter of (translation ?? original)?.text ?? "") time += DENSE_LETTER.test(letter) ? 140 : 60;
   // Only the last rows of a very long text are visible.

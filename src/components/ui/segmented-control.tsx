@@ -16,7 +16,7 @@ export interface SegmentedControlProps<T extends string> {
   onChange: (value: T) => void;
   label?: string;
   size?: "sm" | "md";
-  /** Shares the full width between the segments. */
+  /** Shares the full width between the segments, equally unless a word needs more. */
   stretch?: boolean;
   disabled?: boolean;
   className?: string;
@@ -58,7 +58,7 @@ export function SegmentedControl<T extends string>({
           className={cn(
             "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 font-medium text-ink-2 transition-[background-color,color,box-shadow] duration-150 ease-out hover:text-ink disabled:opacity-45 data-[state=checked]:bg-raised data-[state=checked]:text-ink data-[state=checked]:shadow-raised [&_svg]:size-3.5 [&_svg]:shrink-0",
             size === "sm" ? "h-6 text-xs" : "h-7 text-sm",
-            stretch && "flex-1",
+            stretch && "min-w-max flex-1 px-2",
           )}
         >
           {Icon && <Icon aria-hidden />}

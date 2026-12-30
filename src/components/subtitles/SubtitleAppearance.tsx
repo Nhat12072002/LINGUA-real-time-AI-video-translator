@@ -3,6 +3,7 @@ import { Setting } from "@/components/controls/setting";
 import { Button } from "@/components/ui/button";
 import { Panel } from "@/components/ui/panel";
 import { Select } from "@/components/ui/select";
+import { t, tr } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { navigate } from "@/stores/router";
 import { DEFAULT_SUBTITLES, isDefault, PRESETS, presetOf } from "./appearance";
@@ -28,30 +29,30 @@ import { applyLook, choosePreset, SubtitlePresets } from "./SubtitlePresets";
 export function SubtitleAppearance({ className }: { className?: string }) {
   return (
     <div className={cn("flex min-w-0 flex-col gap-5", className)}>
-      <Panel title="Style" actions={<ResetButton />}>
+      <Panel title={t("Style")} actions={<ResetButton />}>
         <SubtitlePresets />
       </Panel>
-      <Panel title="Text" padded={false}>
+      <Panel title={t("Text")} padded={false}>
         <FontSizeSetting />
         <FontSetting />
         <WeightSetting />
         <ColorSetting name="textColor" />
         <ColorSetting name="originalColor" />
       </Panel>
-      <Panel title="Outline and background" padded={false}>
+      <Panel title={t("Outline and background")} padded={false}>
         <OutlineWidthSetting />
         <ColorSetting name="outlineColor" />
         <BackgroundOpacitySetting />
         <ColorSetting name="backgroundColor" />
       </Panel>
-      <Panel title="Layout" padded={false}>
+      <Panel title={t("Layout")} padded={false}>
         <OrderSetting />
         <AlignSetting />
         <WidthSetting />
         <LinesSetting />
         <SpeakerNamesSetting />
       </Panel>
-      <Panel title="Timing" padded={false}>
+      <Panel title={t("Timing")} padded={false}>
         <DelaySetting />
         <HoldSetting />
       </Panel>
@@ -67,26 +68,26 @@ function ResetButton() {
       variant="ghost"
       icon={RotateCcw}
       disabled={isDefault(subtitles)}
-      onClick={() => applyLook(subtitles, DEFAULT_SUBTITLES, "The default look is back")}
+      onClick={() => applyLook(subtitles, DEFAULT_SUBTITLES, t("The default look is back"))}
     >
-      Reset to default
+      {t("Reset to default")}
     </Button>
   );
 }
 
-const CUSTOM = { value: "custom", label: "Custom" };
+const CUSTOM = "custom";
 
 /** What people change most often while they watch, for a narrow sidebar. */
 export function SubtitleQuickSettings() {
   const [subtitles] = useSubtitles();
-  const presets = PRESETS.map(({ id, name }) => ({ value: id, label: name }));
+  const presets = PRESETS.map(({ id, name }) => ({ value: id, label: tr(name) }));
   const active = presetOf(subtitles);
   return (
     <>
-      <Setting compact label="Style">
+      <Setting compact label={t("Style")}>
         <Select
-          value={active?.id ?? CUSTOM.value}
-          options={active ? presets : [CUSTOM, ...presets]}
+          value={active?.id ?? CUSTOM}
+          options={active ? presets : [{ value: CUSTOM, label: t("Custom") }, ...presets]}
           onChange={(id) => choosePreset(subtitles, id)}
         />
       </Setting>
@@ -96,7 +97,7 @@ export function SubtitleQuickSettings() {
       <SpeakerNamesSetting compact />
       <DelaySetting compact />
       <Button size="sm" onClick={() => navigate({ page: "settings", section: "subtitles" })} className="self-start">
-        All subtitle settings
+        {t("All subtitle settings")}
       </Button>
     </>
   );

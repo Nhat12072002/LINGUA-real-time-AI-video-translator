@@ -255,7 +255,7 @@ pub const PRESETS: &[Preset] = &[
         "Heart",
         Gender::Female,
         "American",
-        "Natural American woman. Answers at once and needs little computing power.",
+        "Natural American woman. Starts to speak at once and needs little computing power.",
         &["natural", "conversational", "fast"],
     ),
     paradee(
@@ -264,7 +264,7 @@ pub const PRESETS: &[Preset] = &[
         "Isabella",
         Gender::Female,
         "British",
-        "Calm British woman. Answers at once and needs little computing power.",
+        "Calm British woman. Starts to speak at once and needs little computing power.",
         &["calm", "fast"],
     ),
     paradee(
@@ -273,7 +273,7 @@ pub const PRESETS: &[Preset] = &[
         "Puck",
         Gender::Male,
         "American",
-        "Lively American man. Answers at once and needs little computing power.",
+        "Lively American man. Starts to speak at once and needs little computing power.",
         &["lively", "fast"],
     ),
     paradee(
@@ -282,7 +282,7 @@ pub const PRESETS: &[Preset] = &[
         "Fable",
         Gender::Male,
         "British",
-        "Lively British man. Answers at once and needs little computing power.",
+        "Lively British man. Starts to speak at once and needs little computing power.",
         &["lively", "fast"],
     ),
     Preset {

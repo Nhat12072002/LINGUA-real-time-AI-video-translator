@@ -284,7 +284,7 @@ const MODELS: &[CatalogEntry] = &[
         kind: LocalModelKind::Voice,
         name: "Supertonic 3",
         description: "Ten natural voices and ten mixtures of them. All speak 31 languages, Vietnamese included. \
-                      Faster than real time on a laptop. Does not speak Chinese, Thai or Malay.",
+                      Fast enough for a laptop. Does not speak Chinese, Thai or Malay.",
         languages: &[
             "en", "ko", "ja", "ar", "bg", "cs", "da", "de", "el", "es", "et", "fi", "fr", "hi", "hr", "hu", "id", "it",
             "lt", "lv", "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "tr", "uk", "vi",
@@ -362,8 +362,8 @@ const MODELS: &[CatalogEntry] = &[
         id: "paradee-en",
         kind: LocalModelKind::Voice,
         name: "Paradee English",
-        description: "Four English voices, American and British, that answer in about a tenth of a second. Very small \
-                      copies of the Kokoro voices, so they sound a little plainer than Supertonic.",
+        description: "Four English voices, American and British, that start to speak after about a tenth of a \
+                      second. Very small copies of the Kokoro voices, so they sound a little plainer than Supertonic.",
         languages: &["en"],
         license: "Apache-2.0",
         license_url: APACHE_2,
@@ -412,7 +412,7 @@ const MODELS: &[CatalogEntry] = &[
         kind: LocalModelKind::Voice,
         name: "Paradee Chinese",
         description: "One female voice that speaks Mandarin, from simplified and traditional letters. Small, and it \
-                      answers in about a tenth of a second.",
+                      starts to speak after about a tenth of a second.",
         languages: &["zh-Hans", "zh-Hant"],
         license: "Apache-2.0",
         license_url: APACHE_2,
