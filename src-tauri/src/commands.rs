@@ -213,8 +213,8 @@ pub async fn render_export(app: State<'_, App>, session_id: String, options: Exp
     app.render_export(session_id, options).await
 }
 
-/// Asks where to save the file. `kind` names its format in the window that asks. Returns the path, or nothing when the
-/// user has changed their mind.
+/// Asks where to save the file. `kind` names its format in the window that asks, and `title` the session in the file
+/// name. Returns the path, or nothing when the user has changed their mind.
 #[tauri::command]
 pub async fn export_session(
     app: State<'_, App>,
@@ -222,8 +222,9 @@ pub async fn export_session(
     session_id: String,
     options: ExportOptions,
     kind: String,
+    title: String,
 ) -> AppResult<Option<String>> {
-    let name = app.export_name(session_id.clone(), &options).await?;
+    let name = app.export_name(session_id.clone(), &title, &options).await?;
     let extension = match options.format {
         ExportFormat::Srt => "srt",
         ExportFormat::Vtt => "vtt",

@@ -152,19 +152,19 @@ fn span(cue: &Cue, sign: char) -> String {
 
 /// A valid Windows file name such as `2026-03-10 Film night.srt`. The date comes first,
 /// which sorts the files and keeps reserved names such as `CON.srt` impossible.
-pub fn file_name(session: &Session, format: ExportFormat) -> String {
+pub fn file_name(title: &str, started_at: i64, format: ExportFormat) -> String {
     let extension = match format {
         ExportFormat::Srt => "srt",
         ExportFormat::Vtt => "vtt",
         ExportFormat::Txt => "txt",
     };
-    let allowed = session.title.replace(['<', '>', ':', '"', '/', '\\', '|', '?', '*'], " ");
+    let allowed = title.replace(['<', '>', ':', '"', '/', '\\', '|', '?', '*'], " ");
     let short: String = text::single_line(&allowed).chars().take(MAX_TITLE).collect();
     let title = match short.trim_matches([' ', '.']) {
         "" => "Transcript",
         title => title,
     };
-    match local_date(session.started_at) {
+    match local_date(started_at) {
         Some(date) => format!("{date} {title}.{extension}"),
         None => format!("LINGUA {title}.{extension}"),
     }
@@ -372,9 +372,7 @@ Goodbye.
     #[test]
     fn file_names_are_valid_on_windows() {
         let noon = 1_773_144_000_000; // 2026-03-10 12:00 UTC
-        let name = |title: &str| {
-            file_name(&Session { title: title.into(), started_at: noon, ..sample_session("s") }, ExportFormat::Srt)
-        };
+        let name = |title: &str| file_name(title, noon, ExportFormat::Srt);
         let date = name("x").split(' ').next().unwrap().to_owned();
         assert!(["2026-03-10", "2026-03-11"].contains(&date.as_str()), "{date}");
         for (title, want) in [
@@ -386,8 +384,7 @@ Goodbye.
             assert_eq!(name(title), format!("{date} {want}.srt"));
         }
         assert!(name(&"🎬".repeat(300)).encode_utf16().count() < 255);
-        let vtt = file_name(&sample_session("s"), ExportFormat::Vtt);
-        assert!(vtt.ends_with(" Untitled.vtt"), "{vtt}");
+        assert_eq!(file_name("x", noon, ExportFormat::Vtt), format!("{date} x.vtt"));
         let folder = crate::testing::TempFolder::new();
         for title in ["CON.a", "NUL", "a|b<c>\"d\"", "đêm 夜 🎬"] {
             std::fs::write(folder.path().join(name(title)), "x").unwrap();

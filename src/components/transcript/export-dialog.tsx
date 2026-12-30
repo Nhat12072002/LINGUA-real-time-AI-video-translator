@@ -12,6 +12,7 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
 import { type Message, msg, t, tr } from "@/i18n";
 import { cn } from "@/lib/cn";
+import { titleOf } from "@/lib/format";
 import { ipc, toAppError } from "@/lib/ipc";
 import { showSuccess } from "@/lib/notify";
 import { useAsync } from "@/lib/useAsync";
@@ -115,7 +116,8 @@ export function ExportDialog({ sessionId, trigger, open: openFromOutside, onOpen
     setError(null);
     try {
       const kind = formats.find(({ value }) => value === format)?.kind ?? format;
-      const path = await ipc.exportSession(sessionId, options, kind);
+      const { session } = await ipc.getSession(sessionId);
+      const path = await ipc.exportSession(sessionId, options, kind, titleOf(session));
       // Without a path the user has closed the window for the file name, and may want to try again.
       if (path === null) return;
       setOpenHere(false);

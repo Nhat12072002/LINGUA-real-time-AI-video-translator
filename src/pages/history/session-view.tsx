@@ -12,10 +12,10 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorNotice } from "@/components/ui/error-notice";
 import { t } from "@/i18n";
 import { fromBackend } from "@/i18n/backend";
-import { formatDuration } from "@/lib/format";
+import { formatDuration, titleOf } from "@/lib/format";
 import { navigate } from "@/stores/router";
 import type { Session } from "@/types";
-import { fullStart, lineCount, titleOf, useLanguagesOf, wordCount } from "./describe";
+import { fullStart, lineCount, useLanguagesOf, wordCount } from "./describe";
 import { DeleteDialog, RenameDialog } from "./session-dialogs";
 import { useRunningSession } from "./useSessions";
 

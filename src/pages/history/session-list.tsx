@@ -5,9 +5,9 @@ import { StatusDot } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/progress";
 import { t } from "@/i18n";
 import { cn } from "@/lib/cn";
-import { formatDuration } from "@/lib/format";
+import { formatDuration, titleOf } from "@/lib/format";
 import type { Session } from "@/types";
-import { lineCount, periodOf, startOf, titleOf } from "./describe";
+import { lineCount, periodOf, startOf } from "./describe";
 import { useRunningSession } from "./useSessions";
 
 const HEADING = 32;

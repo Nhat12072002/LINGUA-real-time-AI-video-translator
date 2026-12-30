@@ -114,9 +114,9 @@ export const ipc = {
   addSpeaker: (sessionId: string, name: string) => call<SpeakerProfile>("add_speaker", { sessionId, name }),
 
   renderExport: (sessionId: string, options: ExportOptions) => call<string>("render_export", { sessionId, options }),
-  /** Asks for a file name. Returns the path, or `null` when the user cancelled. */
-  exportSession: (sessionId: string, options: ExportOptions, kind: string) =>
-    call<string | null>("export_session", { sessionId, options, kind }),
+  /** Asks for a file name, and proposes one with this title. Returns the path, or `null` when the user cancelled. */
+  exportSession: (sessionId: string, options: ExportOptions, kind: string, title: string) =>
+    call<string | null>("export_session", { sessionId, options, kind, title }),
   statistics: () => call<UsageStatistics>("statistics"),
 
   listGlossary: () => call<GlossaryEntry[]>("list_glossary"),

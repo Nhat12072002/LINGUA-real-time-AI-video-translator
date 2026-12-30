@@ -1,7 +1,6 @@
 /** Turns the facts of a session into words. */
 import { useCallback } from "react";
 import { interfaceLanguage, plural, t } from "@/i18n";
-import { fromBackend } from "@/i18n/backend";
 import { formatLanguage, formatRelativeDate, formatTime } from "@/lib/format";
 import { useBackend } from "@/stores/backend";
 import type { Session } from "@/types";
@@ -51,9 +50,6 @@ export const fullStart = (startedAt: number) => formatDate(startedAt, "full");
 
 export const lineCount = (count: number) => plural(count, "{count} line", "{count} lines");
 export const wordCount = (count: number) => plural(count, "{count} word", "{count} words");
-
-/** Until its first words become the title, a session has the name of what it listens to: "All applications". */
-export const titleOf = ({ title, captureLabel }: Session) => (title === captureLabel ? fromBackend(title) : title);
 
 /** "Japanese → Vietnamese". */
 export function useLanguagesOf(): (session: Session) => string {

@@ -5,11 +5,12 @@ import { ErrorNotice } from "@/components/ui/error-notice";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { plural, rich, t } from "@/i18n";
+import { titleOf } from "@/lib/format";
 import { ipc, toAppError } from "@/lib/ipc";
 import { showSuccess } from "@/lib/notify";
 import { forgetSession } from "@/stores/backend";
 import type { AppError, Session } from "@/types";
-import { lineCount, titleOf } from "./describe";
+import { lineCount } from "./describe";
 
 interface DialogProps {
   open: boolean;
