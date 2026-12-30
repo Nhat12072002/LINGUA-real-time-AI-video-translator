@@ -145,7 +145,7 @@ function Delays({ metrics, features }: { metrics: EngineMetrics; features: Outpu
   }
   if (voice) {
     steps.push({
-      name: t("Spoken line"),
+      name: t("Line read aloud"),
       meaning: t("From the end of the line"),
       time: metrics.voiceDelay,
       waiting: null,

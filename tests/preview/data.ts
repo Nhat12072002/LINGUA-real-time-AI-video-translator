@@ -170,7 +170,7 @@ export const providers: ProviderDescriptor[] = [
     [service("translation", { glossary: true }, ["nmt"], EVERY), service("speech", { speed: true, speakingStyle: true }, [], EVERY.filter((code) => !["fa", "km", "lo", "my"].includes(code)))],
     {
       privacyNote:
-        "The original text of each line is sent to Google when it translates, and the translated text when it speaks, but no sound.",
+        "Google receives the original text of each line when it translates, and the translated text when it speaks, but no sound.",
     },
   ),
   provider(

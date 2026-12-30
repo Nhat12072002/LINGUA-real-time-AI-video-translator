@@ -57,8 +57,8 @@ impl Provider for GoogleCloud {
             default_endpoint: None,
             key_url: Some("https://console.cloud.google.com/apis/credentials".into()),
             is_local: false,
-            privacy_note: "The original text of each line is sent to Google when it translates, and the translated \
-                           text when it speaks, but no sound."
+            privacy_note: "Google receives the original text of each line when it translates, and the translated text \
+                           when it speaks, but no sound."
                 .into(),
         }
     }

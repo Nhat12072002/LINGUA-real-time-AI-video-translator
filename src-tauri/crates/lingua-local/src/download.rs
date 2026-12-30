@@ -295,7 +295,7 @@ impl ModelStore {
         let retired = self.retired_folder(entry);
         remove_folder(&retired)
             .and_then(|()| rename_folder(&folder, &retired, Duration::from_millis(500)))
-            .map_err(|e| disk_error(&e, &format!("{} could not be removed", entry.name)))
+            .map_err(|e| disk_error(&e, &format!("{} could not be deleted", entry.name)))
     }
 
     async fn run_queue(self: Arc<Self>) {

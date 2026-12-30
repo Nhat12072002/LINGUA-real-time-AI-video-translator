@@ -139,7 +139,7 @@ export function LineMarks({ line, busy, className }: { line: TranscriptSegment; 
       {failedAgain && !again && (
         <Mark
           icon={CircleAlert}
-          text={t("Not translated again")}
+          text={t("New translation failed")}
           detail={fromBackend(line.error) ?? undefined}
           tone="warning"
         />
