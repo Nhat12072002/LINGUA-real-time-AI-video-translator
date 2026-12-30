@@ -122,12 +122,13 @@ export const VoiceCard = memo(function VoiceCard({
       </div>
 
       <footer className="mt-3.5 flex min-h-7 items-center gap-2">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-auto">
           <Action voice={voice} language={language} inUse={inUse} />
         </div>
         {voice.license && (
+          // The first to become shorter, because the details name the licence as well.
           <span
-            className="max-w-24 truncate text-2xs text-ink-3"
+            className="min-w-0 max-w-24 shrink-99 truncate text-2xs text-ink-3"
             title={t("Licence: {license}", { license: voice.license })}
           >
             {voice.license}

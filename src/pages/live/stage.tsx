@@ -65,16 +65,18 @@ interface FrameProps {
   tone?: "neutral" | "live" | "warning";
   title: ReactNode;
   detail: ReactNode;
+  /** What stands at the end. It may take up less than half of the card, and the text has the rest. */
+  hint?: ReactNode;
   children?: ReactNode;
 }
 
 const tones = { neutral: "text-ink-2", live: "text-teal", warning: "text-warning" };
 
-function Frame({ icon, tone = "neutral", title, detail, children }: FrameProps) {
+function Frame({ icon, tone = "neutral", title, detail, hint, children }: FrameProps) {
   return (
     <Panel padded={false} className="shrink-0">
       <section aria-label={t("Session")} className="flex min-h-20 items-center gap-x-5 px-4 py-2.5">
-        <div className={cn("flex min-w-0 items-center gap-3", children ? "max-w-1/2 shrink-0" : "flex-1")}>
+        <div className={cn("flex min-w-0 items-center gap-3", children ? "max-w-3/5 shrink-0" : "flex-1")}>
           <span
             className={cn(
               "flex size-9 shrink-0 items-center justify-center rounded-md border border-line bg-raised shadow-raised [&_svg]:size-4.5",
@@ -88,6 +90,7 @@ function Frame({ icon, tone = "neutral", title, detail, children }: FrameProps) 
             <div className="text-ink-2 text-xs">{detail}</div>
           </div>
         </div>
+        {hint && <div className="max-w-2/5 shrink-0">{hint}</div>}
         {children}
       </section>
     </Panel>
@@ -173,13 +176,14 @@ function Resting() {
       icon={<AudioLines aria-hidden />}
       title={status.state === "failed" ? t("Stopped by a problem") : t("Ready")}
       detail={<Privacy>{describeSource(source)}</Privacy>}
-    >
-      {keys && (
-        <p className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 text-right text-ink-3 text-xs">
-          {rich("{keys} works in every program", { keys: <Kbd keys={keys} /> })}
-        </p>
-      )}
-    </Frame>
+      hint={
+        keys && (
+          <p className="flex flex-wrap items-center justify-end gap-x-2 gap-y-1 text-right text-ink-3 text-xs">
+            {rich("{keys} works in every program", { keys: <Kbd keys={keys} /> })}
+          </p>
+        )
+      }
+    />
   );
 }
 

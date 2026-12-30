@@ -5,6 +5,7 @@ import { useLocalModels } from "@/components/models/store";
 import { StatusDot } from "@/components/ui/badge";
 import { Button, IconButton } from "@/components/ui/button";
 import { plural, t } from "@/i18n";
+import { inSentence } from "@/i18n/names";
 import { cn } from "@/lib/cn";
 import { formatBytes, formatLatency, formatRelativeDate } from "@/lib/format";
 import { ipc } from "@/lib/ipc";
@@ -85,7 +86,7 @@ function RowState({ state, latencyMs, checkedAt }: RowStateProps) {
       {state.detail && `${state.detail} `}
       {latencyMs !== null && t("Answered in {time}.", { time: formatLatency(latencyMs) })}
       {latencyMs === null && checkedAt !== null && (
-        <span className="text-ink-3">{t("Checked: {date}", { date: formatRelativeDate(checkedAt) })}</span>
+        <span className="text-ink-3">{t("Checked: {date}", { date: inSentence(formatRelativeDate(checkedAt)) })}</span>
       )}
     </p>
   );

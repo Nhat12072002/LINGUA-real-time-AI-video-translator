@@ -91,7 +91,9 @@ function WhoSpeaks({ language }: { language: string }) {
         <p className="wrap-anywhere line-clamp-2 font-semibold text-lg leading-5.5" title={voice.name}>
           {voice.name}
         </p>
-        <p className="text-pretty text-ink-2 text-xs">{[...voiceFacts(voice), provider].join("\u00a0· ")}</p>
+        <p className="text-pretty text-ink-2 text-xs">
+          {[...voiceFacts(voice).map((fact) => fact.replaceAll(" ", "\u00a0")), provider].join("\u00a0· ")}
+        </p>
       </div>
     </div>
   );

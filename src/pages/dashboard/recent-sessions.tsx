@@ -57,7 +57,7 @@ function Row({ session }: { session: Session }) {
             {formatRelativeDate(startedAt)} · {fromBackend(captureLabel)}
           </span>
         </span>
-        <span className="flex max-w-1/2 shrink-0 flex-col items-end text-xs">
+        <span className="flex max-w-3/5 shrink-0 flex-col items-end text-xs">
           <PairLabel source={sourceLanguage} target={targetLanguage} className="max-w-full text-ink-2" />
           <span className="text-ink-3 tabular-nums">
             {formatDuration(durationMs)} · {lineCount(segmentCount)}

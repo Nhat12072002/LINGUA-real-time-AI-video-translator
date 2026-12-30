@@ -485,7 +485,7 @@ it("says in the comparison when an online service sends the times of the words",
   const able = { ...job("recognition"), capabilities: { ...NOTHING, wordTimestamps: true } };
   await startApp({ state: { providers: [{ ...SERVER, services: [able] }] }, commands: { list_local_models: () => [] } });
   render(<CapabilityMatrix service="recognition" />);
-  expect(screen.getByText("Word times.").parentElement).toHaveTextContent(
+  expect(screen.getByText("Word times", { selector: "dt" }).parentElement).toHaveTextContent(
     /Some online services send the times only when you have chosen Accurate\.$/,
   );
 });

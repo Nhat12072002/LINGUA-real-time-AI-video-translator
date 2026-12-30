@@ -151,7 +151,7 @@ function Delays({ metrics, features }: { metrics: EngineMetrics; features: Outpu
       waiting: null,
     });
   }
-  const cell = "border-line border-t py-2 pl-4 text-right tabular-nums last:pr-5";
+  const cell = "whitespace-nowrap border-line border-t py-2 pl-4 text-right tabular-nums last:pr-5";
   const head = "py-2 pl-4 text-right font-medium text-ink-2 text-xs last:pr-5";
   return (
     <table className="w-full border-separate border-spacing-0 border-line border-t">
@@ -170,7 +170,7 @@ function Delays({ metrics, features }: { metrics: EngineMetrics; features: Outpu
         {steps.map(({ name, meaning, time, waiting }) => (
           <tr key={name}>
             <th scope="row" className="border-line border-t py-2 pl-5 text-left font-medium">
-              {name} <span className="ml-1.5 font-normal text-ink-3 text-xs">{meaning}</span>
+              {name} <span className="block font-normal text-ink-3 text-xs">{meaning}</span>
             </th>
             <td className={cell}>{formatLatency(time.lastMs)}</td>
             <td className={cell}>{formatLatency(time.averageMs)}</td>
