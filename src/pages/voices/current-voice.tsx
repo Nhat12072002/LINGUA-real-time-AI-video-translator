@@ -142,7 +142,7 @@ function Choice({ language }: { language: string }) {
       <>
         <VoicePicker
           automatic
-          label={t("Voice")}
+          label={t("Voice##one voice of the list")}
           language={language}
           value={chosen}
           onChange={(next) => void chooseVoice(language, next)}
@@ -153,7 +153,7 @@ function Choice({ language }: { language: string }) {
   }
   return (
     <div>
-      <LanguageVoicePicker language={language} label={t("Voice")} preview={false} />
+      <LanguageVoicePicker language={language} label={t("Voice##one voice of the list")} preview={false} />
       {problem && substitute && state?.ready !== false && (
         <p className="mt-1.5 text-pretty text-ink-2 text-xs">
           {t("Until then, {name} speaks.", { name: substitute.name })}
