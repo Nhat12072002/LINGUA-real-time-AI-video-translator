@@ -16,9 +16,9 @@ followTheme();
 listenForBackAndForward();
 limitContextMenu();
 dropStrayClicks();
-const language = followLanguage();
+// Messages that wait in the backend are translated when they arrive, so the language comes first.
+await followLanguage();
 void start();
-await language;
 createRoot(root).render(
   <StrictMode>
     <App />

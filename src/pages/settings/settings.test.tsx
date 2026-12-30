@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { setWords } from "@/i18n";
@@ -205,6 +206,16 @@ it("resets the settings after a question that says what stays", async () => {
 });
 
 it("never lets the wait before speaking reach the limit for late lines", async () => {
+it("tells about the reset in the language that LINGUA has afterwards", async () => {
+  await openSection("advanced", { change: ({ general }) => (general.interfaceLanguage = "de") });
+  act(() => setWords("de", { "All settings are back to their defaults": "Alles wieder wie am Anfang" }));
+  await userEvent.click(screen.getByRole("button", { name: "Reset settings" }));
+  await userEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Reset settings" }));
+  const titles = () => toast.getToasts().map((shown) => ("title" in shown ? shown.title : null));
+  await waitFor(() => expect(titles()).toContain("All settings are back to their defaults"));
+  expect(titles()).not.toContain("Alles wieder wie am Anfang");
+});
+
   await openSection("speech", {
     change: ({ dubbing }) => {
       dubbing.delayMs = 1000;

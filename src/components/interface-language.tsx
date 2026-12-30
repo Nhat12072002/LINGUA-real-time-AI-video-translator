@@ -68,21 +68,23 @@ export function InterfaceLanguageSelect({ label, className, concrete = false, on
   );
 }
 
+/** The languages that the user did not want, with commas. */
 const DECLINED = "lingua.declined-language";
 
 /**
  * Whoever wants translations into Vietnamese probably reads Vietnamese. The offer is written in that language, and it is
- * gone for good after any answer.
+ * gone for good after a no.
  */
 export function LanguageOffer() {
   const setting = useSettings((settings) => settings.general.interfaceLanguage);
   const wanted = find(useSettings((settings) => settings.translation.targetLanguage));
-  const [declined, setDeclined] = useState(() => localStorage.getItem(DECLINED));
-  if (setting !== null || !wanted || wanted.code === interfaceLanguage() || declined === wanted.code) return null;
+  const [declined, setDeclined] = useState(() => localStorage.getItem(DECLINED)?.split(",") ?? []);
+  if (setting !== null || !wanted || wanted.code === interfaceLanguage() || declined.includes(wanted.code)) return null;
 
   function decline(code: string) {
-    localStorage.setItem(DECLINED, code);
-    setDeclined(code);
+    const all = [...declined, code];
+    localStorage.setItem(DECLINED, all.join(","));
+    setDeclined(all);
   }
 
   return (

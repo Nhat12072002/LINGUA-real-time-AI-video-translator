@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { Panel, SettingRow } from "@/components/ui/panel";
 import { type Message, msg, rich, t, tr } from "@/i18n";
+import { chosenLanguage } from "@/i18n/languages";
+import { showLanguage } from "@/i18n/load";
 import { type Folder, ipc } from "@/lib/ipc";
 import { showError, showSuccess } from "@/lib/notify";
 import { useBackend } from "@/stores/backend";
@@ -70,7 +72,10 @@ function About() {
 
 function Reset() {
   const reset = async () => {
-    if (await resetSettings()) showSuccess(t("All settings are back to their defaults"));
+    if (!(await resetSettings())) return;
+    // The display language is reset as well.
+    await showLanguage(chosenLanguage(null));
+    showSuccess(t("All settings are back to their defaults"));
   };
   return (
     <Panel title={t("Start over")} padded={false}>
