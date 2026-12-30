@@ -157,7 +157,11 @@ export function Performance() {
           />
         )}
         {features.voice && running && (
-          <Item name={t("Playing")} working={activity.playingVoice} title={t("Lights up while LINGUA speaks")} />
+          <Item
+            name={t("Playing##name of a lamp")}
+            working={activity.playingVoice}
+            title={t("Lights up while LINGUA speaks")}
+          />
         )}
         {hasLiveText && (
           <Item

@@ -25,7 +25,7 @@ const MODES: { value: OperatingMode; label: Message; icon: LucideIcon; descripti
   },
   {
     value: "subtitles_and_voice",
-    label: msg("Both"),
+    label: msg("Both##subtitles and voice"),
     icon: MessagesSquare,
     description: msg("Hear the translation and read along."),
   },

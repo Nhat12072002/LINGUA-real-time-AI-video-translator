@@ -242,6 +242,6 @@ function useSummaries() {
       target: target ? inSentence(target.name) : t("your language"),
     }),
     providers: joinWords([...new Set(used.map(connectionName))]),
-    voice: voice ? t("On") : t("Off"),
+    voice: voice ? t("On##the voice") : t("Off##the voice"),
   };
 }

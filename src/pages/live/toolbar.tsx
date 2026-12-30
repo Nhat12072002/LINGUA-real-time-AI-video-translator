@@ -10,7 +10,7 @@ import type { OperatingMode } from "@/types";
 const MODES: { value: OperatingMode; label: Message; icon: LucideIcon }[] = [
   { value: "live_subtitles", label: msg("Subtitles"), icon: Captions },
   { value: "voice_dubbing", label: msg("Voice"), icon: AudioLines },
-  { value: "subtitles_and_voice", label: msg("Both"), icon: MessagesSquare },
+  { value: "subtitles_and_voice", label: msg("Both##subtitles and voice"), icon: MessagesSquare },
 ];
 
 /** What is translated into what, where it comes from, and what comes out. Everything also works during a session. */
