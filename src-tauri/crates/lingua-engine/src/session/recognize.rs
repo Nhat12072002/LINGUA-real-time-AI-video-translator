@@ -381,7 +381,8 @@ impl Desk {
             (None, Some(early)) => (early.recognition, early.print, early.recognition_ms),
             (None, None) => {
                 let started = Instant::now();
-                // Word times are free on this computer and slow in the cloud.
+                // Word times are free on this computer and slow in the cloud. Those that come unasked are
+                // used as well.
                 let words = stage.service.worker.capabilities().word_timestamps
                     && (stage.service.info.is_local || settings.recognition.latency_mode == LatencyMode::Accuracy);
                 let request = self.request(&heard, &stage, words, false);

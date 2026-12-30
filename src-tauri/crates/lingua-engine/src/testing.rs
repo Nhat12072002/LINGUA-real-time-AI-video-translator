@@ -7,13 +7,13 @@ use lingua_audio::dsp::rms;
 use lingua_audio::playback::{PlayerEvent, VoiceLine};
 use lingua_audio::volume::VolumeTarget;
 use lingua_providers::{
-    Live, LiveRecognizer, Recognition, RecognitionRequest, ShowDraft, SpeakerIdentifier, SpeechRecognizer,
+    Listening, Live, LiveRecognizer, Recognition, RecognitionRequest, ShowDraft, SpeakerIdentifier, SpeechRecognizer,
     SpeechRequest, SpeechStream, SpeechSynthesizer, Token, TranslationRequest, Translator, VoiceDetector,
 };
 use lingua_types::{
     ActiveService, AppError, AppEvent, AppResult, AudioLevels, Capabilities, CaptureInfo, CaptureSource, EngineMetrics,
     EngineStatus, Gender, LanguageGuess, Notice, PipelineActivity, Session, Settings, SpeakerProfile,
-    TranscriptSegment, Voice,
+    TranscriptSegment, Voice, Word,
 };
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -140,6 +140,8 @@ pub struct FakeSound {
     on_event: Mutex<Option<OnEvent>>,
     /// Error for the next attempt to capture.
     pub refuse: Mutex<Option<AppError>>,
+    /// So many blocks are heard before the engine knows that the source is open.
+    pub early_blocks: AtomicUsize,
     pub opened: Mutex<Vec<CaptureSource>>,
     pub played: Arc<Mutex<Vec<Played>>>,
     /// The speeds that lines got while they were spoken.
@@ -195,7 +197,9 @@ impl Sound for FakeSound {
         let takes = std::mem::take(&mut *lock(&self.takes));
         let (running, gate, live) = (self.running.clone(), self.gate.clone(), self.live.clone());
         let at_gate = self.at_gate.clone();
+        let early_blocks = self.early_blocks.load(Ordering::Relaxed);
         CaptureStream::spawn(move |mut out, control, ready| {
+            (0..early_blocks).for_each(|_| out.audio(vec![0.1; 512]));
             ready.send(Ok(info.clone()));
             running.fetch_add(1, Ordering::Relaxed);
             // The engine ignores what it hears before the session starts.
@@ -348,10 +352,13 @@ impl Drop for FakeVolume {
     }
 }
 
-struct LoudnessDetector;
+struct LoudnessDetector(Arc<Script>);
 
 impl VoiceDetector for LoudnessDetector {
     fn is_speech(&mut self, frame: &[f32]) -> bool {
+        while self.0.hold_listening.load(Ordering::Relaxed) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         rms(frame) > 0.01
     }
     fn reset(&mut self) {}
@@ -360,10 +367,14 @@ impl VoiceDetector for LoudnessDetector {
 /// Providers that answer from a script.
 #[derive(Default)]
 pub struct Script {
+    /// The analysis of the sound stands still as long as this is set.
+    pub hold_listening: AtomicBool,
     /// Answers for finished lines. When it is empty, lines are numbered.
     pub texts: Mutex<VecDeque<AppResult<String>>>,
     /// What the recogniser says about the language of the finished lines. When it is empty, nothing.
     pub guesses: Mutex<VecDeque<LanguageGuess>>,
+    /// Finished lines come with their word times, although nobody asks for them.
+    pub has_word_times: AtomicBool,
     pub recognised: AtomicUsize,
     /// How often somebody has asked for a finished line, also when nobody waited for the answer.
     pub asked: AtomicUsize,
@@ -373,6 +384,10 @@ pub struct Script {
     pub dialogue: Mutex<Option<Dialogue>>,
     /// `transcribe` writes the finished lines, although somebody writes along.
     pub is_draft: AtomicBool,
+    /// As long as this is set, nobody can write a draft.
+    pub no_draft: Mutex<Option<AppError>>,
+    /// The next recogniser that should write along is of no use at all.
+    pub refuse_listening: Mutex<Option<AppError>>,
     /// Lines wait to be recognised as long as this is set.
     pub hold_recognition: AtomicBool,
     /// Errors for translations. When it is empty, translation works.
@@ -561,7 +576,7 @@ impl Services for FakeServices {
         own.map_or_else(|| self.service(worker, "Voice", &settings.dubbing.service.connection_id, settings), Ok)
     }
     fn voice_detector(&self, _: &Settings) -> AppResult<Box<dyn VoiceDetector>> {
-        Ok(Box::new(LoudnessDetector))
+        Ok(Box::new(LoudnessDetector(self.0.clone())))
     }
     fn speaker_identifier(&self, _: &Settings) -> Option<Arc<dyn SpeakerIdentifier>> {
         Some(Arc::new(Worker(self.0.clone(), "Memory".into())))
@@ -572,6 +587,15 @@ impl Services for FakeServices {
             tokio::time::sleep(Duration::from_millis(1)).await;
         }
     }
+}
+
+/// Somebody says a word every 300 ms. The first one comes after 100 ms.
+fn timed(text: &str) -> Vec<Word> {
+    let word = |(i, text): (usize, &str)| {
+        let start_ms = 100 + i as i64 * 300;
+        Word { text: text.into(), start_ms, end_ms: start_ms + 200 }
+    };
+    text.split(' ').enumerate().map(word).collect()
 }
 
 async fn pause(ms: &AtomicU32) {
@@ -607,12 +631,19 @@ impl SpeechRecognizer for Worker {
         lock(&self.0.hints).push(request);
         let number = self.0.recognised.fetch_add(1, Ordering::Relaxed) + 1;
         let text = lock(&self.0.texts).pop_front().unwrap_or_else(|| Ok(format!("This is line {number}.")))?;
-        Ok(Recognition { text, language: lock(&self.0.guesses).pop_front(), ..Default::default() })
+        let words = if self.0.has_word_times.load(Ordering::Relaxed) { timed(&text) } else { vec![] };
+        Ok(Recognition { text, language: lock(&self.0.guesses).pop_front(), words })
     }
-    async fn listen(&self) -> AppResult<Option<Live>> {
+    async fn listen(&self) -> AppResult<Listening> {
+        if let Some(error) = lock(&self.0.refuse_listening).take() {
+            return Err(error);
+        }
+        if let Some(error) = &*lock(&self.0.no_draft) {
+            return Ok(Listening::WithoutDraft(error.clone()));
+        }
+        let Some(dialogue) = lock(&self.0.dialogue).take() else { return Ok(Listening::WholeLines) };
         let is_draft = self.0.is_draft.load(Ordering::Relaxed);
-        let dialogue = lock(&self.0.dialogue).take();
-        Ok(dialogue.map(|d| Live { writer: Box::new(FakeWriter::new(d)), is_draft }))
+        Ok(Listening::Live(Live { writer: Box::new(FakeWriter::new(dialogue)), is_draft }))
     }
 }
 

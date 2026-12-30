@@ -845,6 +845,40 @@ async fn a_sentence_that_was_cut_is_completed_by_the_next_line() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_sentence_in_two_parts_has_no_word_times() {
+    let (engine, fakes) = engine(&[Speech(6_000), Murmur(64), Speech(3_000), Silence(900)], settings(false));
+    fakes.say(&["I told you not to come here again. But you", "never listen to me."]);
+    fakes.script.has_word_times.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    eventually("two translated lines", || done(&engine, 2)).await;
+    let lines = engine.segments();
+    assert_eq!(texts(&engine), ["I told you not to come here again.", "But you never listen to me."]);
+    assert_eq!([lines[0].words.len(), lines[1].words.len()], [8, 0]);
+    assert!(lines[0].end_ms <= lines[1].start_ms && lines[1].start_ms < lines[1].end_ms, "{lines:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn word_times_that_nobody_asked_for_are_used_in_every_mode() {
+    for mode in [LatencyMode::LowLatency, LatencyMode::Balanced, LatencyMode::Accuracy] {
+        let mut s = settings(true);
+        s.recognition.latency_mode = mode;
+        s.recognition.service.connection_id = "cloud".into();
+        let (engine, fakes) = engine(&[LINE, LINE].concat(), s);
+        fakes.say(&["Where have you been?", "I missed the bus."]);
+        fakes.script.has_word_times.store(true, Ordering::Relaxed);
+        engine.start().await.unwrap();
+        eventually("two spoken lines", || fakes.sound.played.lock().unwrap().len() == 2).await;
+        assert!(fakes.script.hints.lock().unwrap().iter().all(|request| !request.words), "{mode:?}");
+        let lines = engine.segments();
+        assert_eq!(texts(&engine), ["Where have you been?", "I missed the bus."], "{mode:?}");
+        // The first line begins together with the session.
+        assert_eq!((lines[0].start_ms, lines[0].end_ms), (100, 1_200), "{mode:?}");
+        assert_eq!(lines[1].end_ms - lines[1].start_ms, 1_100, "{mode:?}");
+        assert!(lines.iter().all(|line| line.words.len() == 4), "{mode:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_line_that_ends_between_two_words_does_not_wait_for_the_next_one() {
     let (engine, fakes) = engine(&[Speech(4_000), Silence(96), Speech(1_600), Gate, Silence(900)], settings(false));
     fakes.say(&["I told you not to come here again. But you", "never listen to me."]);
@@ -1553,6 +1587,49 @@ async fn a_start_does_not_depend_on_who_tells_speakers_apart() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_start_does_not_depend_on_the_instant_text() {
+    let mut s = settings(false);
+    let (engine, fakes) = engine(&[&LINE[..], &[Gate], &LINE[..]].concat(), s.clone());
+    let error = problem(ErrorCode::ModelLoadFailed).with_hint("Close other programs.");
+    *fakes.script.no_draft.lock().unwrap() = Some(error);
+    engine.start().await.unwrap();
+    eventually("a translated line", || done(&engine, 1)).await;
+    let told = || fakes.recorder.notices().into_iter().map(|n| (n.title, n.message.unwrap())).collect::<Vec<_>>();
+    let once = [("Instant text is not available".into(), "ModelLoadFailed happened. Close other programs.".into())];
+    assert_eq!(told(), once);
+
+    // The next recogniser has no draft either, and the user knows that already.
+    s.recognition.service.model = Some("New ears".into());
+    engine.apply(&s);
+    eventually("the other recogniser", || engine.status().recognition.is_some_and(|r| r.name == "New ears")).await;
+    fakes.sound.go_on();
+    eventually("its first line", || done(&engine, 2)).await;
+    assert_eq!(told(), once);
+
+    engine.stop().await;
+    engine.start().await.unwrap();
+    assert_eq!(told().len(), 2, "every session says it once");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recogniser_that_cannot_listen_is_not_used() {
+    let mut s = settings(false);
+    let (engine, fakes) = engine(&[], s.clone());
+    let refuse = || *fakes.script.refuse_listening.lock().unwrap() = Some(problem(ErrorCode::ModelLoadFailed));
+    refuse();
+    assert_eq!(engine.start().await.unwrap_err().code, ErrorCode::ModelLoadFailed);
+    assert_eq!(engine.status().state, EngineState::Failed);
+
+    engine.start().await.unwrap();
+    refuse();
+    s.recognition.service.model = Some("New ears".into());
+    engine.apply(&s);
+    eventually("the reason", || !fakes.recorder.notices().is_empty()).await;
+    assert_eq!(fakes.recorder.notices()[0].title, "The speech recognition was not changed");
+    assert_eq!(engine.status().recognition.unwrap().name, "Ears");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_line_without_a_speaker_says_why() {
     let (engine, fakes) = engine(&[&[Gate], &LINE[..]].concat(), settings(false));
     engine.start().await.unwrap();
@@ -2234,6 +2311,65 @@ async fn measurements_arrive_every_second() {
     let metrics = fakes.recorder.metrics().pop().unwrap();
     assert!(metrics.memory_mb > 0 && metrics.translation.last_ms.is_some() && metrics.live_text.last_ms.is_some());
     assert_eq!(metrics.network, lingua_types::NetworkState::NotNeeded);
+}
+
+/// More than a capture keeps for somebody who does not listen.
+const TOO_MUCH: Take = Silence(20_000);
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_user_learns_once_that_sound_was_lost() {
+    let (engine, fakes) = engine(&[Gate, TOO_MUCH], settings(false));
+    let is_busy = |busy| fakes.script.hold_listening.store(busy, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    is_busy(true);
+    fakes.sound.go_on();
+    eventually("a notice", || !fakes.recorder.notices().is_empty()).await;
+    let notice = fakes.recorder.notices().remove(0);
+    assert_eq!(notice.title, "LINGUA did not hear everything");
+    let message = "Some words may be missing, because the computer was too busy. \
+                   Choose a faster speech model, or close other programs that keep the computer busy.";
+    assert_eq!(notice.message.as_deref(), Some(message));
+    is_busy(false);
+
+    // Another source is lost in the same way.
+    *fakes.sound.takes.lock().unwrap() = vec![Gate, TOO_MUCH];
+    let mut s = settings(false);
+    s.audio.source = CaptureSource::Microphone { device_id: None };
+    engine.apply(&s);
+    eventually("the other source", || source(&engine) == s.audio.source).await;
+    is_busy(true);
+    fakes.sound.go_on();
+    let control = engine.session().unwrap().capture_control().unwrap();
+    eventually("more sound is lost", || !control.lost().is_zero()).await;
+    let looks = fakes.recorder.metrics().len();
+    eventually("LINGUA has seen it", || fakes.recorder.metrics().len() > looks + 1).await;
+    assert_eq!(fakes.recorder.notices().len(), 1);
+    is_busy(false);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn sound_that_is_lost_just_before_the_end_is_reported() {
+    let (engine, fakes) = engine(&[Gate, TOO_MUCH], settings(false));
+    engine.start().await.unwrap();
+    eventually("a measurement, so the next one is a second away", || !fakes.recorder.metrics().is_empty()).await;
+    fakes.script.hold_listening.store(true, Ordering::Relaxed);
+    fakes.sound.go_on();
+    let control = engine.session().unwrap().capture_control().unwrap();
+    eventually("sound is lost", || !control.lost().is_zero()).await;
+    fakes.script.hold_listening.store(false, Ordering::Relaxed);
+    engine.stop().await;
+    assert_eq!(fakes.recorder.notices().len(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn nobody_misses_the_sound_from_before_the_session() {
+    let (engine, fakes) = engine(&[], settings(false));
+    fakes.sound.early_blocks.store(600, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    let control = engine.session().unwrap().capture_control().unwrap();
+    assert!(!control.lost().is_zero(), "nothing was lost, so this test proves nothing");
+    eventually("a measurement", || !fakes.recorder.metrics().is_empty()).await;
+    assert_eq!(fakes.recorder.notices().len(), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]

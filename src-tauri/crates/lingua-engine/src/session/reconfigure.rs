@@ -237,7 +237,7 @@ async fn change_recognition(session: &Session, settings: &Settings) -> Option<Ar
     let opened = async {
         let service = session.ports.services.recognizer(settings)?;
         service.worker.prepare().await?;
-        let live = service.worker.listen().await?;
+        let live = session.writer(service.worker.listen().await?);
         AppResult::Ok((service, live))
     };
     match opened.await {
