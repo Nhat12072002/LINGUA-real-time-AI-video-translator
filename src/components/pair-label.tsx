@@ -1,7 +1,7 @@
 import { ArrowRight, WandSparkles } from "lucide-react";
 import { Flag } from "@/components/flag";
 import { t } from "@/i18n";
-import { inSentence } from "@/i18n/names";
+import { languagePair } from "@/i18n/names";
 import { cn } from "@/lib/cn";
 import { useLanguage } from "@/stores/hooks";
 
@@ -14,9 +14,7 @@ export function PairLabel({ source, target, className }: { source: string | null
   return (
     <span className={cn("inline-flex min-w-0 items-center", className)}>
       {/* One sentence for screen readers: they would run the pieces below together. */}
-      <span className="sr-only">
-        {t("{source} to {target}", { source: sourceName, target: inSentence(targetName) })}
-      </span>
+      <span className="sr-only">{languagePair(source === null ? null : sourceName, targetName)}</span>
       <span aria-hidden className="inline-flex min-w-0 items-center gap-1.5">
         {source === null ? <WandSparkles className="size-3.5 shrink-0 text-ink-2" /> : <Flag country={from?.flag} />}
         <span className="truncate">{sourceName}</span>

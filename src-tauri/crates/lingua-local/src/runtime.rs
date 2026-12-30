@@ -566,9 +566,11 @@ fn translation_obstacle(installed: &dyn Fn(&str) -> bool, job: &TranslationJob) 
         Some(QUICK) => Some(match packs() {
             Some(packs) => missing_packs(packs),
             None => {
-                let from = job.source.map_or("a detected language", language_name);
-                let message =
-                    format!("The quick translation cannot translate {from} into {}.", language_name(job.target));
+                let target = language_name(job.target);
+                let message = match job.source.map(language_name) {
+                    Some(source) => format!("The quick translation cannot translate {source} into {target}."),
+                    None => format!("The quick translation cannot translate into {target}."),
+                };
                 let error = AppError::new(ErrorCode::UnsupportedLanguage, message)
                     .with_hint("Let LINGUA choose the model automatically, or choose an online service.");
                 Obstacle { error, models: vec![] }

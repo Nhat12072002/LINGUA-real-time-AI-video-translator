@@ -9,6 +9,7 @@ import { IconButton } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/progress";
 import { Switch } from "@/components/ui/switch";
 import { interfaceLanguage, type Message, msg, t, tr } from "@/i18n";
+import { languagePair } from "@/i18n/names";
 import { cn } from "@/lib/cn";
 import { formatRelativeDate } from "@/lib/format";
 import { useLanguage } from "@/stores/hooks";
@@ -310,11 +311,7 @@ const Row = memo(function Row({ entry, index, start, tabbable, marked, onFocus, 
       </div>
       <div role="gridcell" className="flex min-w-0 items-center gap-1.5 text-ink-2 text-xs">
         {sourceLanguage || targetLanguage ? (
-          <>
-            <LanguageName code={sourceLanguage} />
-            <ArrowRight className="size-3 shrink-0 text-ink-3" aria-label={t("to##between two languages")} />
-            <LanguageName code={targetLanguage} />
-          </>
+          <LanguagesOfEntry source={sourceLanguage} target={targetLanguage} />
         ) : (
           t("All languages")
         )}
@@ -358,6 +355,25 @@ const Row = memo(function Row({ entry, index, start, tabbable, marked, onFocus, 
     </div>
   );
 });
+
+/** One of the two can be `null`, which stands for any language. */
+function LanguagesOfEntry({ source, target }: { source: string | null; target: string | null }) {
+  const from = useLanguage(source)?.name ?? source;
+  const to = useLanguage(target)?.name ?? target;
+  return (
+    <>
+      {/* One sentence for screen readers: they would run the pieces below together. */}
+      <span className="sr-only">
+        {to === null ? t("{source} to any language", { source: from ?? "" }) : languagePair(from, to)}
+      </span>
+      <span aria-hidden className="flex min-w-0 items-center gap-1.5">
+        <LanguageName code={source} />
+        <ArrowRight className="size-3 shrink-0 text-ink-3" />
+        <LanguageName code={target} />
+      </span>
+    </>
+  );
+}
 
 function LanguageName({ code }: { code: string | null }) {
   const language = useLanguage(code);

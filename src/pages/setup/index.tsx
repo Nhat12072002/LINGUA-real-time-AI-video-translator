@@ -6,7 +6,7 @@ import { connectionName, joinWords } from "@/components/providers/services";
 import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
-import { inSentence } from "@/i18n/names";
+import { languagePair } from "@/i18n/names";
 import { onFirstClick } from "@/lib/click";
 import { useBackend } from "@/stores/backend";
 import { useLanguage } from "@/stores/hooks";
@@ -238,10 +238,7 @@ function useSummaries() {
   const connections = useBackend((backend) => backend.connections);
   const used = [recognizer, translator].flatMap((id) => connections.find((entry) => entry.id === id) ?? []);
   return {
-    languages: t("{source} to {target}", {
-      source: source?.name ?? t("Any language"),
-      target: inSentence(target),
-    }),
+    languages: languagePair(source?.name ?? null, target),
     providers: joinWords([...new Set(used.map(connectionName))]),
     voice: voice ? t("On##the voice") : t("Off##the voice"),
   };

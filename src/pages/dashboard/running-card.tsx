@@ -6,7 +6,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Waveform } from "@/components/waveform";
 import { t } from "@/i18n";
 import { fromBackend } from "@/i18n/backend";
-import { inSentence } from "@/i18n/names";
+import { languagePair } from "@/i18n/names";
 import { cn } from "@/lib/cn";
 import { useBackend } from "@/stores/backend";
 import { useLanguage, useLine } from "@/stores/hooks";
@@ -21,10 +21,7 @@ export function RunningCard() {
   const source = useLanguage(useSettings((settings) => settings.recognition.sourceLanguage) ?? status.detectedLanguage);
   const code = useSettings((settings) => settings.translation.targetLanguage);
   const target = useLanguage(code)?.name ?? code;
-  const languages = t("{source} to {target}", {
-    source: source?.name ?? t("Any language"),
-    target: inSentence(target),
-  });
+  const languages = languagePair(source?.name ?? null, target);
   const paused = running && status.offline;
   const title = paused
     ? t("Waiting for the internet")

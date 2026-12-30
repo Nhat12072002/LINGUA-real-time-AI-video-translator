@@ -32,8 +32,8 @@ it("is recognised text by text, whatever the backend puts in", () => {
 // Each pair of brackets is one text of the list.
 it.each([
   [
-    "The quick translation cannot translate a detected language into Thai.",
-    "[The quick translation cannot translate a detected language into Thailändisch.]",
+    "The quick translation cannot translate into Thai.",
+    "[The quick translation cannot translate into Thailändisch.]",
   ],
   [
     "Download Quick German translation and Quick Thai translation (75 MB), or choose an online service.",

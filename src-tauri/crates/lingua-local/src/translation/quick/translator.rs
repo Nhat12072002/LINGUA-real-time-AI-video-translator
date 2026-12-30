@@ -111,8 +111,10 @@ fn not_connected(packs: &[&str], source: Option<&str>, target: &str) -> AppError
         }
         None => "Use Hy-MT3 1.8B instead. You can download it in Settings, under Advanced.".into(),
     };
-    let source = source.map_or_else(|| "an unknown language".to_owned(), name);
-    let message = format!("The quick translation cannot translate {source} into {}.", name(target));
+    let message = match source.map(name) {
+        Some(source) => format!("The quick translation cannot translate {source} into {}.", name(target)),
+        None => "The quick translation has to know which language is spoken.".into(),
+    };
     AppError::new(ErrorCode::UnsupportedLanguage, message).with_hint(hint)
 }
 
