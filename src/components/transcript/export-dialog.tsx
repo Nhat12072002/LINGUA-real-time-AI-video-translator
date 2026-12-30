@@ -35,7 +35,7 @@ const listFormats = (): Format[] => [
 const CONTENTS: { value: ExportContent; label: Message }[] = [
   { value: "translated", label: msg("Translation##the translated text") },
   { value: "original", label: msg("Original") },
-  { value: "both", label: msg("Both") },
+  { value: "both", label: msg("Both##original and translation") },
 ];
 
 const PREVIEW_ROWS = 40;

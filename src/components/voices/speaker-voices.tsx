@@ -55,7 +55,9 @@ export function SpeakerVoices() {
       <EmptyState
         icon={Users}
         title={t("Speakers are not told apart")}
-        description={t("All lines get the same voice. LINGUA can recognise who is speaking, on this computer.")}
+        description={t(
+          "All lines get the same voice. LINGUA can recognise who is speaking. This always happens on this computer.",
+        )}
         action={
           <Button onClick={() => void updateSection("recognition", { identifySpeakers: true })}>
             {t("Tell speakers apart")}
@@ -121,7 +123,7 @@ function NobodyYet() {
           ? t("Telling speakers apart needs a small model. It works as soon as the model is downloaded.")
           : running
             ? t("Somebody appears here after the first sentence that is long enough to know the voice.")
-            : t("Start a session, and everybody who speaks appears here.")}
+            : t("Start translating, and everybody who speaks appears here.")}
       </p>
       {missing && <ModelDownload modelId={missing.id} className="mx-auto mt-3 max-w-60" />}
     </div>

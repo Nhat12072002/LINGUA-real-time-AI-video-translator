@@ -87,7 +87,7 @@ function Empty() {
       icon={History}
       title={t("Your sessions will be here")}
       description={t(
-        "LINGUA keeps the text of everything it translates on this computer. You can read it again, search it and save it as subtitles.",
+        "The text of everything that LINGUA translates is kept on this computer. You can read it again, search it and save it as subtitles.",
       )}
     />
   );

@@ -1,6 +1,6 @@
 /** The names of languages in the language of LINGUA. The browser engine knows them all. */
 import type { Language } from "@/types";
-import { interfaceLanguage } from ".";
+import { interfaceLanguage, t } from ".";
 
 /** As the backend sends them, with English names. */
 let known: readonly Language[] = [];
@@ -35,3 +35,9 @@ export function translateName(english: string): string | undefined {
 /** The name of a language, or another word that begins a line, in the middle of a sentence. */
 export const inSentence = (name: string) =>
   SMALL.has(interfaceLanguage()) ? name.charAt(0).toLocaleLowerCase(interfaceLanguage()) + name.slice(1) : name;
+
+/** "English to Vietnamese" as a line of its own. A source of `null` can be any language, which many languages inflect. */
+export const languagePair = (source: string | null, target: string) =>
+  source === null
+    ? t("Any language to {target}", { target: inSentence(target) })
+    : t("{source} to {target}", { source, target: inSentence(target) });

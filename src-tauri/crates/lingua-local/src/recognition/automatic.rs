@@ -72,7 +72,7 @@ fn not_installed(message: impl Into<String>, download: Option<RecognitionModel>)
     let error = AppError::new(ErrorCode::ModelNotInstalled, message);
     match download {
         Some(model) => error.with_hint(format!("Download {} in Settings, under Advanced.", model.name())),
-        None => error.with_hint("Use a cloud service for this language."),
+        None => error.with_hint("Use an online service for this language."),
     }
 }
 

@@ -104,7 +104,13 @@ function SubtitleWindow() {
 function Voice() {
   const isOn = useSettings((settings) => settings.features.voice);
   return (
-    <Section name="voice" title={t("Voice")} icon={Volume2} summary={isOn ? <VoiceName /> : t("Off")} standard={isOn}>
+    <Section
+      name="voice"
+      title={t("Voice")}
+      icon={Volume2}
+      summary={isOn ? <VoiceName /> : t("Off##the voice")}
+      standard={isOn}
+    >
       {isOn ? (
         <>
           <Field label={t("Voice")}>
@@ -139,7 +145,12 @@ function Speakers() {
   const count = useBackend((backend) => backend.speakers.length);
   const identify = useSettings((settings) => settings.recognition.identifySpeakers);
   return (
-    <Section name="speakers" title={t("Speakers")} icon={Users} summary={!identify ? t("Off") : count > 0 && count}>
+    <Section
+      name="speakers"
+      title={t("Speakers")}
+      icon={Users}
+      summary={!identify ? t("Off##telling speakers apart") : count > 0 && count}
+    >
       <SpeakerVoices />
     </Section>
   );

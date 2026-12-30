@@ -227,7 +227,7 @@ They work in every program, also while LINGUA is in the background.
 
 | Keys | Action |
 | --- | --- |
-| `Ctrl+Shift+S` | Start or stop listening |
+| `Ctrl+Shift+S` | Start or stop translating |
 | `Ctrl+Shift+D` | Original subtitles on or off |
 | `Ctrl+Shift+H` | Show or hide the subtitle window |
 | `Ctrl+Shift+M` | Next mode: subtitles, voice, both |

@@ -12,7 +12,7 @@ export const DEFAULT_SHORTCUTS: Record<ShortcutAction, string> = {
 };
 
 export const SHORTCUT_TEXTS: Record<ShortcutAction, { label: Message; description: Message }> = {
-  toggle_listening: { label: msg("Start or stop listening"), description: msg("The same as the start button.") },
+  toggle_listening: { label: msg("Start or stop translating"), description: msg("The same as the start button.") },
   toggle_dual_subtitles: {
     label: msg("Original subtitles on or off"),
     description: msg("Changes between both languages and the translation alone."),
@@ -21,7 +21,7 @@ export const SHORTCUT_TEXTS: Record<ShortcutAction, { label: Message; descriptio
   cycle_mode: { label: msg("Next mode"), description: msg("Subtitles, then voice, then both.") },
   toggle_overlay_lock: {
     label: msg("Lock or unlock the subtitle window"),
-    description: msg("Also the way back when it lets clicks through."),
+    description: msg("Also unlocks it when it lets clicks through."),
   },
 };
 

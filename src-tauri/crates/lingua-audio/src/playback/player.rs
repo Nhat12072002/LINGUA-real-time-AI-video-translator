@@ -67,9 +67,9 @@ impl Player {
         let thread = std::thread::Builder::new()
             .name("lingua-voice".into())
             .spawn(move || run(device_id, rx, on_event, ready))
-            .map_err(|e| AppError::internal(format!("The voice thread could not start: {e}")))?;
+            .map_err(|e| AppError::internal(format!("The voice could not start: {e}")))?;
         let player = Self { commands: Some(commands), thread: Some(thread) };
-        opened.recv().unwrap_or_else(|_| Err(AppError::internal("The voice thread ended unexpectedly.")))?;
+        opened.recv().unwrap_or_else(|_| Err(AppError::internal("The voice stopped unexpectedly.")))?;
         Ok(player)
     }
 

@@ -35,7 +35,7 @@ export function RecognitionSection() {
         <SpeakersSetting />
         <MissingSpeakerModel />
       </Panel>
-      <SeeAlso labels={["Languages", "Models on this computer", "Speed or accuracy", "Live preview", "Voice sensitivity"]} />
+      <SeeAlso labels={["Languages", "Models on this computer", "Speed or accuracy", "Live text", "Voice sensitivity"]} />
       <Panel title={t("Compare recognition providers")}>
         <CapabilityMatrix service="recognition" />
       </Panel>

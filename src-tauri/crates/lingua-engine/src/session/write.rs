@@ -64,7 +64,7 @@ impl Writer {
         let thread = std::thread::Builder::new()
             .name("lingua-write".into())
             .spawn(move || run(&session, Lines::new(live, first), &inbox))
-            .map_err(|error| AppError::internal(format!("The writing thread could not start: {error}")))?;
+            .map_err(|error| AppError::internal(format!("LINGUA could not begin to show live text: {error}")))?;
         Ok(Self { sounds, thread, is_draft })
     }
 

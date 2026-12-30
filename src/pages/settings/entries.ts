@@ -14,7 +14,7 @@ export interface Entry {
 const WORDS = {
   general: {
     Languages: msg("source target spoken translate into auto detect vietnamese##search words"),
-    "What you get": msg("mode subtitles voice dubbing both dual original translated##search words"),
+    "Subtitles and voice": msg("mode subtitles voice dubbing both dual original translated##search words"),
     "Display language": msg("interface menu buttons english vietnamese tiếng việt ngôn ngữ giao diện##search words"),
     Theme: msg("dark light appearance colours night##search words"),
     "Keep running when the window is closed": msg("tray background notification area exit quit minimise##search words"),
@@ -73,7 +73,7 @@ const WORDS = {
     "Stay on screen": msg("hold duration time##search words"),
   },
   shortcuts: {
-    "Start or stop listening": msg("keys hotkey##search words"),
+    "Start or stop translating": msg("keys hotkey##search words"),
     "Next mode": msg("keys hotkey##search words"),
     "Original subtitles on or off": msg("keys hotkey dual##search words"),
     "Show or hide the subtitle window": msg("keys hotkey overlay##search words"),
@@ -81,7 +81,7 @@ const WORDS = {
   },
   performance: {
     "Speed or accuracy": msg("latency fast balanced accurate low quality##search words"),
-    "Live preview": msg("partial interim words while speaking##search words"),
+    "Live text": msg("preview partial interim words while speaking##search words"),
     "Processor threads": msg("cpu cores load##search words"),
     "Keep models in memory": msg("ram start faster##search words"),
     "Right now": msg("cpu memory latency delay buffer network measured##search words"),

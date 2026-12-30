@@ -110,8 +110,9 @@ impl Provider for OpenAi {
             default_endpoint: Some(OPENAI_ENDPOINT.into()),
             key_url: Some("https://platform.openai.com/api-keys".into()),
             is_local: false,
-            privacy_note: "The audio of each spoken line, and the lines to translate or to speak, are sent to OpenAI."
-                .into(),
+            privacy_note:
+                "The audio of everything that is said, and the lines to translate or to read aloud, are sent to OpenAI."
+                    .into(),
         }
     }
 
@@ -218,7 +219,7 @@ fn chosen_model(config: &ConnectionConfig, service: ServiceKind, model: Option<&
     if model.is_empty() {
         let message = format!("No model is selected for {}.", config.connection.name);
         return Err(AppError::new(ErrorCode::ProviderNotConfigured, message)
-            .with_hint("Choose one of the server's models in Settings, under the provider."));
+            .with_hint("Choose one of the server's models in the settings of LINGUA, under this provider."));
     }
     Ok(model)
 }

@@ -145,8 +145,9 @@ impl ModelStore {
     /// Must be called inside a Tokio runtime. The callback must not block.
     pub fn download(self: &Arc<Self>, ids: &[String], progress: ProgressFn) -> AppResult<()> {
         let entries = ids.iter().map(|id| self.entry(id)).collect::<AppResult<Vec<_>>>()?;
-        let runtime = tokio::runtime::Handle::try_current()
-            .map_err(|_| AppError::internal("Downloads cannot start outside the background runtime."))?;
+        let runtime = tokio::runtime::Handle::try_current().map_err(|_| {
+            AppError::internal("The download could not start.").with_hint("Restart LINGUA and try again.")
+        })?;
         for entry in entries {
             let queued = DownloadProgress {
                 model_id: entry.id.into(),
@@ -295,7 +296,7 @@ impl ModelStore {
         let retired = self.retired_folder(entry);
         remove_folder(&retired)
             .and_then(|()| rename_folder(&folder, &retired, Duration::from_millis(500)))
-            .map_err(|e| disk_error(&e, &format!("{} could not be removed", entry.name)))
+            .map_err(|e| disk_error(&e, &format!("{} could not be deleted", entry.name)))
     }
 
     async fn run_queue(self: Arc<Self>) {

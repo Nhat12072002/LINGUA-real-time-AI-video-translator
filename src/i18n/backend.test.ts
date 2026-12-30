@@ -32,12 +32,12 @@ it("is recognised text by text, whatever the backend puts in", () => {
 // Each pair of brackets is one text of the list.
 it.each([
   [
-    "The quick translation cannot translate a detected language into Thai.",
-    "[The quick translation cannot translate a detected language into Thailändisch.]",
+    "The quick translation cannot translate into Thai.",
+    "[The quick translation cannot translate into Thailändisch.]",
   ],
   [
-    "Download Quick German translation and Quick Thai translation (75 MB), or choose a cloud service.",
-    "[Download [Quick Deutsch translation] and [Quick Thailändisch translation] (75 MB), or choose a cloud service.]",
+    "Download Quick German translation and Quick Thai translation (75 MB), or choose an online service.",
+    "[Download [Quick Deutsch translation] and [Quick Thailändisch translation] (75 MB), or choose an online service.]",
   ],
   ["Quick Simplified Chinese translation", "[Quick [Simplified Chinese] translation]"],
   ["Quick translation and Hy-MT3 1.8B", "[Quick translation and Hy-MT3 1.8B]"],
@@ -48,8 +48,8 @@ it.each([
     "[Windows error 0x88890008 while [opening the microphone].]",
   ],
   [
-    "Check the speech model and the voice. (the format is audio/mpeg)",
-    "[Check the speech model and the voice. ([the format is audio/mpeg])]",
+    "Check the voice model and the voice. (the format is audio/mpeg)",
+    "[Check the voice model and the voice. ([the format is audio/mpeg])]",
   ],
   // "Connected." is a text of its own as well.
   [
@@ -88,11 +88,12 @@ it.each([
   expect(fromBackend(expected.replace(/[[\]]/g, ""))).toBe(expected);
 });
 
-it("writes numbers and sizes the way the language does", () => {
+it("writes numbers, sizes and dates the way the language does", () => {
   const translation = {
     "Connected. {count} of {limit} characters left.": "Verbunden. Noch {count} von {limit} Zeichen.",
     "Download it first ({size}).": "Laden Sie es zuerst herunter ({size}).",
     "{size} GB": "{size} Go",
+    "OpenAI switches it off on {date}.": "OpenAI schaltet es am {date} ab.",
     "Try again later. ({status})": "Versuchen Sie es später noch einmal. ({status})",
     "SQLite code {code}, {reason}": "SQLite-Code {code}, {reason}",
   };
@@ -103,6 +104,7 @@ it("writes numbers and sizes the way the language does", () => {
   );
   expect(fromBackend("Download it first (1.3 GB).")).toBe("Laden Sie es zuerst herunter (1,3 Go).");
   expect(fromBackend("Download it first (75 MB).")).toBe("Laden Sie es zuerst herunter (75 MB).");
+  expect(fromBackend("OpenAI switches it off on 2027-01-14.")).toBe("OpenAI schaltet es am 14. Januar 2027 ab.");
   // A code is no number.
   expect(fromBackend("SQLite code 1032, disk I/O error")).toBe("SQLite-Code 1032, disk I/O error");
   expect(fromBackend("Try again later. (503 Service Unavailable)")).toBe(

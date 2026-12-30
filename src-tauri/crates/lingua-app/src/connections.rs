@@ -407,7 +407,7 @@ fn check_endpoint(text: &str, has_key: bool) -> AppResult<String> {
         return Err(invalid("The address must start with https:// or http://.", example));
     }
     if !url.username().is_empty() || url.password().is_some() || url.query().is_some() || url.fragment().is_some() {
-        let hint = "Leave out names, passwords and everything after a question mark. The key has a field of its own.";
+        let hint = "Leave out the user name, the password and everything after a question mark. The key has a field of its own.";
         return Err(invalid("The address contains more than an address.", hint));
     }
     if url.scheme() == "http" && has_key && !is_private(&url) {

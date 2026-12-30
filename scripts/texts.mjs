@@ -6,7 +6,7 @@
 //
 // A text is the first argument of `t`, `msg` and `rich`, and the last form of `plural`. The sentences of the backend
 // stand in src/i18n/backend.json.
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { parseSync } from "vite";
@@ -77,7 +77,7 @@ export function collectTexts() {
 export const backendTexts = () => read(join(source, "i18n", "backend.json"));
 
 export const localeFiles = () =>
-  readdirSync(locales)
+  (existsSync(locales) ? readdirSync(locales) : [])
     .filter((name) => name.endsWith(".json"))
     .map((name) => ({ code: name.slice(0, -5), path: join(locales, name), words: read(join(locales, name)) }));
 

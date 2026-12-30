@@ -9,7 +9,7 @@ const MINUTE = 60_000;
 /** The job of a kind of model, as a person would call it. */
 export const MODEL_JOBS: Record<LocalModelKind, Message> = {
   recognition: msg("Speech recognition"),
-  instant_text: msg("Instant text"),
+  instant_text: msg("Live text"),
   translation: msg("Translation"),
   quick_translation: msg("Quick translation"),
   voice: msg("Voices"),

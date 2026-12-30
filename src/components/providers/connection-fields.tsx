@@ -6,7 +6,7 @@ import { ExternalLink } from "@/components/ui/external-link";
 import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Slider } from "@/components/ui/slider";
-import { type Message, msg, plural, t, tr } from "@/i18n";
+import { type Message, msg, plural, sentences, t, tr } from "@/i18n";
 import { fromBackend } from "@/i18n/backend";
 import type { ProviderDescriptor, ServiceDescriptor } from "@/types";
 import { errorText, jobsWithoutModel, MAX_RETRIES, PRESETS, type StoredKey, TIMEOUT_S } from "./connection-form";
@@ -134,7 +134,7 @@ function ModelRow({ form, provider, descriptor }: PartProps & { descriptor: Serv
       help={
         error ? (
           <span className="flex flex-wrap items-center gap-x-2">
-            {t("The list of the account could not be loaded.")} {errorText(error)}
+            {sentences(t("The list of models could not be loaded."), errorText(error))}
             <Button variant="ghost" size="sm" icon={RotateCw} busy={loading} onClick={reload}>
               {t("Try again")}
             </Button>
@@ -218,7 +218,7 @@ function Advanced({ open: openFromOutside, children }: { open: boolean; children
 }
 
 const seconds = (value: number) => t("{seconds} s", { seconds: value });
-const attempts = (value: number) => (value === 0 ? t("Never") : plural(value, "Once", "{count} times"));
+const attempts = (value: number) => (value === 0 ? t("Never##no new attempt") : plural(value, "Once", "{count} times"));
 
 /** All fields of a connection. Which ones there are depends on the provider. */
 export function ConnectionFields({ form, provider }: PartProps) {
@@ -268,8 +268,8 @@ export function ConnectionFields({ form, provider }: PartProps) {
           />
         </Field>
         <Field
-          label={t("Try again")}
-          help={t("After a short disturbance. A wrong key or an empty account is reported at once.")}
+          label={t("Try again##how often, a setting")}
+          help={t("LINGUA tries again only after a short disturbance. A wrong key or an empty account is reported at once.")}
         >
           <Slider
             value={draft.maxRetries}

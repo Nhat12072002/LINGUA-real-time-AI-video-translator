@@ -3,7 +3,7 @@ import { ProviderMark } from "@/components/providers/provider-mark";
 import { capitalize, chosenService, connectionName, JOB_WORDS, nameJobs } from "@/components/providers/services";
 import { StatusDot } from "@/components/ui/badge";
 import { Panel } from "@/components/ui/panel";
-import { t } from "@/i18n";
+import { plural, t } from "@/i18n";
 import { fromBackend } from "@/i18n/backend";
 import { cn } from "@/lib/cn";
 import { useBackend } from "@/stores/backend";
@@ -55,7 +55,9 @@ function useWords(connection: Connection, jobs: readonly ServiceKind[]): Pick<St
   if (missing.length > 0) {
     const label =
       missing.length < jobs.length
-        ? t("{jobs} not available", { jobs: capitalize(nameJobs(missing)) })
+        ? plural(missing.length, "{jobs} not available", "{jobs} not available", {
+            jobs: capitalize(nameJobs(missing)),
+          })
         : t("Not available");
     return { tone: "neutral", label, detail: null };
   }

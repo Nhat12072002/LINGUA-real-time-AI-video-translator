@@ -111,7 +111,7 @@ impl CaptureStream {
         let thread = std::thread::Builder::new()
             .name("lingua-capture".into())
             .spawn(move || body(output, shared, Ready(ready_tx)))
-            .map_err(|e| AppError::internal(format!("The capture thread could not start: {e}")))?;
+            .map_err(|e| AppError::internal(format!("LINGUA could not begin to listen: {e}")))?;
         match ready.recv_timeout(OPEN_TIMEOUT) {
             Ok(Ok(info)) => Ok(Self { info, events, control, thread: Some(thread) }),
             Ok(Err(error)) => Err(error),

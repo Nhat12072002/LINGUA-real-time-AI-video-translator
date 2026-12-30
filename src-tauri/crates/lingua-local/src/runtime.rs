@@ -360,7 +360,7 @@ pub fn descriptor() -> ProviderDescriptor {
     translators.push(ModelOption {
         id: QUICK.into(),
         name: QUICK_NAME.into(),
-        description: "Small models that answer at once. They know neither the conversation nor the glossary.".into(),
+        description: "Small models that translate at once. They know neither the conversation nor the glossary.".into(),
     });
     ProviderDescriptor {
         kind: ProviderKind::Local,
@@ -448,7 +448,7 @@ fn recognition_obstacle(
                 let language = language_name(language.unwrap_or_default());
                 let message = format!("No model on this computer understands {language}.");
                 let error = AppError::new(ErrorCode::UnsupportedLanguage, message)
-                    .with_hint("Choose a cloud service for speech recognition.");
+                    .with_hint("Choose an online service for speech recognition.");
                 return Some(nothing_helps(error));
             }
         },
@@ -474,7 +474,7 @@ fn speech_obstacle(
             let language = language_name(language.unwrap_or_default());
             let message = format!("No voice on this computer speaks {language}.");
             let error = AppError::new(ErrorCode::UnsupportedLanguage, message)
-                .with_hint("Choose the voices of Windows or a cloud service for the translated voice.");
+                .with_hint("Choose the voices of Windows or an online service for the translated voice.");
             Obstacle { error, models: vec![] }
         }
     })
@@ -566,11 +566,13 @@ fn translation_obstacle(installed: &dyn Fn(&str) -> bool, job: &TranslationJob) 
         Some(QUICK) => Some(match packs() {
             Some(packs) => missing_packs(packs),
             None => {
-                let from = job.source.map_or("a detected language", language_name);
-                let message =
-                    format!("The quick translation cannot translate {from} into {}.", language_name(job.target));
+                let target = language_name(job.target);
+                let message = match job.source.map(language_name) {
+                    Some(source) => format!("The quick translation cannot translate {source} into {target}."),
+                    None => format!("The quick translation cannot translate into {target}."),
+                };
                 let error = AppError::new(ErrorCode::UnsupportedLanguage, message)
-                    .with_hint("Let LINGUA choose the model automatically, or choose a cloud service.");
+                    .with_hint("Let LINGUA choose the model automatically, or choose an online service.");
                 Obstacle { error, models: vec![] }
             }
         }),
@@ -597,7 +599,7 @@ fn missing(job: &str, ids: &[&str]) -> Obstacle {
     let names = ids.iter().map(|id| name_of(id)).collect::<Vec<_>>().join(" and ");
     let message = format!("{job} on this computer needs {what} that {are} not installed yet.");
     let error = AppError::new(ErrorCode::ModelNotInstalled, message)
-        .with_hint(format!("Download {names} ({size}), or choose a cloud service."));
+        .with_hint(format!("Download {names} ({size}), or choose an online service."));
     Obstacle { error, models: ids.iter().map(|id| (*id).into()).collect() }
 }
 
@@ -647,7 +649,7 @@ mod tests {
         assert!(runtime.quick_translator(&detected).is_none());
         let error = runtime.translator(&detected).err().unwrap();
         assert_eq!(error.code, ErrorCode::ModelNotInstalled);
-        assert_eq!(error.hint.unwrap(), "Download Hy-MT3 1.8B (1.3 GB), or choose a cloud service.");
+        assert_eq!(error.hint.unwrap(), "Download Hy-MT3 1.8B (1.3 GB), or choose an online service.");
         assert_eq!(runtime.recognizer(None, None, true).err().unwrap().code, ErrorCode::ModelNotInstalled);
         assert!(runtime.speaker_identifier().is_none());
     }

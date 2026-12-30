@@ -20,7 +20,7 @@ const ALL: Record<ServiceKind, Capability[]> = {
   recognition: [
     {
       key: "languageDetection",
-      label: msg("Detects the language"),
+      label: msg("Language detection"),
       meaning: msg("You do not have to choose the spoken language."),
     },
     {
@@ -30,7 +30,7 @@ const ALL: Record<ServiceKind, Capability[]> = {
         "Knows when each word was spoken. On this computer and on your own server that depends on the model. Some online services send the times only when you have chosen {accurate}.",
       ),
     },
-    { key: "streaming", label: msg("Streaming"), meaning: msg("Shows the words while somebody still speaks.") },
+    { key: "streaming", label: msg("Live text"), meaning: msg("Shows the words while somebody still speaks.") },
   ],
   translation: [
     {
@@ -42,12 +42,12 @@ const ALL: Record<ServiceKind, Capability[]> = {
     { key: "styles", label: msg("Styles"), meaning: msg("Can sound casual, formal or cinematic.") },
     {
       key: "streaming",
-      label: msg("Streaming"),
+      label: msg("Early start"),
       meaning: msg("Shows the first words before the whole line is translated."),
     },
   ],
   speech: [
-    { key: "streaming", label: msg("Streaming"), meaning: msg("Starts to speak before the whole line is ready.") },
+    { key: "streaming", label: msg("Early start"), meaning: msg("Starts to speak before the whole line is ready.") },
     { key: "speakingStyle", label: msg("Speaking style"), meaning: msg("Some voices can sound happy, sad or calm.") },
     { key: "stability", label: msg("Stability"), meaning: msg("You decide how even or lively a voice sounds.") },
     {

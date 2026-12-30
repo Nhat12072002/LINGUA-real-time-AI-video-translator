@@ -576,7 +576,7 @@ impl Provider for ElevenLabs {
             default_endpoint: Some(ENDPOINT.into()),
             key_url: Some("https://elevenlabs.io/app/developers/api-keys".into()),
             is_local: false,
-            privacy_note: "The text of each line that is spoken, and the audio of each line that is recognised, is sent to ElevenLabs.".into(),
+            privacy_note: "The text of each line that the voice reads, and the audio of each line that is recognised, is sent to ElevenLabs.".into(),
         }
     }
 

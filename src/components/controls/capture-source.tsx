@@ -40,7 +40,7 @@ function describeApp({ peak, muted, volume, deviceName }: AudioApp): ReactNode {
   // Windows applies the volume of an application before LINGUA can hear it.
   if (muted || volume === 0) return <Caution>{t("Muted in Windows, so LINGUA cannot hear it")}</Caution>;
   if (peak === 0) return t("Silent right now");
-  return deviceName ? t("Playing on {device}", { device: deviceName }) : t("Playing");
+  return deviceName ? t("Playing on {device}", { device: deviceName }) : t("Playing##an application");
 }
 
 const fromApp = (app: AudioApp): Choice => ({

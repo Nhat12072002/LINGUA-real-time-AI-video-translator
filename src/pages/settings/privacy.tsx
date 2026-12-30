@@ -106,7 +106,7 @@ function Destinations() {
             {!localOnly && cloud.length > 0 && (
               <div className="mt-1">
                 <Caution>
-                  {t("This stops {names} from doing your {jobs}.", {
+                  {t("You can then no longer use {names} for {jobs}.", {
                     names,
                     jobs: nameJobs(cloud.flatMap(({ jobs }) => jobs)),
                   })}
@@ -186,7 +186,7 @@ function OldSessions({ saved, onDeleted }: { saved: number; onDeleted: () => voi
         value={historyDays}
         onChange={choose}
         options={[
-          { value: null, label: t("Never") },
+          { value: null, label: t("Never##old sessions are deleted") },
           ...periods.map((days) => ({ value: days, label: describePeriod(days).label })),
         ]}
       />
@@ -235,7 +235,7 @@ function HistoryPanel() {
                   "The text of every session is kept on this computer, so that you can read, correct and export it later.",
                 )
               : t(
-                  "A transcript is gone when the next session starts or LINGUA is closed. Sessions that are already saved stay.",
+                  "A transcript is gone when the next session starts or you quit LINGUA. Sessions that are already saved stay.",
                 )}
             {active && saveHistory && (
               <div className="mt-1">{t("Switch it off now, and the running session is not saved either.")}</div>
@@ -299,7 +299,7 @@ function Stored() {
       </InfoRow>
       <InfoRow icon={Download} title={t("Downloads: only when you ask for them")}>
         {t(
-          "Models come from Hugging Face and GitHub, and the quick translation from the store of Mozilla at Google. These servers see your internet address, as with every download.",
+          "Models come from Hugging Face and GitHub, and the quick translation from the store of Mozilla at Google. These servers see your IP address, as with every download.",
         )}
       </InfoRow>
       <InfoRow icon={ChartNoAxesColumn} title={t("Analytics: none")}>

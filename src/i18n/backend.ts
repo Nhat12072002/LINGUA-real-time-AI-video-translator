@@ -82,8 +82,15 @@ function translateNumber(text: string): string | undefined {
   return String(words[`{size} ${unit}`] ?? `{size} ${unit}`).replace("{size}", number);
 }
 
-/** What is put into a sentence may be a language, a number, or a whole sentence of its own. */
-const translatePart = (text: string): string => translateName(text) ?? translateNumber(text) ?? translate(text);
+/** The backend writes "2027-01-14". */
+const translateDate = (text: string): string | undefined =>
+  /^\d{4}-\d{2}-\d{2}$/.test(text)
+    ? new Date(`${text}T00:00`).toLocaleDateString(interfaceLanguage(), { dateStyle: "long" })
+    : undefined;
+
+/** What is put into a sentence may be a language, a number, a date, or a whole sentence of its own. */
+const translatePart = (text: string): string =>
+  translateName(text) ?? translateNumber(text) ?? translateDate(text) ?? translate(text);
 
 export function fromBackend(text: string): string;
 export function fromBackend(text: string | null | undefined): string | null;

@@ -6,7 +6,7 @@ import { connectionName, joinWords } from "@/components/providers/services";
 import { Page } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
-import { inSentence } from "@/i18n/names";
+import { languagePair } from "@/i18n/names";
 import { onFirstClick } from "@/lib/click";
 import { useBackend } from "@/stores/backend";
 import { useLanguage } from "@/stores/hooks";
@@ -82,7 +82,7 @@ export default function SetupPage() {
 
   const texts: Record<StepName, { title: string; description: ReactNode }> = {
     languages: {
-      title: t("What do you want to understand?"),
+      title: t("What should LINGUA translate?"),
       description: t(
         "LINGUA listens to the sound of this computer and shows the translation above the video, in every browser and every player.",
       ),
@@ -199,7 +199,7 @@ function readyTexts({ ready, active, loading, missing }: { ready: boolean; activ
   if (ready) {
     return {
       title: t("Everything is ready"),
-      description: t("Start LINGUA, then play a video in your browser or in a player."),
+      description: t("Start translating, then play a video in your browser or in a player."),
     };
   }
   if (loading) {
@@ -230,18 +230,16 @@ function summarize(missing: readonly ServiceState[], arrives: Arrives, choice: s
 /** The choices in a few words, for the list of steps. */
 function useSummaries() {
   const source = useLanguage(useSettings((settings) => settings.recognition.sourceLanguage));
-  const target = useLanguage(useSettings((settings) => settings.translation.targetLanguage));
+  const code = useSettings((settings) => settings.translation.targetLanguage);
+  const target = useLanguage(code)?.name ?? code;
   const voice = useSettings((settings) => settings.features.voice);
   const recognizer = useSettings((settings) => settings.recognition.service.connectionId);
   const translator = useSettings((settings) => settings.translation.service.connectionId);
   const connections = useBackend((backend) => backend.connections);
   const used = [recognizer, translator].flatMap((id) => connections.find((entry) => entry.id === id) ?? []);
   return {
-    languages: t("{source} to {target}", {
-      source: source?.name ?? t("Any language"),
-      target: target ? inSentence(target.name) : t("your language"),
-    }),
+    languages: languagePair(source?.name ?? null, target),
     providers: joinWords([...new Set(used.map(connectionName))]),
-    voice: voice ? t("On") : t("Off"),
+    voice: voice ? t("On##the voice") : t("Off##the voice"),
   };
 }

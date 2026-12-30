@@ -94,7 +94,7 @@ function Resources({ metrics }: { metrics: EngineMetrics | null }) {
         name={t("Internet")}
         value={metrics ? tr(NETWORK[metrics.network]) : "–"}
         isWarning={metrics?.network === "offline"}
-        title={t("Only needed while a cloud service works for you")}
+        title={t("Only needed while an online service works for you")}
       />
     </>
   );
@@ -157,7 +157,11 @@ export function Performance() {
           />
         )}
         {features.voice && running && (
-          <Item name={t("Playing")} working={activity.playingVoice} title={t("Lights up while LINGUA speaks")} />
+          <Item
+            name={t("Playing##name of a lamp")}
+            working={activity.playingVoice}
+            title={t("Lights up while LINGUA speaks")}
+          />
         )}
         {hasLiveText && (
           <Item

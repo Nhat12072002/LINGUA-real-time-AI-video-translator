@@ -55,7 +55,7 @@ pub(super) fn spawn(
     });
     if let Err(error) = spawned {
         session.heard.close();
-        session.fail(AppError::internal(format!("The listening thread could not start: {error}")));
+        session.fail(AppError::internal(format!("LINGUA could not begin to listen: {error}")));
     }
 }
 

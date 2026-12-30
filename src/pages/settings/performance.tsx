@@ -71,7 +71,7 @@ function ComputerPanel() {
         label={t("Keep models in memory")}
         description={
           keepModelsLoaded
-            ? t("The next session starts at once. The models take up memory until you quit LINGUA.")
+            ? t("The next session starts without a wait. The models take up memory until you quit LINGUA.")
             : t("The memory is free again after each session. Every start has to load the models first.")
         }
       >
@@ -145,7 +145,7 @@ function Delays({ metrics, features }: { metrics: EngineMetrics; features: Outpu
   }
   if (voice) {
     steps.push({
-      name: t("Spoken line"),
+      name: t("Line read aloud"),
       meaning: t("From the end of the line"),
       time: metrics.voiceDelay,
       waiting: null,
@@ -186,7 +186,7 @@ function Delays({ metrics, features }: { metrics: EngineMetrics; features: Outpu
 function GivenUp({ lines, voices }: { lines: number; voices: number }) {
   const parts = [
     lines > 0 && plural(lines, "{count} line", "{count} lines"),
-    voices > 0 && plural(voices, "{count} spoken line", "{count} spoken lines"),
+    voices > 0 && plural(voices, "the voice of one line", "the voice of {count} lines"),
   ].filter((part) => part !== false);
   if (parts.length === 0) return null;
   return (

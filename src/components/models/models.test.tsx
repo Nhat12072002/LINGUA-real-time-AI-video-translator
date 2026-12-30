@@ -179,7 +179,7 @@ const [first, second] = [model("a", "recognition", here), model("b", "recognitio
 const thai = model("c", "recognition", { ...here, languages: ["th"] });
 const STOPS = "until you download a model again or choose another provider.";
 const OTHER_LANGUAGES = "LINGUA does not use it for the languages that you have chosen.";
-const PREVIEW_OFF = "LINGUA does not use it right now, because the live preview is off.";
+const PREVIEW_OFF = "LINGUA does not use it right now, because live text is off.";
 const TRANSLATION_OFF = "LINGUA does not use it right now, because the translated subtitles and the voice are off.";
 
 interface Situation {
@@ -196,7 +196,7 @@ interface Situation {
 
 it.each<[string, Situation, string]>([
   ["another model takes over", { have: [first, second], chosen: "a" }, "LINGUA then recognises speech with Model b"],
-  ["the others do not know the language", { have: [thai, first, second], spoken: "th" }, `It recognises speech right now, and no other model on this computer knows Thai. LINGUA cannot listen ${STOPS}`],
+  ["the others do not know the language", { have: [thai, first, second], spoken: "th" }, `LINGUA uses it for speech recognition, and no other model on this computer knows Thai. LINGUA cannot listen ${STOPS}`],
   ["it does not know the language itself", { have: [first, thai], spoken: "th" }, OTHER_LANGUAGES],
   ["another model was chosen", { have: [first, second], chosen: "b" }, "LINGUA does not use it right now, because you have chosen Model b."],
   ["a provider listens", { have: [first], provider: "cloud" }, "LINGUA does not use it right now, because you have chosen OpenAI."],

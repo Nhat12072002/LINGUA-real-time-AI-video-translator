@@ -12,7 +12,7 @@ import { AUTOMATIC, localChoice, type LocalJob, QUICK_TRANSLATION, quickLanguage
 
 const TRANSLATION_STOPS = msg("Translation stops until you download a model again or choose another provider.");
 const OTHER_LANGUAGES = msg("LINGUA does not use it for the languages that you have chosen.");
-const PREVIEW_OFF = msg("LINGUA does not use it right now, because the live preview is off.");
+const PREVIEW_OFF = msg("LINGUA does not use it right now, because live text is off.");
 const TRANSLATION_OFF = msg(
   "LINGUA does not use it right now, because the translated subtitles and the voice are off.",
 );
@@ -21,15 +21,18 @@ const namesOf = (models: readonly LocalModel[]) => joinWords(models.map(({ name 
 
 const languageName = (code: string) => inSentence(formatLanguage(code, getBackend().languages));
 
-function providerOf(job: LocalJob): string {
+/** `null` when the chosen connection does not exist any more. */
+function providerOf(job: LocalJob): string | null {
   const { settings, connections } = getBackend();
   const { connectionId } = settings[job].service;
   const connection = connections.find(({ id }) => id === connectionId);
-  return connection ? connectionName(connection) : t("another provider");
+  return connection ? connectionName(connection) : null;
 }
 
-const unused = (chosen: string) =>
-  t("LINGUA does not use it right now, because you have chosen {name}.", { name: chosen });
+const unused = (chosen: string | null) =>
+  chosen === null
+    ? t("LINGUA does not use it right now, because you have chosen another provider.")
+    : t("LINGUA does not use it right now, because you have chosen {name}.", { name: chosen });
 
 /** `null` when LINGUA may use the model. */
 function whyUnused(job: LocalJob, model: LocalModel, models: readonly LocalModel[]): string | null {
@@ -51,14 +54,14 @@ function withoutRecognition(model: LocalModel, left: readonly LocalModel[]): str
   const others = left.filter(({ kind }) => kind === "recognition");
   const able = others.filter((other) => knows(other, code));
   if (able.length > 0) {
-    return t("LINGUA then recognises speech with {models}, in the languages that are left.", { models: namesOf(able) });
+    return t("LINGUA then recognises speech with {models}, in the languages that are still supported.", { models: namesOf(able) });
   }
   return sentences(
     code !== null && others.length > 0
-      ? t("It recognises speech right now, and no other model on this computer knows {language}.", {
+      ? t("LINGUA uses it for speech recognition, and no other model on this computer knows {language}.", {
           language: languageName(code),
         })
-      : t("It recognises speech right now."),
+      : t("LINGUA uses it for speech recognition."),
     t("LINGUA cannot listen until you download a model again or choose another provider."),
   );
 }
@@ -76,7 +79,7 @@ function withoutLargeModel(left: readonly LocalModel[]): string {
     ? t(
         "LINGUA then translates with the quick translation. It sees one line at a time, and it knows only English and the languages of your packs.",
       )
-    : sentences(t("It translates right now."), tr(TRANSLATION_STOPS));
+    : sentences(t("LINGUA uses it for the translation."), tr(TRANSLATION_STOPS));
 }
 
 function withoutPack(pack: LocalModel, left: readonly LocalModel[]): string {

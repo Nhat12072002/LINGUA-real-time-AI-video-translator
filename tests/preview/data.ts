@@ -56,7 +56,7 @@ export const setupWithoutModels: SetupStatus = {
     ...setup.translation,
     ready: false,
     provider: SERVICES.cloudTranslation,
-    problem: appError("missing_api_key", "OpenAI needs an API key.", "Enter the key in Settings, under the provider."),
+    problem: appError("missing_api_key", "OpenAI needs an API key.", "Enter the key in the settings of LINGUA, under this provider."),
   },
   speech: {
     ...setup.speech,
@@ -149,7 +149,7 @@ export const providers: ProviderDescriptor[] = [
     {
       customEndpoint: true,
       defaultEndpoint: "https://api.openai.com/v1",
-      privacyNote: "The audio of each spoken line, and the lines to translate or to speak, are sent to OpenAI.",
+      privacyNote: "The audio of everything that is said, and the lines to translate or to read aloud, are sent to OpenAI.",
     },
   ),
   provider(
@@ -170,7 +170,7 @@ export const providers: ProviderDescriptor[] = [
     [service("translation", { glossary: true }, ["nmt"], EVERY), service("speech", { speed: true, speakingStyle: true }, [], EVERY.filter((code) => !["fa", "km", "lo", "my"].includes(code)))],
     {
       privacyNote:
-        "The original text of each line is sent to Google when it translates, and the translated text when it speaks, but no sound.",
+        "Google receives the original text of each line when it translates, and the translated text when it speaks, but no sound.",
     },
   ),
   provider(
@@ -184,7 +184,7 @@ export const providers: ProviderDescriptor[] = [
     {
       customEndpoint: true,
       defaultEndpoint: "https://api.elevenlabs.io",
-      privacyNote: "The text of each line that is spoken, and the audio of each line that is recognised, is sent to ElevenLabs.",
+      privacyNote: "The text of each line that the voice reads, and the audio of each line that is recognised, is sent to ElevenLabs.",
     },
   ),
   provider(
@@ -195,7 +195,7 @@ export const providers: ProviderDescriptor[] = [
     {
       needsRegion: true,
       customEndpoint: true,
-      privacyNote: "The text of each line that is spoken is sent to Microsoft Azure, to the region of your resource.",
+      privacyNote: "The text of each line that the voice reads is sent to Microsoft Azure, to the region of your resource.",
     },
   ),
   provider(
@@ -553,7 +553,7 @@ export const localModels: LocalModel[] = [
   model("whisper-small", "recognition", "Whisper small", "Recognises speech in 47 languages and detects the language by itself. For languages that the other models do not know. Slow on a laptop, and weak in Vietnamese.", 376, { languages: EVERY.filter((code) => code !== "yue"), license: "MIT", speed: 2, quality: 3 }),
   model("nemotron-streaming-0.6b", "instant_text", "Nemotron 3.5 Streaming", "Writes words down while they are spoken, and the quick translation follows them. The finished line still comes from the more careful model. For computers with 16 GB of memory or more. Made by NVIDIA.", 682, { languages: "en es zh-Hans hi ar fr de ja ru pt ko it nl pl tr uk ro cs hu sv da fi sk hr bg vi et no".split(" "), license: "OpenMDW-1.1", speed: 5, quality: 3, installed: true }),
   model("hy-mt3-1.8b", "translation", "Hy-MT3 1.8B", "Translates between all languages of LINGUA and takes the conversation into account. A subtitle line takes one to two seconds on a laptop.", 1264, { recommended: true, installed: true, speed: 3 }),
-  model("supertonic-3", "voice", "Supertonic 3", "Ten natural voices and ten mixtures of them. All speak 31 languages, Vietnamese included. Faster than real time on a laptop. Does not speak Chinese, Thai or Malay.", 146, { languages: "en ko ja ar bg cs da de el es et fi fr hi hr hu id it lt lv nl pl pt ro ru sk sl sv tr uk vi".split(" "), recommended: true, license: "OpenRAIL-M" }),
+  model("supertonic-3", "voice", "Supertonic 3", "Ten natural voices and ten mixtures of them. All speak 31 languages, Vietnamese included. Fast enough for a laptop. Does not speak Chinese, Thai or Malay.", 146, { languages: "en ko ja ar bg cs da de el es et fi fr hi hr hu id it lt lv nl pl pt ro ru sk sl sv tr uk vi".split(" "), recommended: true, license: "OpenRAIL-M" }),
   model("piper-vi-vais1000", "voice", "Piper Vietnamese", "One female voice with a northern accent that speaks only Vietnamese. Small and quick, but it sounds plainer than Supertonic.", 64, { languages: ["vi"], license: "CC-BY-4.0", speed: 5, quality: 3 }),
   model("campplus", "speaker_identification", "CAM++ voice prints", "Tells the people in a conversation apart by their voices, in any language. Small, and it takes no noticeable time.", 28, { recommended: true, installed: true, speed: 5 }),
   ...packs,

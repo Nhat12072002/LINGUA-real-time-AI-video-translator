@@ -24,7 +24,7 @@ export function GeneralSection() {
   const [{ theme, closeToTray }, setGeneral] = useSection("general");
   return (
     <Column>
-      <Panel title={t("Languages")} description={t("The language of the video, and the one you want to understand.")}>
+      <Panel title={t("Languages")} description={t("The language of the video, and the one it is translated into.")}>
         <LanguagePair />
         <SpokenLanguageNote />
       </Panel>
@@ -62,7 +62,7 @@ export function GeneralSection() {
           "Compare voice providers",
         ]}
       />
-      <Panel title={t("What you get")} padded={false}>
+      <Panel title={t("Subtitles and voice")} padded={false}>
         <ModeControl />
       </Panel>
       <AiVoiceNote className="px-1" />

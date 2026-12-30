@@ -130,7 +130,7 @@ it("shows in the place of the dialogue what is missing before the first start", 
   setup.translation = { ...setup.translation, ready: false, problem: appError("missing_api_key", "OpenAI has no API key.") };
   await openPage({ commands: { setup_status: () => setup } });
   await waitFor(() => expect(button("Start translating")).toBeDisabled());
-  expect(session()).toHaveTextContent("Recognition and Translation need something before you can start.");
+  expect(session()).toHaveTextContent("Something is still missing for recognition and translation. See below.");
   const needs = screen.getByRole("region", { name: "Before you can start" });
   expect(needs).toHaveTextContent("OpenAI has no API key.");
   expect(needs).not.toHaveTextContent("The speech model is not installed.");

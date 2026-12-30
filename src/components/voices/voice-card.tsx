@@ -191,7 +191,7 @@ function VoiceDetails({ voice, language }: { voice: Voice; language: string }) {
   const connection = useConnection(voice.connectionId);
   const provider = useProviderName(voice.connectionId);
   const names = useLanguageNames(voice, language);
-  const facts = voiceFacts(voice);
+  const facts = voiceFacts({ ...voice, accent: null });
   // Several accounts can belong to one provider, and one model on this computer has several voices.
   const source = voice.providerName && voice.providerName !== provider ? `${voice.providerName}, ${provider}` : provider;
   const isHere = connection?.kind === "local" || connection?.kind === "windows";
@@ -208,6 +208,7 @@ function VoiceDetails({ voice, language }: { voice: Voice; language: string }) {
       <dl className="flex flex-col gap-2.5">
         <Fact name={t("From")}>{isHere ? t("{source}. Works without internet.", { source }) : source}</Fact>
         {facts.length > 0 && <Fact name={t("Voice##of a woman or a man")}>{joinWords(facts, "plain")}</Fact>}
+        {voice.accent && <Fact name={t("Accent")}>{fromBackend(voice.accent)}</Fact>}
         {voice.tags.length > 0 && <Fact name={t("Traits")}>{joinWords(voice.tags.map(toWords), "plain")}</Fact>}
         {voice.styles.length > 0 && (
           <Fact name={t("Speaking styles")}>{joinWords(voice.styles.map(toWords), "plain")}</Fact>

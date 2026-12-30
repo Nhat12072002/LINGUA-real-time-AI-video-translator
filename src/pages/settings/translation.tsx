@@ -22,7 +22,7 @@ function GlossarySetting() {
           ? t("{name} cannot use a glossary.", { name })
           : isSlower
             ? t(
-                "Names and terms are translated the way you have written them down. Such a line takes longer, because only the large model knows them.",
+                "Names and terms are translated the way you have written them down. A line with one of them takes longer, because only the large model knows your glossary.",
               )
             : t("Names and terms are translated the way you have written them down.")
       }

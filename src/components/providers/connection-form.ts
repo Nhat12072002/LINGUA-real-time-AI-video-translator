@@ -45,7 +45,7 @@ export const PRESETS: readonly Preset[] = [
   { name: "Ollama", endpoint: "http://localhost:11434/v1", hint: msg("Runs language models on this computer. They can translate.") },
   { name: "LM Studio", endpoint: "http://localhost:1234/v1", hint: msg("Runs language models on this computer. They can translate. Switch its server on first.") },
   { name: "faster-whisper", endpoint: "http://localhost:8000/v1", hint: msg("Recognises speech on this computer, for example with speaches. Change the port if your server uses another one.") },
-  { name: "Groq", endpoint: "https://api.groq.com/openai/v1", hint: msg("A cloud service for recognition and translation. It needs a key from your Groq account.") },
+  { name: "Groq", endpoint: "https://api.groq.com/openai/v1", hint: msg("An online service for recognition and translation. It needs a key from your Groq account.") },
 ];
 
 const NO_MODELS: ServiceModels = { recognition: null, translation: null, speech: null };

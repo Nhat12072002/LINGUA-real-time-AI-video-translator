@@ -89,7 +89,7 @@ export function VoiceComparison({ voices: refs, onChange, language }: VoiceCompa
           </Button>
         )}
         <Button size="sm" variant="ghost" icon={RotateCcw} disabled={text === sample} onClick={() => setText(sample)}>
-          {t("Original sentence")}
+          {t("Restore sentence")}
         </Button>
         <span className="ml-auto text-2xs text-ink-3 tabular-nums">
           {t("{length} of {limit} letters", { length: text.length, limit: TEXT_LIMIT })}
@@ -142,7 +142,7 @@ function Table({ voices, language, text, onChange }: TableProps) {
     [t("Age"), (voice) => voice.age && ageName(voice.age)],
     [t("Accent"), (voice) => fromBackend(voice.accent)],
     [t("Sounds"), (voice) => words(voice.tags.map(toWords))],
-    [t("Styles"), (voice) => words(voice.styles.map(toWords))],
+    [t("Speaking styles"), (voice) => words(voice.styles.map(toWords))],
     [t("Languages"), (voice) => languagesOf(voice)],
     [t("Licence"), (voice) => voice.license],
   ];

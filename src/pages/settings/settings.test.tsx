@@ -245,9 +245,9 @@ it("lists only the delays that the session can measure", async () => {
   await listen(true, false, false);
   expect(steps()).toEqual([recognition, live]);
   await listen(false, false, true);
-  expect(steps()).toEqual([recognition, translation, "Voice Until its first sound", "Spoken line From the end of the line"]);
+  expect(steps()).toEqual([recognition, translation, "Voice Until its first sound", "Line read aloud From the end of the line"]);
 
   await listen(true, true, false);
-  await userEvent.click(screen.getByRole("switch", { name: "Live preview" }));
+  await userEvent.click(screen.getByRole("switch", { name: "Live text" }));
   expect(steps()).toEqual([recognition, translation, subtitle]);
 });

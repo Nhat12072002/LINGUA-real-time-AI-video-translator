@@ -68,7 +68,7 @@ impl Http {
 
     /// For a server that was set up without a key. It may want one after all.
     pub fn without_key(self) -> Self {
-        let advice = "If the server needs a key, enter it in Settings, under the provider.";
+        let advice = "If the server needs a key, enter it in the settings of LINGUA, under this provider.";
         Self { has_key: false, ..self.with_key_advice(advice) }
     }
 
@@ -184,7 +184,7 @@ impl Http {
 
     fn timeout_error(&self) -> AppError {
         AppError::new(ErrorCode::Timeout, format!("{} did not answer in time.", self.provider)).with_hint(
-            "If this happens often, choose a faster model, or raise \"Give up after\" in Settings, under the provider.",
+            "If this happens often, choose a faster model, or raise \"Give up after\" in the settings of LINGUA, under this provider.",
         )
     }
 
@@ -223,7 +223,7 @@ impl Http {
             }
             None => "Check the address, also the part after the name of the server.".to_owned(),
         };
-        AppError::new(ErrorCode::ProviderFailed, format!("{} sends LINGUA to another address.", self.provider))
+        AppError::new(ErrorCode::ProviderFailed, format!("{} redirects LINGUA to another address.", self.provider))
             .with_hint(hint)
     }
 
@@ -297,7 +297,7 @@ impl Http {
 /// Asks for a key that was never entered.
 pub(crate) fn missing_key(provider: &str) -> AppError {
     AppError::new(ErrorCode::MissingApiKey, format!("{provider} needs an API key."))
-        .with_hint("Enter the key in Settings, under the provider.")
+        .with_hint("Enter the key in the settings of LINGUA, under this provider.")
 }
 
 fn retry_after(response: &Response) -> Option<Duration> {
@@ -554,7 +554,7 @@ mod tests {
             Mock::given(method("GET")).respond_with(answer).mount(&server).await;
             let error = get(&http(2), &server, &CancellationToken::new()).await.unwrap_err();
             assert_eq!((error.code, error.retryable), (ErrorCode::ProviderFailed, false));
-            assert_eq!(error.message, "TestAI sends LINGUA to another address.");
+            assert_eq!(error.message, "TestAI redirects LINGUA to another address.");
             assert_eq!(error.hint.as_deref(), Some(hint));
             assert_eq!(server.received_requests().await.unwrap().len(), 1);
         }
@@ -694,7 +694,7 @@ mod tests {
         ] {
             let error = http.explain(StatusCode::from_u16(status).unwrap(), &Reason::read(body.as_bytes()));
             assert_eq!((error.code, error.message.as_str()), (code, message));
-            assert!(error.hint.unwrap().ends_with("in Settings, under the provider."));
+            assert!(error.hint.unwrap().ends_with("in the settings of LINGUA, under this provider."));
         }
     }
 }

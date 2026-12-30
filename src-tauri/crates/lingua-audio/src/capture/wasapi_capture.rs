@@ -224,7 +224,7 @@ impl Open {
                         ErrorCode::ApplicationNotFound,
                         format!("{} was closed.", self.info.label),
                     )
-                    .with_hint("LINGUA continues as soon as it runs again."));
+                    .with_hint("LINGUA continues as soon as the application runs again."));
                 }
             }
         }

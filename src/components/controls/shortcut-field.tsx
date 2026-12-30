@@ -160,7 +160,8 @@ function ShortcutField({ keys, saving, onChange, onProblem }: FieldProps) {
           <span className="text-accent text-xs">{held.length > 0 ? t("+ a key") : t("Press the keys")}</span>
         </>
       )}
-      {!saving && !recording && (keys ? <Kbd keys={keys} /> : <span className="text-ink-3">{t("Off")}</span>)}
+      {!saving && !recording && keys && <Kbd keys={keys} />}
+      {!saving && !recording && !keys && <span className="text-ink-3">{t("Off##a shortcut")}</span>}
     </button>
   );
 }

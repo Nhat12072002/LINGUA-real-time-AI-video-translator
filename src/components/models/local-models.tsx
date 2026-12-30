@@ -31,10 +31,10 @@ const GROUPS: { kind: LocalModelKind; description: Message }[] = [
   {
     kind: "quick_translation",
     description: msg(
-      "Small packs that translate while somebody is still speaking. Each one joins its language with English, and two of them translate between their languages.",
+      "Small packs that translate while somebody is still speaking. Each one joins its language with English, and any two together translate between their two languages.",
     ),
   },
-  { kind: "voice", description: msg("Speak the translation when dubbing is on.") },
+  { kind: "voice", description: msg("Speak the translation when the translated voice is on.") },
   {
     kind: "speaker_identification",
     description: msg("Lets every person in a film have a colour and a voice of their own."),

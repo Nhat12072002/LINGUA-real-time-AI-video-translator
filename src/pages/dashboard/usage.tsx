@@ -20,14 +20,15 @@ export function Usage({ statistics, error, onRetry }: UsageProps) {
   if (error) return <ErrorNotice error={error} onRetry={onRetry} />;
   if (!statistics || statistics.lines === 0) return null;
   const { sessions, listeningMs, lines, voicedLines, averageSubtitleDelayMs, daily } = statistics;
+  const spokenAloud = plural(voicedLines, "Line spoken aloud", "Lines spoken aloud##below the number");
   const figures = [
     { name: t("Translated"), value: formatDuration(listeningMs) },
     { name: plural(sessions, "Session", "Sessions##below the number"), value: formatNumber(sessions) },
     { name: plural(lines, "Line", "Lines##below the number"), value: formatNumber(lines) },
-    ...(voicedLines > 0 ? [{ name: t("Spoken aloud"), value: formatNumber(voicedLines) }] : []),
+    ...(voicedLines > 0 ? [{ name: spokenAloud, value: formatNumber(voicedLines) }] : []),
     ...(averageSubtitleDelayMs === null
       ? []
-      : [{ name: t("Until the subtitle"), value: formatLatency(averageSubtitleDelayMs) }]),
+      : [{ name: t("Subtitle delay"), value: formatLatency(averageSubtitleDelayMs) }]),
   ];
   const usedDays = daily.filter((day) => day.listeningMs > 0).length;
   return (

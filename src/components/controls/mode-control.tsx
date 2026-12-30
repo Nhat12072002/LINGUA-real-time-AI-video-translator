@@ -25,7 +25,7 @@ const MODES: { value: OperatingMode; label: Message; icon: LucideIcon; descripti
   },
   {
     value: "subtitles_and_voice",
-    label: msg("Both"),
+    label: msg("Both##subtitles and voice"),
     icon: MessagesSquare,
     description: msg("Hear the translation and read along."),
   },
@@ -37,10 +37,10 @@ const MODES: { value: OperatingMode; label: Message; icon: LucideIcon; descripti
  */
 export function ModeControl({ compact }: CompactProps) {
   const [features, setFeatures] = useSection("features");
-  const language = useLanguage(useSettings((settings) => settings.translation.targetLanguage));
+  const code = useSettings((settings) => settings.translation.targetLanguage);
+  const target = inSentence(useLanguage(code)?.name ?? code);
   const mode = modeOf(features);
   const setMode = (next: OperatingMode) => void setFeatures(withMode(features, next));
-  const target = language ? inSentence(language.name) : t("the target language");
 
   const results: { name: keyof OutputFeatures; label: string; description: string }[] = [
     {
@@ -68,7 +68,7 @@ export function ModeControl({ compact }: CompactProps) {
         inline
         label={label}
         description={description}
-        note={last && t("The last one stays on. Switch on another one first.")}
+        note={last && t("One of them always stays on. Switch on another one first.")}
       >
         <Switch checked={features[name]} disabled={last} onChange={(on) => void setFeatures({ [name]: on })} />
       </Setting>
