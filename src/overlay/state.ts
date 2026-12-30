@@ -20,6 +20,8 @@ export interface OverlayState {
   running: boolean;
   /** The end of the last session that this window has seen, and what broke it off. `null` while one runs. */
   ended: { at: number; error: AppError | null } | null;
+  /** The user has just hidden the subtitles. The window says so for a moment, and then it goes. */
+  goodbye: boolean;
   speakers: readonly SpeakerProfile[];
   schedule: Schedule;
   /** The moment for which the lines are drawn. */
@@ -32,13 +34,16 @@ export interface OverlayState {
 export type OverlayAction =
   | { type: "loaded"; bootstrap: Bootstrap; now: number }
   | { type: "event"; event: AppEvent; now: number }
-  | { type: "tick"; now: number };
+  | { type: "tick"; now: number }
+  | { type: "goodbye"; now: number }
+  | { type: "stay"; now: number };
 
 export const initialState: OverlayState = {
   settings: null,
   early: [],
   running: false,
   ended: null,
+  goodbye: false,
   speakers: [],
   schedule: newSchedule(null),
   now: 0,
@@ -64,6 +69,10 @@ function change(state: OverlayState, action: OverlayAction): OverlayState {
       return load(state, action.bootstrap, action.now);
     case "tick":
       return { ...state, now: action.now };
+    case "goodbye":
+      return { ...state, goodbye: true, now: action.now };
+    case "stay":
+      return { ...state, goodbye: false, now: action.now };
     case "event":
       if (!state.settings) return { ...state, early: [...state.early, action.event] };
       return handle(state, action.event, action.now);
@@ -91,7 +100,12 @@ function handle(state: OverlayState, event: AppEvent, now: number): OverlayState
       const schedule = isNew ? newSchedule(sessionId) : state.schedule;
       const speakers = isNew ? [] : state.speakers;
       const ended = running ? null : state.running ? { at: now, error } : state.ended;
-      return { ...state, running, ended, speakers, schedule: running ? schedule : endSession(schedule, now), now };
+      // A goodbye belongs to its session. The next one has subtitles again, and a failure has to say its reason.
+      const goodbye = state.goodbye && running === state.running;
+      // What the user has hidden does not come back for the last moment of the window.
+      const hidden = state.goodbye ? schedule.entries.map(({ segment }) => segment.id) : [];
+      const rest = running ? schedule : leave(endSession(schedule, now), hidden);
+      return { ...state, running, ended, goodbye, speakers, schedule: rest, now };
     }
     case "segment":
       return { ...state, schedule: putSegment(state.schedule, event.segment, now), now };
@@ -99,8 +113,11 @@ function handle(state: OverlayState, event: AppEvent, now: number): OverlayState
       return { ...state, schedule: removeSegment(state.schedule, event.segmentId), now };
     case "speakers":
       return { ...state, speakers: event.speakers, now };
-    case "settings":
-      return { ...state, settings: event.settings, now };
+    case "settings": {
+      const { settings } = event;
+      // Something else may hide the window before its time. When it comes back, it has to show subtitles.
+      return { ...state, settings, goodbye: state.goodbye && canBeShown(settings), now };
+    }
     default:
       // Metrics and activity arrive all the time and mean nothing here.
       return state;
@@ -108,3 +125,7 @@ function handle(state: OverlayState, event: AppEvent, now: number): OverlayState
 }
 
 const isRunning = ({ state }: EngineStatus) => state === "starting" || state === "listening" || state === "stopping";
+
+/** Otherwise the backend takes the window away at once. */
+const canBeShown = ({ overlay, features }: Settings) =>
+  overlay.visible && (features.originalSubtitles || features.translatedSubtitles);

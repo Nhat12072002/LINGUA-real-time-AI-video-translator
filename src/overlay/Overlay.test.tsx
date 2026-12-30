@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { appError, defaultSettings, emptyBootstrap, mockBackend } from "@/test/backend";
@@ -12,7 +13,7 @@ import type {
 } from "@/types";
 import { Overlay } from "./Overlay";
 import { segment, speaking, translated, writing } from "./testSegment";
-import { ENDING_MS, FAILURE_MS } from "./useOverlay";
+import { ENDING_MS, FAILURE_MS, GOODBYE_MS } from "./useOverlay";
 
 // The overlay stops listening a moment after it is gone. The stand-in for the backend has to live that long.
 afterEach(async () => {
@@ -44,6 +45,10 @@ const running = (): Partial<Bootstrap> => ({
 
 const texts = () => [...document.querySelectorAll("[data-text]")].map((element) => element.textContent);
 const button = (name: string) => screen.queryByRole("button", { name });
+/** What the window says after a press on the button that hides it. */
+const goodbye = () => screen.queryByText(/^Subtitles are hidden/);
+const lost = appError("audio_device_lost", "The playback device disappeared.", "Connect it again.");
+const drag = "plugin:window|start_dragging";
 
 describe("the subtitles", () => {
   it("shows a sample until a session starts", async () => {
@@ -236,7 +241,6 @@ describe("the end of a session", () => {
       vi.useRealTimers();
     }
   }
-  const lost = appError("audio_device_lost", "The playback device disappeared.", "Connect it again.");
 
   it("shows no sample while the window is about to close", () =>
     atTheEnd(async (send) => {
@@ -281,8 +285,172 @@ describe("the end of a session", () => {
   });
 });
 
+describe("hiding the subtitles", () => {
+  afterEach(() => void vi.useRealTimers());
+
+  /** Presses the button with the eye. Without another state a line of a session is on the screen. */
+  async function hide(state: Partial<Bootstrap> = {}, handlers: Parameters<typeof mockBackend>[0] = {}) {
+    const session = { ...running(), segments: [translated(1, { updatedAt: Date.now() })] };
+    const commands = { hide_overlay: () => null, set_overlay_goodbye: () => null, ...handlers };
+    const window = await open({ ...session, ...state }, commands);
+    vi.useFakeTimers();
+    fireEvent.pointerMove(window.overlay);
+    fireEvent.click(button("Hide subtitles") as Element, { detail: 1 });
+    return { ...window, wait: (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms)) };
+  }
+
+  const withKeys = (keys: string): Settings => {
+    const { shortcuts, ...settings } = defaultSettings();
+    const others = shortcuts.filter(({ action }) => action !== "toggle_overlay");
+    return { ...settings, shortcuts: [...others, { action: "toggle_overlay", keys }] };
+  };
+
+  it("says that they are hidden before the window goes", async () => {
+    const { argsOf, wait } = await hide();
+    expect(goodbye()).toHaveTextContent("Subtitles are hidden. Ctrl+Shift+H brings them back.");
+    expect(texts()).toEqual([]);
+    await wait(GOODBYE_MS - 100);
+    expect(argsOf("hide_overlay")).toEqual([]);
+    await wait(100);
+    expect(argsOf("hide_overlay")).toHaveLength(1);
+    await wait(2 * GOODBYE_MS);
+    expect(argsOf("hide_overlay")).toHaveLength(1);
+  });
+
+  it.each([
+    ["the keys that the user has chosen", "Ctrl+Alt+U", "Subtitles are hidden. Ctrl+Alt+U brings them back."],
+    ["the place of the switch without keys", "", "Subtitles are hidden. Switch them on again in LINGUA, under Live Translator."],
+  ])("names %s", async (_, keys, text) => {
+    await hide({ settings: withKeys(keys) });
+    expect(goodbye()).toHaveTextContent(text);
+  });
+
+  it("goes back at once with Undo, and hides nothing", async () => {
+    const { argsOf, wait } = await hide();
+    fireEvent.click(button("Undo") as Element, { detail: 1 });
+    expect(goodbye()).toBeNull();
+    expect(texts()).toEqual(["Bản dịch 1", "Original 1"]);
+    await wait(2 * GOODBYE_MS);
+    expect(argsOf("hide_overlay")).toEqual([]);
+  });
+
+  it("does not take the second click of a double click for Undo", async () => {
+    const { argsOf, wait } = await hide();
+    // In a small window the buttons are close to each other.
+    fireEvent.click(button("Undo") as Element, { detail: 2 });
+    expect(goodbye()).toBeVisible();
+    await wait(GOODBYE_MS);
+    expect(argsOf("hide_overlay")).toHaveLength(1);
+  });
+
+  it("begins the time again when the mouse moves over the message", async () => {
+    const { argsOf, wait } = await hide();
+    await wait(GOODBYE_MS - 100);
+    fireEvent.pointerMove(goodbye() as Element);
+    await wait(GOODBYE_MS - 100);
+    expect(button("Undo")).toBeVisible();
+    expect(argsOf("hide_overlay")).toEqual([]);
+    await wait(100);
+    expect(argsOf("hide_overlay")).toHaveLength(1);
+  });
+
+  it("takes the shortcut for the way back that it has named", async () => {
+    const { argsOf, wait } = await hide();
+    expect(argsOf("set_overlay_goodbye")).toEqual([{ goodbye: true }]);
+    await act(() => emit("lingua:stay"));
+    expect(texts()).toEqual(["Bản dịch 1", "Original 1"]);
+    expect(argsOf("set_overlay_goodbye")).toEqual([{ goodbye: true }, { goodbye: false }]);
+    await wait(2 * GOODBYE_MS);
+    expect(argsOf("hide_overlay")).toEqual([]);
+  });
+
+  it("shows subtitles again when the window comes back after its time", async () => {
+    const { argsOf, send, wait } = await hide();
+    await wait(GOODBYE_MS);
+    await send({ type: "settings", settings: withOverlay({ visible: false }) });
+    await send({ type: "settings", settings: withOverlay({ visible: true }) });
+    await send({ type: "segment", segment: translated(2) });
+    expect(goodbye()).toBeNull();
+    expect(texts()).toEqual(["Bản dịch 2", "Original 2"]);
+    expect(argsOf("set_overlay_goodbye")).toEqual([{ goodbye: true }, { goodbye: false }]);
+  });
+
+  it("shows the sample again when the window comes back without a session", async () => {
+    const { argsOf, wait } = await hide(emptyBootstrap());
+    expect(goodbye()).toBeVisible();
+    expect(texts()).toEqual([]);
+    await wait(GOODBYE_MS);
+    // No setting changes then, so nothing else tells the page that the window is gone.
+    expect(argsOf("hide_overlay")).toHaveLength(1);
+    expect(texts()).toEqual(["Phụ đề sẽ hiện ở đây", "Subtitles will appear here"]);
+  });
+
+  it("shows subtitles again when something else has hidden the window before its time", async () => {
+    const { argsOf, send, wait } = await hide();
+    await send({ type: "settings", settings: withOverlay({ visible: false }) });
+    await send({ type: "settings", settings: withOverlay({ visible: true }) });
+    expect(texts()).toEqual(["Bản dịch 1", "Original 1"]);
+    // The time that has begun before must not hide the window once more.
+    await wait(2 * GOODBYE_MS);
+    expect(argsOf("hide_overlay")).toEqual([]);
+  });
+
+  it("shows subtitles again in the next session", async () => {
+    const { argsOf, send, wait } = await hide();
+    await send(status("idle", null));
+    expect(goodbye()).toBeNull();
+    // What was hidden does not come back for the last moment of the window.
+    expect(texts()).toEqual([]);
+    await send(status("listening", "next"));
+    await send({ type: "segment", segment: translated(1, { sessionId: "next" }) });
+    expect(texts()).toEqual(["Bản dịch 1", "Original 1"]);
+    await wait(2 * GOODBYE_MS);
+    expect(argsOf("hide_overlay")).toEqual([]);
+  });
+
+  it("still says why a session has broken off", async () => {
+    const { argsOf, send, wait } = await hide();
+    await send(status("failed", null, lost));
+    expect(screen.getByRole("alert")).toHaveTextContent("LINGUA has stopped. The playback device disappeared.");
+    await wait(GOODBYE_MS);
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(argsOf("hide_overlay")).toEqual([]);
+  });
+
+  it("shows subtitles again when the window cannot be hidden", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const error = appError("database", "The settings could not be saved.");
+    const { send, wait } = await hide({}, {
+      hide_overlay: () => {
+        throw error;
+      },
+    });
+    await wait(GOODBYE_MS);
+    expect(log).toHaveBeenCalledWith("The overlay could not be hidden.", error);
+    expect(goodbye()).toBeNull();
+    await send({ type: "segment", segment: translated(2) });
+    expect(texts()).toEqual(["Bản dịch 2", "Original 2"]);
+  });
+
+  it("leaves everything around the message to the film", async () => {
+    const { overlay, argsOf } = await hide();
+    fireEvent.pointerMove(overlay);
+    expect(screen.getAllByRole("button")).toEqual([button("Undo")]);
+    expect(overlay.querySelector(".overlay-frame, [data-edge]")).toBeNull();
+    fireEvent.pointerDown(overlay, { button: 0 });
+    expect(argsOf(drag)).toEqual([]);
+  });
+
+  it("offers no Undo that a click-through window could not receive", async () => {
+    const { send } = await hide();
+    await send({ type: "settings", settings: withOverlay({ locked: true, clickThrough: true }) });
+    expect(goodbye()).toBeVisible();
+    expect(button("Undo")).toBeNull();
+  });
+});
+
 describe("the window", () => {
-  const command = { drag: "plugin:window|start_dragging", resize: "plugin:window|start_resize_dragging" };
+  const command = { drag, resize: "plugin:window|start_resize_dragging" };
 
   it("shows the tools while the mouse moves over it", async () => {
     const { overlay } = await open();
@@ -323,12 +491,10 @@ describe("the window", () => {
     expect(argsOf(command.drag)).toEqual([]);
   });
 
-  it("locks, unlocks and hides", async () => {
-    const { overlay, argsOf, send } = await open({}, { set_overlay_locked: () => null, hide_overlay: () => null });
+  it("locks and unlocks", async () => {
+    const { overlay, argsOf, send } = await open({}, { set_overlay_locked: () => null });
     fireEvent.pointerMove(overlay);
-    fireEvent.click(button("Hide subtitles") as Element);
     fireEvent.click(button("Lock position") as Element);
-    expect(argsOf("hide_overlay")).toHaveLength(1);
     await send({ type: "settings", settings: withOverlay({ locked: true }) });
     expect(button("Lock position")).toBeNull();
     expect(overlay.querySelector("[data-edge]")).toBeNull();
@@ -339,16 +505,16 @@ describe("the window", () => {
   });
 
   it("stays on the screen after a double click on the button that unlocks it", async () => {
-    const { overlay, argsOf, send } = await open(
+    const { overlay, send } = await open(
       { settings: withOverlay({ locked: true }) },
-      { set_overlay_locked: () => null, hide_overlay: () => null },
+      { set_overlay_locked: () => null },
     );
     fireEvent.pointerMove(overlay);
     fireEvent.click(button("Unlock position") as Element, { detail: 1 });
     await send({ type: "settings", settings: withOverlay({ locked: false }) });
     // This button has taken the place of the other one before the second click.
     fireEvent.click(button("Hide subtitles") as Element, { detail: 2 });
-    expect(argsOf("hide_overlay")).toEqual([]);
+    expect(goodbye()).toBeNull();
   });
 
   it("offers no button that a click-through window could not receive", async () => {

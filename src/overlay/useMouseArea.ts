@@ -39,9 +39,11 @@ export function useMouseArea(overlay: RefObject<HTMLElement | null>, whole: bool
   }, [overlay]);
 }
 
-/** The text and the tools, as far as they are visible. */
+const CONTENT = ".subtitles-line:not([hidden]) .subtitles-box, .overlay-tools, .overlay-goodbye";
+
+/** The text and the buttons, as far as they are visible. */
 function areaOfContent(overlay: HTMLElement): MouseArea | null {
-  const boxes = [...overlay.querySelectorAll(".subtitles-line:not([hidden]) .subtitles-box, .overlay-tools")]
+  const boxes = [...overlay.querySelectorAll(CONTENT)]
     .map((element) => element.getBoundingClientRect())
     .filter((box) => box.width > 0 && box.height > 0);
   if (boxes.length === 0) return null;

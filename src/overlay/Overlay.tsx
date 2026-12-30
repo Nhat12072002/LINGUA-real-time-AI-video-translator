@@ -5,7 +5,7 @@ import { SubtitleView } from "@/components/subtitles/SubtitleView";
 import { onFirstClick } from "@/lib/click";
 import { ipc } from "@/lib/ipc";
 import { useMouseArea } from "./useMouseArea";
-import { useFontSize, useOverlay } from "./useOverlay";
+import { useFontSize, useGoodbye, useOverlay } from "./useOverlay";
 import "./overlay.css";
 
 type Model = NonNullable<ReturnType<typeof useOverlay>>;
@@ -15,13 +15,16 @@ export function Overlay() {
   return model && <OverlayWindow {...model} />;
 }
 
-function OverlayWindow({ settings, lines, problem, applySettings }: Model) {
+function OverlayWindow({ settings, lines, problem, goodbye, sayGoodbye, stay, applySettings }: Model) {
   const { locked, clickThrough } = settings.overlay;
   const size = useFontSize(settings, applySettings);
   const mouse = useMouseActivity();
+  const waitLonger = useGoodbye(goodbye, stay);
   const overlay = useRef<HTMLDivElement>(null);
+  // Nobody arranges a window that is about to go. All but its message belongs to the film again.
+  const fixed = locked || goodbye;
   // The frame and its corners reach to the edge of the window.
-  useMouseArea(overlay, mouse.active && !locked);
+  useMouseArea(overlay, mouse.active && !fixed);
   const subtitles = { ...settings.subtitles, fontSize: size.fontSize };
   const { fontFamily, fontWeight } = subtitles;
 
@@ -33,7 +36,7 @@ function OverlayWindow({ settings, lines, problem, applySettings }: Model) {
   }, [fontFamily, fontWeight]);
 
   function drag(event: PointerEvent) {
-    if (locked || event.button !== 0 || (event.target as Element).closest("button, [data-edge]")) return;
+    if (fixed || event.button !== 0 || (event.target as Element).closest("button, [data-edge]")) return;
     run("The overlay could not be moved.", getCurrentWindow().startDragging());
   }
 
@@ -42,12 +45,18 @@ function OverlayWindow({ settings, lines, problem, applySettings }: Model) {
       ref={overlay}
       className="overlay"
       data-testid="overlay"
-      data-locked={locked || undefined}
+      data-fixed={fixed || undefined}
       data-active={mouse.active || undefined}
       onPointerDown={drag}
       {...mouse.handlers}
     >
-      {problem === null ? (
+      {goodbye ? (
+        <Goodbye
+          keys={settings.shortcuts.find(({ action }) => action === "toggle_overlay")?.keys ?? ""}
+          onMove={waitLonger}
+          onUndo={locked && clickThrough ? null : stay}
+        />
+      ) : problem === null ? (
         <SubtitleView lines={lines} settings={subtitles} />
       ) : (
         <p className="overlay-problem" role="alert">
@@ -55,7 +64,7 @@ function OverlayWindow({ settings, lines, problem, applySettings }: Model) {
           <span>LINGUA has stopped. {problem}</span>
         </p>
       )}
-      {!locked && (
+      {!fixed && (
         <>
           <div className="overlay-frame" />
           {mouse.active && (
@@ -74,7 +83,7 @@ function OverlayWindow({ settings, lines, problem, applySettings }: Model) {
                 <Lock />
               </ToolButton>
               {/* It appears where "Unlock position" has been, under the mouse. */}
-              <ToolButton label="Hide subtitles" onClick={onFirstClick(hide)}>
+              <ToolButton label="Hide subtitles" onClick={onFirstClick(sayGoodbye)}>
                 <EyeOff />
               </ToolButton>
             </div>
@@ -84,7 +93,7 @@ function OverlayWindow({ settings, lines, problem, applySettings }: Model) {
           ))}
         </>
       )}
-      {locked && !clickThrough && mouse.active && (
+      {locked && !goodbye && !clickThrough && mouse.active && (
         <div className="overlay-tools">
           <ToolButton label="Unlock position" onClick={() => setLocked(false)}>
             <LockOpen />
@@ -95,8 +104,32 @@ function OverlayWindow({ settings, lines, problem, applySettings }: Model) {
   );
 }
 
+/** Takes the place of the subtitles, and says how they come back. */
+function Goodbye({ keys, onMove, onUndo }: { keys: string; onMove: () => void; onUndo: (() => void) | null }) {
+  return (
+    <div className="overlay-goodbye" onPointerMove={onMove} onPointerDown={onMove}>
+      <EyeOff aria-hidden />
+      <p role="status">
+        Subtitles are hidden.{" "}
+        {keys ? (
+          <>
+            <kbd>{keys}</kbd> brings them back.
+          </>
+        ) : (
+          "Switch them on again in LINGUA, under Live Translator."
+        )}
+      </p>
+      {/* In a small window it appears close to the mouse, which may be in the middle of a double click. */}
+      {onUndo && (
+        <button type="button" onClick={onFirstClick(onUndo)}>
+          Undo
+        </button>
+      )}
+    </div>
+  );
+}
+
 const setLocked = (locked: boolean) => run("The overlay lock could not be changed.", ipc.setOverlayLocked(locked));
-const hide = () => run("The overlay could not be hidden.", ipc.hideOverlay());
 
 /** A failure of the window itself is no use to a viewer, so it goes to the console. */
 function run(problem: string, action: Promise<unknown>) {

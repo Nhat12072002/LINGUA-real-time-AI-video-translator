@@ -13,6 +13,7 @@ import { useSession } from "@/stores/session";
 import { useSettings } from "@/stores/settings";
 import { useSetup } from "@/stores/setup";
 import { Dialogue } from "./dialogue";
+import { HiddenSubtitles } from "./hidden-subtitles";
 import { Needs } from "./needs";
 import { NothingToTranslate } from "./nothing-to-translate";
 import { Performance } from "./performance";
@@ -58,6 +59,7 @@ export default function LivePage() {
           <Toolbar showMode={!isOpen} />
           <Stage sound={sound} />
           <Problems sound={sound} showNeeds={!showsNeeds} />
+          <HiddenSubtitles />
           <NothingToTranslate />
           {!active && <SpeedOffer className="shrink-0" />}
           {showsNeeds ? <Needs /> : <Dialogue sound={sound} transcript={transcript} />}
