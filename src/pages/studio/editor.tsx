@@ -174,7 +174,7 @@ function Lines({ detail, stored: { onChange, onSpeaker } }: { detail: SessionDet
             value={filter}
             options={options}
             onChange={setFilter}
-            className="w-48 shrink-0 min-[1120px]:w-56"
+            className="w-52 shrink-0 min-[1120px]:w-56"
           />
           <TranscriptSearch search={search} className="flex-1" />
         </div>

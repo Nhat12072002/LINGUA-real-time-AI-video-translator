@@ -84,7 +84,7 @@ function Frame({ icon, tone = "neutral", title, detail, children }: FrameProps) 
             {icon}
           </span>
           <div className="min-w-0">
-            <p className="truncate font-medium text-md">{title}</p>
+            <p className="line-clamp-2 wrap-anywhere font-medium text-md">{title}</p>
             <div className="text-ink-2 text-xs">{detail}</div>
           </div>
         </div>
