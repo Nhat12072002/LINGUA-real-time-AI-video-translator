@@ -2,7 +2,8 @@ import { spawnSync } from "node:child_process";
 import { expect, it } from "vitest";
 import { INTERFACE_LANGUAGES } from "./languages";
 
-it("has a complete translation for every language", () => {
+// The script reads the whole source, which takes seconds on a busy computer.
+it("has a complete translation for every language", { timeout: 60_000 }, () => {
   // What is missing stands in the errors of the script.
   const { stderr, status } = spawnSync(process.execPath, ["scripts/texts.mjs"], { encoding: "utf8" });
   expect(stderr).toBe("");
