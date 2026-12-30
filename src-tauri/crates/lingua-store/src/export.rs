@@ -183,7 +183,6 @@ fn local_date(unix_ms: i64) -> Option<String> {
 mod tests {
     use super::*;
     use crate::testing::{line, sample_session, speaker};
-    use lingua_types::Session;
 
     fn options(format: ExportFormat, content: ExportContent) -> ExportOptions {
         ExportOptions {
