@@ -44,7 +44,7 @@ it("warns before clicks go through when there is no shortcut to come back", asyn
       settings.shortcuts = [];
     },
   });
-  expect(screen.getByRole("switch", { name: "Let clicks through" })).toHaveAccessibleDescription(/only unlock it here/);
+  expect(screen.getByRole("switch", { name: "Let clicks through" })).toHaveAccessibleDescription(/Unlock it here, or in the menu of the LINGUA icon/);
 });
 
 it("brings the subtitle window back to its first place", async () => {

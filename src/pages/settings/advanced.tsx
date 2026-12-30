@@ -91,7 +91,7 @@ function Reset() {
           }
           title={t("Reset all settings?")}
           description={t(
-            "Languages, chosen providers and voices, subtitles, shortcuts and also the privacy switches go back to their defaults. Your accounts, keys, models, history, glossary and favourite voices stay. This cannot be undone.",
+            "The display language, the languages of the translation, chosen providers and voices, subtitles, shortcuts and also the privacy switches go back to their defaults. Your accounts, keys, models, history, glossary and favourite voices stay. This cannot be undone.",
           )}
           confirmLabel={t("Reset settings")}
           danger

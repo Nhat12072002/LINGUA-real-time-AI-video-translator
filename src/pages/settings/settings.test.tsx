@@ -199,13 +199,13 @@ it("resets the settings after a question that says what stays", async () => {
   const backend = await openSection("advanced", { change: ({ general }) => (general.theme = "light") });
   await userEvent.click(screen.getByRole("button", { name: "Reset settings" }));
   const question = await screen.findByRole("alertdialog", { name: "Reset all settings?" });
+  expect(question).toHaveTextContent(/^Reset all settings\?The display language, the languages of the translation/);
   expect(question).toHaveTextContent("Your accounts, keys, models, history, glossary and favourite voices stay.");
   expect(backend.argsOf("reset_settings")).toHaveLength(0);
   await userEvent.click(within(question).getByRole("button", { name: "Reset settings" }));
   await waitFor(() => expect(settings().general.theme).toBe("dark"));
 });
 
-it("never lets the wait before speaking reach the limit for late lines", async () => {
 it("tells about the reset in the language that LINGUA has afterwards", async () => {
   await openSection("advanced", { change: ({ general }) => (general.interfaceLanguage = "de") });
   act(() => setWords("de", { "All settings are back to their defaults": "Alles wieder wie am Anfang" }));
@@ -216,6 +216,7 @@ it("tells about the reset in the language that LINGUA has afterwards", async () 
   expect(titles()).not.toContain("Alles wieder wie am Anfang");
 });
 
+it("never lets the wait before speaking reach the limit for late lines", async () => {
   await openSection("speech", {
     change: ({ dubbing }) => {
       dubbing.delayMs = 1000;

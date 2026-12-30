@@ -275,7 +275,7 @@ LINGUA runs all models inside its own process. There is no server to start, no P
 | | Parakeet TDT 0.6B v3 | 24 European languages, with word times | 672 MB | CC-BY-4.0 |
 | | Qwen3-ASR 0.6B | 30, with Thai, Hindi, Indonesian and Malay | 987 MB | Apache-2.0 |
 | | Whisper small | 47 | 375 MB | MIT |
-| Instant text | **Nemotron 3.5 Streaming** by NVIDIA. Writes the words while they are spoken. For computers with 16 GB of memory or more | 28, Vietnamese, Chinese, Japanese and Korean included | 682 MB | OpenMDW-1.1 |
+| Live text | **Nemotron 3.5 Streaming** by NVIDIA. Writes the words while they are spoken. For computers with 16 GB of memory or more | 28, Vietnamese, Chinese, Japanese and Korean included | 682 MB | OpenMDW-1.1 |
 | Translation | **Hy-MT3 1.8B** (recommended) | All languages of LINGUA | 1.26 GB | Apache-2.0 |
 | Quick translation | One small pack for each language, trained by Mozilla for Firefox | Vietnamese, Chinese, Japanese, Korean, Thai, French, German, Spanish, Portuguese, Italian, Russian, Arabic, Hindi, Indonesian, each with English | 30 to 87 MB | MPL-2.0 |
 | Voices | **Supertonic 3** (recommended), 20 voices | 31, Vietnamese included. No Chinese, Thai or Malay, see [Languages](#languages) | 145 MB | OpenRAIL-M |

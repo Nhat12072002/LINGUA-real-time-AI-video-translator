@@ -11,7 +11,13 @@ import { Caution, type CompactProps, Setting } from "./setting";
 
 /** Nobody can click a window that lets clicks through, so the keys that unlock it stand beside the switch. */
 function UnlockKeys({ keys, active }: { keys: string; active: boolean }) {
-  if (!keys) return <Caution>{t("There is no shortcut to unlock the window. You can only unlock it here.")}</Caution>;
+  if (!keys) {
+    return (
+      <Caution>
+        {t("There is no shortcut to unlock the window. Unlock it here, or in the menu of the LINGUA icon beside the clock.")}
+      </Caution>
+    );
+  }
   const shortcut = { keys: <Kbd keys={keys} /> };
   return (
     <span className="inline-flex flex-wrap items-center gap-1.5">

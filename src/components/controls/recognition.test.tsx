@@ -148,7 +148,7 @@ it("says who translates on this computer, and what only the large model can do",
   expect(screen.getByText(/Earlier lines that the large model reads along/)).toBeInTheDocument();
   expect(screen.getAllByText(/The quick models see one line at a time\.$/)).toHaveLength(1);
   await userEvent.click(screen.getByRole("radio", { name: "Fast" }));
-  expect(screen.getByText(/Every language is translated by the quick models/)).toBeInTheDocument();
+  expect(screen.getByText(/The quick models translate every language that has a pack on this computer/)).toBeInTheDocument();
 });
 
 const ONE_BY_ONE = "Only the large model reads earlier lines. The quick models see one line at a time.";
