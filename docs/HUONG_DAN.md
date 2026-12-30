@@ -163,7 +163,7 @@ Các phím này dùng được trong mọi chương trình. Bạn có thể đ�
 | `Ctrl+Shift+D` | Bật hoặc tắt phụ đề gốc |
 | `Ctrl+Shift+H` | Hiện hoặc ẩn cửa sổ phụ đề |
 | `Ctrl+Shift+M` | Chuyển chế độ: phụ đề, giọng đọc, cả hai |
-| `Ctrl+Shift+K` | Khóa hoặc mở khóa cửa sổ phụ đề |
+| `Ctrl+Shift+K` | Khóa hoặc mở khóa cửa sổ phụ đề. Nếu bạn nâng cấp từ bản 0.1.0, phím này có thể vẫn là `Ctrl+Shift+L` |
 
 ## Quyền riêng tư
 
@@ -179,7 +179,7 @@ Các phím này dùng được trong mọi chương trình. Bạn có thể đ�
 | Hiện tượng | Nguyên nhân và cách xử lý |
 | --- | --- |
 | Video đang phát mà không có phụ đề | Xem dải sóng âm ở phần trên của trang *Dịch trực tiếp*. Nếu dải này đứng yên hoặc có dòng *Hiện không có âm thanh*, hãy xem trình phát có đang tắt tiếng không. Nếu không, chương trình phát video có thể đang chặn ghi âm. Hãy thử trình duyệt hoặc trình phát khác. LINGUA không vượt qua các biện pháp bảo vệ bản quyền |
-| Lỡ ẩn phụ đề, hoặc phụ đề tự nhiên biến mất | Nhấn `Ctrl+Shift+H` để hiện lại. Cách khác: trong trang *Dịch trực tiếp*, mở mục *Cửa sổ phụ đề* ở cột bên phải và bật *Hiện cửa sổ phụ đề*, hoặc bấm chuột phải vào biểu tượng LINGUA cạnh đồng hồ của Windows và chọn *Hiện phụ đề*. Khi bạn bấm **Ẩn phụ đề**, cửa sổ còn nhắc phím tắt trong vài giây, kèm nút **Hoàn tác**, và trang *Dịch trực tiếp* cũng gợi ý hiện lại cửa sổ |
+| Lỡ ẩn phụ đề, hoặc phụ đề tự nhiên biến mất | Nhấn `Ctrl+Shift+H` để hiện lại. Cách khác: trong trang *Dịch trực tiếp*, mở mục *Cửa sổ phụ đề* ở cột bên phải (nếu không thấy cột này, hãy bấm biểu tượng *Hiện bảng điều khiển* ở góc trên bên phải của trang) và bật *Hiện cửa sổ phụ đề*, hoặc bấm chuột phải vào biểu tượng LINGUA cạnh đồng hồ của Windows và chọn *Hiện phụ đề*. Khi bạn bấm **Ẩn phụ đề**, cửa sổ còn nhắc phím tắt trong vài giây, kèm nút **Hoàn tác**, và trang *Dịch trực tiếp* cũng gợi ý hiện lại cửa sổ |
 | Có phụ đề nhưng không có bản dịch | Có lẽ video đang nói chính ngôn ngữ của bạn, nên không có gì để dịch. Khi đó trang *Dịch trực tiếp* ghi "Vốn đã là tiếng Việt". Nếu muốn đọc một ngôn ngữ khác, hãy chọn nó làm ngôn ngữ của bạn ở trang này |
 | Phụ đề đến chậm | Làm theo [Để có độ trễ thấp nhất](#để-có-độ-trễ-thấp-nhất) |
 | Giọng đọc tụt lại phía sau | Kiểm tra xem *Đuổi kịp video* trong *Cài đặt › Nhà cung cấp giọng đọc* có đang bật không (mặc định là bật), hoặc chọn một giọng có nhãn *Nhanh* trong *Thư viện giọng đọc* |
