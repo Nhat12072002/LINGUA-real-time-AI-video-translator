@@ -6,6 +6,7 @@ import { Popover } from "@/components/ui/popover";
 import { Tooltip } from "@/components/ui/tooltip";
 import { type Message, msg, t, tr } from "@/i18n";
 import { fromBackend } from "@/i18n/backend";
+import { cn } from "@/lib/cn";
 import { useBackend } from "@/stores/backend";
 import { navigate, type SettingsSection } from "@/stores/router";
 import { useSession } from "@/stores/session";
@@ -35,6 +36,9 @@ const nameOf = ({ name, isLocal }: ActiveService) => (isLocal ? fromBackend(name
 /** The same in as few letters as the language allows. */
 const shortNameOf = (service: ActiveService) =>
   service.isLocal && service.name === "This computer" ? t("This computer##in a narrow place") : nameOf(service);
+
+/** Letters of a cloud service that fit behind the longest job, which is "Reconhecimento" in Portuguese. */
+const SHORT_NAME = 8;
 
 function describe(service: ActiveService): string {
   const { isLocal } = service;
@@ -89,24 +93,28 @@ function useConnection(jobs: Job[]): { tone: Tone; text: string } {
 
 function Details({ jobs, connection }: { jobs: Job[]; connection: ReturnType<typeof useConnection> }) {
   const { error, refresh } = useSetup();
+  // The longest job decides where all three states begin, unless that would cut off a name such as "ElevenLabs".
+  const isAligned = jobs.every(({ provider }) => !provider || provider.isLocal || nameOf(provider).length <= SHORT_NAME);
   return (
-    // The longest name of a job decides where all three states begin.
-    <div className="grid grid-cols-[auto_auto_minmax(0,1fr)]">
+    <div className={cn("grid", isAligned ? "grid-cols-[auto_auto_minmax(0,1fr)]" : "grid-cols-1")}>
       {jobs.map(({ service, label, section, provider, tone, state }) => (
         <Tooltip key={service} label={state} side="right">
           <button
             type="button"
             aria-label={t("{service}: {state}", { service: tr(label), state })}
             onClick={() => navigate({ page: "settings", section })}
-            className="col-span-full grid min-h-7 min-w-0 grid-cols-subgrid items-center gap-2 rounded-md px-2 py-0.5 text-left text-xs transition-colors duration-150 hover:bg-hover"
+            className={cn(
+              "min-h-7 min-w-0 items-center gap-2 rounded-md px-2 py-0.5 text-left text-xs transition-colors duration-150 hover:bg-hover",
+              isAligned ? "col-span-full grid grid-cols-subgrid" : "flex",
+            )}
           >
             <StatusDot tone={tone} className="size-1.5" />
             <span className="min-w-18.5 text-ink-2">{tr(label)}</span>
             {tone === "warning" ? (
               // Two short lines rather than half a word.
-              <span className="min-w-0 text-pretty text-warning">{t("Needs setup")}</span>
+              <span className="min-w-0 flex-1 text-pretty text-warning">{t("Needs setup")}</span>
             ) : (
-              <span className="flex min-w-0 items-center gap-2">
+              <span className="flex min-w-0 flex-1 items-center gap-2">
                 <span className="min-w-0 flex-1 truncate">
                   {provider ? shortNameOf(provider) : <span className="text-ink-3">{state}</span>}
                 </span>
