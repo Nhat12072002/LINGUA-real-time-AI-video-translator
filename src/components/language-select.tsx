@@ -142,7 +142,7 @@ function LanguageStar({ name, code, active }: { name: string; code: string; acti
     <button
       type="button"
       tabIndex={-1}
-      aria-label={active ? t("Remove {name} from favourites", { name }) : t("Add {name} to favourites", { name })}
+      aria-label={active ? t("Remove {language} from favourites", { language: name }) : t("Add {language} to favourites", { language: name })}
       aria-pressed={active}
       onClick={(event) => {
         // The row around the star would choose the language.

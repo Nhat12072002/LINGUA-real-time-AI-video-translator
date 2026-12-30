@@ -2327,7 +2327,7 @@ async fn the_user_learns_once_that_sound_was_lost() {
     let notice = fakes.recorder.notices().remove(0);
     assert_eq!(notice.title, "LINGUA did not hear everything");
     let message = "Some words may be missing, because the computer was too busy. \
-                   Choose a faster speech model, or close other programs that keep the computer busy.";
+                   Choose a faster recognition model, or close other programs that keep the computer busy.";
     assert_eq!(notice.message.as_deref(), Some(message));
     is_busy(false);
 

@@ -28,7 +28,7 @@ export function Usage({ statistics, error, onRetry }: UsageProps) {
     ...(voicedLines > 0 ? [{ name: spokenAloud, value: formatNumber(voicedLines) }] : []),
     ...(averageSubtitleDelayMs === null
       ? []
-      : [{ name: t("Until the subtitle"), value: formatLatency(averageSubtitleDelayMs) }]),
+      : [{ name: t("Subtitle delay"), value: formatLatency(averageSubtitleDelayMs) }]),
   ];
   const usedDays = daily.filter((day) => day.listeningMs > 0).length;
   return (

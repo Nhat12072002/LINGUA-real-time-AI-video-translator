@@ -21,15 +21,18 @@ const namesOf = (models: readonly LocalModel[]) => joinWords(models.map(({ name 
 
 const languageName = (code: string) => inSentence(formatLanguage(code, getBackend().languages));
 
-function providerOf(job: LocalJob): string {
+/** `null` when the chosen connection does not exist any more. */
+function providerOf(job: LocalJob): string | null {
   const { settings, connections } = getBackend();
   const { connectionId } = settings[job].service;
   const connection = connections.find(({ id }) => id === connectionId);
-  return connection ? connectionName(connection) : t("another provider");
+  return connection ? connectionName(connection) : null;
 }
 
-const unused = (chosen: string) =>
-  t("LINGUA does not use it right now, because you have chosen {name}.", { name: chosen });
+const unused = (chosen: string | null) =>
+  chosen === null
+    ? t("LINGUA does not use it right now, because you have chosen another provider.")
+    : t("LINGUA does not use it right now, because you have chosen {name}.", { name: chosen });
 
 /** `null` when LINGUA may use the model. */
 function whyUnused(job: LocalJob, model: LocalModel, models: readonly LocalModel[]): string | null {
@@ -51,7 +54,7 @@ function withoutRecognition(model: LocalModel, left: readonly LocalModel[]): str
   const others = left.filter(({ kind }) => kind === "recognition");
   const able = others.filter((other) => knows(other, code));
   if (able.length > 0) {
-    return t("LINGUA then recognises speech with {models}, in the languages that are left.", { models: namesOf(able) });
+    return t("LINGUA then recognises speech with {models}, in the languages that are still supported.", { models: namesOf(able) });
   }
   return sentences(
     code !== null && others.length > 0

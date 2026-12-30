@@ -96,7 +96,7 @@ fn name_provider(http: &Http, error: AppError) -> AppError {
         return error;
     }
     AppError::new(ErrorCode::InvalidResponse, format!("{} sent no usable speech.", http.provider()))
-        .with_hint(format!("Check the speech model and the voice. ({})", error.message))
+        .with_hint(format!("Check the voice model and the voice. ({})", error.message))
 }
 
 fn check_mime(http: &Http, response: &Response) -> AppResult<()> {

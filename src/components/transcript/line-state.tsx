@@ -104,7 +104,7 @@ function Mark({ icon: Icon, text, detail, tone = "quiet", iconOnly }: MarkProps)
 
 function voiceMark(line: TranscriptSegment, preview: ReturnType<typeof usePreview>): MarkProps | null {
   if (preview === "loading") return { icon: "spinner", text: t("Preparing voice") };
-  if (preview === "playing") return { icon: "dot", text: t("Playing"), tone: "live" };
+  if (preview === "playing") return { icon: "dot", text: t("Playing##the voice of a line"), tone: "live" };
   // Without a translation there was never anything to say, and that problem is shown already.
   if (!line.translatedText) return null;
   switch (line.voiceStatus) {
@@ -113,7 +113,7 @@ function voiceMark(line: TranscriptSegment, preview: ReturnType<typeof usePrevie
     case "ready":
       return { icon: AudioLines, text: t("Voice ready"), detail: t("Plays when it is its turn") };
     case "playing":
-      return { icon: "dot", text: t("Playing"), tone: "live" };
+      return { icon: "dot", text: t("Playing##the voice of a line"), tone: "live" };
     case "played":
       return { icon: Volume2, text: t("Voice played"), iconOnly: true };
     // Too late, switched off, stopped, broken off: the state is the same, so the text fits all of them.

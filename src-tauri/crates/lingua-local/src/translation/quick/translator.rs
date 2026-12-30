@@ -105,8 +105,9 @@ fn not_connected(packs: &[&str], source: Option<&str>, target: &str) -> AppError
     let hint = match source.filter(|source| connects(&all, source, target)) {
         Some(source) => {
             let missing: Vec<_> = [source, target].into_iter().filter(is_missing).map(name).collect();
+            let packs = if missing.len() == 1 { "pack" } else { "packs" };
             let missing = missing.join(" and ");
-            format!("Download the pack for {missing} in Settings, under Advanced, or use Hy-MT3 1.8B.")
+            format!("Download the {packs} for {missing} in Settings, under Advanced, or use Hy-MT3 1.8B.")
         }
         None => "Use Hy-MT3 1.8B instead. You can download it in Settings, under Advanced.".into(),
     };
@@ -260,7 +261,7 @@ mod tests {
             hint(Some("ja"), "vi"),
             "Download the pack for Japanese in Settings, under Advanced, or use Hy-MT3 1.8B."
         );
-        assert!(hint(Some("ja"), "ko").starts_with("Download the pack for Japanese and Korean in Settings"));
+        assert!(hint(Some("ja"), "ko").starts_with("Download the packs for Japanese and Korean in Settings"));
         let large = "Use Hy-MT3 1.8B instead. You can download it in Settings, under Advanced.";
         assert_eq!(hint(Some("ms"), "vi"), large, "there is no pack for Malay");
         assert_eq!(hint(Some("ja"), "ms"), large, "the pack for Japanese alone does not help");

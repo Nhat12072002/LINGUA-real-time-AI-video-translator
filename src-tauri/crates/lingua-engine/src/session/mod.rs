@@ -62,7 +62,7 @@ const MAX_LINES: usize = 5_000;
 /// What LINGUA plays echoes in the room for a moment.
 const ECHO_MS: i64 = 300;
 /// What the user can do when the computer has too much work.
-const LESS_WORK: &str = "Choose a faster speech model, or close other programs that keep the computer busy.";
+const LESS_WORK: &str = "Choose a faster recognition model, or close other programs that keep the computer busy.";
 
 pub(crate) struct Session {
     pub id: String,

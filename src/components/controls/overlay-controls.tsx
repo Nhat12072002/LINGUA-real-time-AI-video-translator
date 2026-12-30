@@ -33,7 +33,7 @@ export function OverlayControls({ compact }: CompactProps) {
         compact={compact}
         inline
         label={t("Show the subtitle window")}
-        description={t("It floats above the video and never takes the keyboard.")}
+        description={t("It floats above the video, and what you type still goes to the program below it.")}
         note={visible && empty && t("It stays empty, because all subtitles are switched off.")}
       >
         <Switch checked={visible} onChange={(on) => void setOverlay({ visible: on })} />

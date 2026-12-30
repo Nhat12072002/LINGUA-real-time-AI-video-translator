@@ -48,8 +48,8 @@ it.each([
     "[Windows error 0x88890008 while [opening the microphone].]",
   ],
   [
-    "Check the speech model and the voice. (the format is audio/mpeg)",
-    "[Check the speech model and the voice. ([the format is audio/mpeg])]",
+    "Check the voice model and the voice. (the format is audio/mpeg)",
+    "[Check the voice model and the voice. ([the format is audio/mpeg])]",
   ],
   // "Connected." is a text of its own as well.
   [

@@ -360,7 +360,7 @@ pub fn descriptor() -> ProviderDescriptor {
     translators.push(ModelOption {
         id: QUICK.into(),
         name: QUICK_NAME.into(),
-        description: "Small models that answer at once. They know neither the conversation nor the glossary.".into(),
+        description: "Small models that translate at once. They know neither the conversation nor the glossary.".into(),
     });
     ProviderDescriptor {
         kind: ProviderKind::Local,
