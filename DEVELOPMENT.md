@@ -220,8 +220,8 @@ Close LINGUA before you build, because Windows does not replace a program that i
 3. When everything is merged into `main`, push a tag with that version:
 
    ```powershell
-   git tag -a v0.3.1 -m "LINGUA 0.3.1"
-   git push origin v0.3.1
+   git tag -a v0.3.2 -m "LINGUA 0.3.2"
+   git push origin v0.3.2
    ```
 
 GitHub then runs all tests, builds the setup program and the portable folder on a clean computer, starts the program, and installs, starts and removes it with the setup program. When everything has passed, it publishes the files with their checksums, the source code and the changes of that version ([release.yml](.github/workflows/release.yml)). A branch `ci/…` does the same without publishing.

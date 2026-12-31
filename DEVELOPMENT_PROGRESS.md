@@ -4,7 +4,7 @@ Read this first when you continue work on LINGUA. It says what exists, what was 
 
 ## State
 
-Version 0.3.1, January 2027. All phases of the plan are finished.
+Version 0.3.2, January 2027. All phases of the plan are finished.
 
 | Phase | Content | State |
 | --- | --- | --- |
@@ -60,7 +60,7 @@ Nothing of the plan is open. These steps would help most:
 
 ## Next concrete action
 
-Version 0.3.1 repairs what [two films](#two-films) had shown in 0.3.0: words that nobody says, and men with the voice of a woman. When it is published, repeat with its files what was done with those of 0.3.0. They were downloaded from GitHub, and their checksums were compared. A script that operates the finished program, and that is not part of this repository, then repeated every step with them: 135 of 135 passed. Among other things, it changes the language of the interface, hides the subtitles and brings them back, and takes the web view away from a running session.
+Version 0.3.1 repaired what [two films](#two-films) had shown in 0.3.0: words that nobody says, and men with the voice of a woman. Version 0.3.2 gives everybody a voice who appears late in [a long film](ARCHITECTURE.md#who-speaks). When it is published, repeat with its files what was done with those of 0.3.0. They were downloaded from GitHub, and their checksums were compared. A script that operates the finished program, and that is not part of this repository, then repeated every step with them: 135 of 135 passed. Among other things, it changes the language of the interface, hides the subtitles and brings them back, and takes the web view away from a running session.
 
 A first user has installed 0.2.0 over 0.1.0 and used it with real videos. That has shown two things that are hard to find out: how hidden subtitles come back, and why a video in the user's own language gets no translation. Version 0.3.0 says both in the program itself, and both guides explain them.
 
