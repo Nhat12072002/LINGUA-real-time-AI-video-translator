@@ -2,7 +2,7 @@
 
 Automated tests check the parts of LINGUA. These ten scenarios check the finished program with real videos, a real sound card and real models. Go through them before every release, and write down which ones were left out.
 
-For 0.2.0 and 0.3.0, nobody has gone through all of them. A script operated the finished program with recorded speech, and a first user has used it with real videos. Two films with several speakers (6) showed [weaknesses](../DEVELOPMENT_PROGRESS.md#two-films). Another device during a session (7) and a whole hour (10) are [still open](../DEVELOPMENT_PROGRESS.md#next-concrete-action).
+Nobody has gone through all of them yet, for any version up to 0.3.1. A script operated the finished program with recorded speech, and a first user has used it with real videos. Two films with several speakers (6) showed [weaknesses](../DEVELOPMENT_PROGRESS.md#two-films), and 0.3.1 repairs most of them. Another device during a session (7) and a whole hour (10) are [still open](../DEVELOPMENT_PROGRESS.md#next-concrete-action).
 
 **Before you start**
 

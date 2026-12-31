@@ -78,8 +78,8 @@ Download one of these two from the **[releases page](https://github.com/Nhat1207
 
 | | File | What it does |
 | --- | --- | --- |
-| **Setup** | `LINGUA_0.3.0_x64-setup.exe` | Installs LINGUA for your Windows account, with an entry in the Start menu |
-| **Portable** | `LINGUA_0.3.0_x64-portable.zip` | Needs no installation. Unpack the folder and open `LINGUA.exe` in it |
+| **Setup** | `LINGUA_0.3.1_x64-setup.exe` | Installs LINGUA for your Windows account, with an entry in the Start menu |
+| **Portable** | `LINGUA_0.3.1_x64-portable.zip` | Needs no installation. Unpack the folder and open `LINGUA.exe` in it |
 
 > [!NOTE]
 > The program is not signed with a paid certificate, so Windows may show "Windows protected your PC" at the first start. **More info** and then **Run anyway** opens it.
@@ -97,7 +97,7 @@ The results are in the folder `release`.
 
 ### Update
 
-Start the new setup, or use the new portable folder instead of the old one. Your settings, your history and the models stay. After version 0.2.0, that is all: LINGUA then speaks the language of Windows, and you can [choose another one](#lingua-in-your-language).
+Start the new setup, or use the new portable folder instead of the old one. Your settings, your history and the models stay. After version 0.2.0 or 0.3.0, that is all. Since 0.3.0 LINGUA speaks the language of Windows, and you can [choose another one](#lingua-in-your-language).
 
 After version 0.1.0, also press **Download** in the card *LINGUA can be faster* on the Dashboard, because most of the new speed comes with a few more models. If you use the Vietnamese voice VAIS1000, download it again, because it has a new file. Version 0.1.0 does not start any more afterwards, because it cannot read the new database.
 
