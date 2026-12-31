@@ -45,6 +45,7 @@ pub(super) struct Speech {
     pub speech_end_ms: i64,
     pub samples: Vec<f32>,
     pub level: f32,
+    pub certainty: f32,
 }
 
 /// The thread that writes along. It ends when this is dropped.
@@ -219,6 +220,7 @@ struct Open {
     /// Sound of the line. Not kept for a draft, because the ears have it.
     samples: Vec<f32>,
     level: f32,
+    certainty: f32,
     /// Tokens of the lines before.
     before: usize,
     /// Tokens that were looked at.
@@ -252,6 +254,7 @@ impl Lines {
             speech_end_ms: start_ms,
             samples: vec![],
             level: 0.0,
+            certainty: 0.0,
             before: 0,
             seen: 0,
         });
@@ -262,6 +265,7 @@ impl Lines {
         open.now_ms += (sound.samples.len() / SAMPLES_PER_MS) as i64;
         open.speech_end_ms = sound.speech_end_ms;
         open.level = open.level.max(sound.level);
+        open.certainty = open.certainty.max(sound.certainty);
         self.ended_ms = Some(open.now_ms);
         if !self.live.is_draft {
             open.samples.extend_from_slice(&sound.samples);
@@ -365,6 +369,7 @@ impl Lines {
                 end_ms: open.now_ms,
                 samples: Arc::from([]),
                 level: open.level,
+                certainty: open.certainty,
                 kind: HeardKind::Preview { settled: false },
                 written: Some(Written { recognition: self.recognition(tokens, open, open.now_ms), took_ms: 0 }),
             });
@@ -398,6 +403,7 @@ impl Lines {
             end_ms,
             samples: std::mem::replace(&mut open.samples, rest).into(),
             level: open.level,
+            certainty: open.certainty,
             kind: HeardKind::Final { end: SegmentEnd::Pause },
             written: Some(Written { recognition, took_ms }),
         });
@@ -471,6 +477,7 @@ mod tests {
                 end_ms,
                 samples: Arc::from([]),
                 level: 0.1,
+                certainty: 0.9,
                 kind,
                 written: None,
             };
@@ -499,7 +506,7 @@ mod tests {
 
     fn speech(index: u64, start_ms: i64, samples: usize) -> Speech {
         let speech_end_ms = start_ms + (samples / SAMPLES_PER_MS) as i64;
-        Speech { index, start_ms, speech_end_ms, samples: vec![0.1; samples], level: 0.1 }
+        Speech { index, start_ms, speech_end_ms, samples: vec![0.1; samples], level: 0.1, certainty: 0.9 }
     }
 
     #[test]

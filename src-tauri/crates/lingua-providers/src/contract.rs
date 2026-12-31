@@ -128,6 +128,9 @@ pub trait VoiceDetector: Send {
     /// `frame` has [`lingua_audio::dsp::FRAME_LEN`] samples of 16 kHz mono audio.
     fn is_speech(&mut self, frame: &[f32]) -> bool;
 
+    /// How sure it was that somebody spoke in the last frame, from 0 to 1.
+    fn certainty(&self) -> f32;
+
     /// Forgets the past, for example after a gap in the audio.
     fn reset(&mut self);
 }

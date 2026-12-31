@@ -21,6 +21,8 @@ pub struct Heard {
     pub samples: Arc<[f32]>,
     /// Loudness of the original sound, before it was brought to an even level.
     pub level: f32,
+    /// How sure the voice detector was of its surest moment, from 0 to 1.
+    pub certainty: f32,
     pub kind: HeardKind,
     /// The text, when a recogniser wrote along.
     pub written: Option<Written>,
@@ -210,6 +212,7 @@ mod tests {
             end_ms: 1000,
             samples,
             level: 0.1,
+            certainty: 0.9,
             kind,
             written: None,
         }

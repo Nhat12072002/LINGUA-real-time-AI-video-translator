@@ -7,8 +7,9 @@ use lingua_audio::dsp::rms;
 use lingua_audio::playback::{PlayerEvent, VoiceLine};
 use lingua_audio::volume::VolumeTarget;
 use lingua_providers::{
-    Listening, Live, LiveRecognizer, Recognition, RecognitionRequest, ShowDraft, SpeakerIdentifier, SpeechRecognizer,
-    SpeechRequest, SpeechStream, SpeechSynthesizer, Token, TranslationRequest, Translator, VoiceDetector,
+    Impression, Listening, Live, LiveRecognizer, Recognition, RecognitionRequest, ShowDraft, SoundJudge,
+    SpeakerIdentifier, SpeechRecognizer, SpeechRequest, SpeechStream, SpeechSynthesizer, Token, TranslationRequest,
+    Translator, VoiceDetector,
 };
 use lingua_types::{
     ActiveService, AppError, AppEvent, AppResult, AudioLevels, Capabilities, CaptureInfo, CaptureSource, EngineMetrics,
@@ -361,6 +362,9 @@ impl VoiceDetector for LoudnessDetector {
         }
         rms(frame) > 0.01
     }
+    fn certainty(&self) -> f32 {
+        0.9
+    }
     fn reset(&mut self) {}
 }
 
@@ -432,6 +436,10 @@ pub struct Script {
     /// The quick translator does not know the language.
     pub cannot_sketch: AtomicBool,
     pub prints: AtomicUsize,
+    /// How much the next lines sound like speech, in log odds. When it is empty, they clearly do.
+    pub speech: Mutex<VecDeque<f32>>,
+    /// Nobody can judge the sound of a line.
+    pub no_judge: AtomicBool,
     pub refuse_recognizer: Mutex<Option<AppError>>,
     pub refuse_translator: Mutex<Option<AppError>>,
     pub refuse_identifier: Mutex<Option<AppError>>,
@@ -581,6 +589,9 @@ impl Services for FakeServices {
     fn speaker_identifier(&self, _: &Settings) -> Option<Arc<dyn SpeakerIdentifier>> {
         Some(Arc::new(Worker(self.0.clone(), "Memory".into())))
     }
+    fn sound_judge(&self) -> Arc<dyn SoundJudge> {
+        Arc::new(Worker(self.0.clone(), "Judge".into()))
+    }
     async fn release(&self) {
         self.0.released.fetch_add(1, Ordering::Relaxed);
         while self.0.hold_release.load(Ordering::Relaxed) {
@@ -659,6 +670,16 @@ impl SpeakerIdentifier for Worker {
         }
         let speaker = self.0.prints.fetch_add(1, Ordering::Relaxed) % 2;
         Ok(Some((0..4).map(|i| if i == speaker { 1.0 } else { 0.0 }).collect()))
+    }
+}
+
+#[async_trait]
+impl SoundJudge for Worker {
+    async fn judge(&self, _: Arc<[f32]>) -> AppResult<Impression> {
+        if self.0.no_judge.load(Ordering::Relaxed) {
+            return Err(problem(lingua_types::ErrorCode::ModelLoadFailed));
+        }
+        Ok(Impression { speech: lock(&self.0.speech).pop_front().unwrap_or(5.0), man: 0.0 })
     }
 }
 

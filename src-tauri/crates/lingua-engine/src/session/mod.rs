@@ -29,7 +29,7 @@ use crate::recordings::Recordings;
 use crate::speakers::SpeakerTracker;
 use async_trait::async_trait;
 use lingua_audio::capture::{CaptureControl, CaptureStream};
-use lingua_providers::{Listening, Live, RecognitionRequest, SpeakerIdentifier, SpeechRecognizer};
+use lingua_providers::{Listening, Live, RecognitionRequest, SoundJudge, SpeakerIdentifier, SpeechRecognizer};
 use lingua_types::{
     AppError, AppEvent, AppResult, Capabilities, CaptureInfo, CaptureSource, EngineState, ErrorCode, GlossaryEntry,
     OperatingMode, PreviewState, SegmentLatency, Settings, SpeakerProfile, TranscriptSegment, TranscriptionStatus,
@@ -101,6 +101,7 @@ pub(crate) struct Session {
 struct Stages {
     recognition: Arc<Recognition>,
     identifier: Option<Arc<dyn SpeakerIdentifier>>,
+    judge: Option<Arc<dyn SoundJudge>>,
     translation: Slot<Translation>,
     sketch: Option<Arc<Sketch>>,
     voice: Slot<Voice>,
@@ -304,6 +305,7 @@ impl Session {
         let services = &ports.services;
         let recognizer = services.recognizer(&settings)?;
         let detector = services.voice_detector(&settings)?;
+        let judge = services.sound_judge();
         let translator = wants_translation(&settings).then(|| services.translator(&settings)).transpose()?;
         let synthesizer = settings.features.voice.then(|| services.synthesizer(&settings));
         let speech = synthesizer.as_ref().and_then(|s| s.as_ref().ok()).map(|s| s.info.clone());
@@ -359,6 +361,7 @@ impl Session {
                     language,
                 }),
                 identifier: identifier.clone(),
+                judge: Some(judge.clone()),
                 translation: Slot::Off,
                 sketch: None,
                 voice: Slot::Off,
@@ -374,11 +377,17 @@ impl Session {
         let guard = session.cancel.clone().drop_guard();
 
         let quick = sketch::wanted(&session, &settings);
-        let (stream, (), (), translation, sketch, voice) = tokio::try_join!(
+        let (stream, (), (), (), translation, sketch, voice) = tokio::try_join!(
             session.open_capture(),
             async {
                 recognizer.worker.free_others().await;
                 recognizer.worker.prepare().await
+            },
+            async {
+                if let Err(error) = judge.prepare().await {
+                    tracing::error!(%error, "nobody can say whether a line is speech");
+                }
+                Ok(())
             },
             async {
                 if let Some(identifier) = identifier
@@ -597,6 +606,10 @@ impl Session {
 
     fn identifier(&self) -> Option<Arc<dyn SpeakerIdentifier>> {
         self.stages().identifier.clone()
+    }
+
+    fn judge(&self) -> Option<Arc<dyn SoundJudge>> {
+        self.stages().judge.clone()
     }
 
     pub fn translation(&self) -> Slot<Translation> {
@@ -907,6 +920,7 @@ impl Session {
         let nobody = Stages {
             recognition: Arc::new(Recognition { service, breaker: Breaker::default(), language: None }),
             identifier: None,
+            judge: None,
             translation: Slot::Off,
             sketch: None,
             voice: Slot::Off,

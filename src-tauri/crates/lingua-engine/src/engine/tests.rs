@@ -147,6 +147,42 @@ async fn a_preview_without_words_disappears() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn words_that_nobody_has_said_are_left_out() {
+    let (engine, fakes) = engine(&[LINE, LINE, LINE].concat(), settings(false));
+    *fakes.script.speech.lock().unwrap() = [6.0, -6.0].into();
+    fakes.say(&["Where have you been?", "Yeah.", "I missed the bus."]);
+    engine.start().await.unwrap();
+    eventually("two translated lines", || done(&engine, 2)).await;
+    engine.stop().await;
+    assert_eq!(texts(&engine), ["Where have you been?", "I missed the bus."]);
+    let requests = fakes.script.translated.lock().unwrap();
+    assert!(requests.iter().all(|r| r.text != "Yeah." && r.context.iter().all(|line| line.original != "Yeah.")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn words_that_nobody_has_said_never_appear() {
+    let mut s = settings(false);
+    s.recognition.live_preview = true;
+    let (engine, fakes) = engine(&[Speech(1_500), Gate, Silence(800)], s);
+    *fakes.script.speech.lock().unwrap() = [-6.0; 50].into();
+    engine.start().await.unwrap();
+    eventually("a preview", || fakes.script.previews.load(Ordering::Relaxed) > 0).await;
+    fakes.sound.go_on();
+    eventually("a finished line", || fakes.script.recognised.load(Ordering::Relaxed) > 0).await;
+    engine.stop().await;
+    assert!(fakes.recorder.segments().is_empty(), "{:?}", fakes.recorder.segments());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_line_counts_when_nobody_can_judge_it() {
+    let (engine, fakes) = engine(&LINE, settings(false));
+    fakes.script.no_judge.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert!(fakes.recorder.notices().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn a_line_is_recognised_while_its_pause_lasts() {
     let (engine, fakes) = engine(&[Speech(1_600), Silence(160), Gate, Silence(640)], settings(false));
     engine.start().await.unwrap();

@@ -7,8 +7,8 @@ use lingua_local::runtime::{self, LocalRuntime, TranslationJob};
 use lingua_providers::network::is_loopback;
 use lingua_providers::windows_voices::{self, WindowsVoices};
 use lingua_providers::{
-    ConnectionConfig, Provider, SpeakerIdentifier, SpeechRecognizer, SpeechSynthesizer, Translator, VoiceDetector,
-    registry,
+    ConnectionConfig, Provider, SoundJudge, SpeakerIdentifier, SpeechRecognizer, SpeechSynthesizer, Translator,
+    VoiceDetector, registry,
 };
 use lingua_store::Store;
 use lingua_types::{
@@ -300,6 +300,10 @@ impl Services for Desk {
 
     fn voice_detector(&self, settings: &Settings) -> AppResult<Box<dyn VoiceDetector>> {
         self.runtime.voice_detector(settings.recognition.voice_threshold)
+    }
+
+    fn sound_judge(&self) -> Arc<dyn SoundJudge> {
+        self.runtime.sound_judge()
     }
 
     fn speaker_identifier(&self, _: &Settings) -> Option<Arc<dyn SpeakerIdentifier>> {

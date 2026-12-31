@@ -11,7 +11,7 @@ use crate::queue::{Heard, HeardKind, Written};
 use crate::text::{self, Piece};
 use lingua_audio::dsp::pitch;
 use lingua_audio::dsp::segmenter::SegmentEnd;
-use lingua_providers::{Recognition, RecognitionRequest, Said};
+use lingua_providers::{Impression, Recognition, RecognitionRequest, Said, log_odds};
 use lingua_types::{
     AppError, ErrorCode, LatencyMode, SegmentLatency, Settings, TranscriptSegment, TranscriptionStatus,
     TranslationStatus, VoiceStatus, Word, same_language,
@@ -99,8 +99,22 @@ struct Early {
     /// The spoken language that the user had chosen.
     chosen: Option<String>,
     recognition: Recognition,
-    print: Option<Vec<f32>>,
+    sound: Sound,
     recognition_ms: u32,
+}
+
+/// What the sound of a line tells beside its words.
+struct Sound {
+    /// Whose voice it is.
+    print: Option<Vec<f32>>,
+    impression: Option<Impression>,
+}
+
+impl Sound {
+    /// Whether nobody speaks, and the recogniser has only heard words in music or noise.
+    fn lacks_speech(&self, text: &str, heard: &Heard) -> bool {
+        self.impression.is_some_and(|it| text::is_invented(text, it.speech + log_odds(heard.certainty)))
+    }
 }
 
 /// A line that the next one may go on from.
@@ -230,28 +244,29 @@ impl Desk {
         let started = Instant::now();
         let done = self.meanwhile(async {
             let _busy = session.board.busy(Work::Transcribing);
-            let print = async { if settled { voice_print(&session, &heard).await } else { None } };
+            let sound = listen_to(&session, &heard, settled);
             tokio::select! {
-                done = async { tokio::join!(stage.service.worker.transcribe(request, &cancel), print) } => Some(done),
+                done = async { tokio::join!(stage.service.worker.transcribe(request, &cancel), sound) } => Some(done),
                 _ = session.heard.overtaken(&heard) => {
                     cancel.cancel();
                     None
                 }
             }
         });
-        let Some((result, print)) = done.await else { return };
+        let Some((result, sound)) = done.await else { return };
         self.measure(&heard, started);
         // An error will come up again with the finished line.
         let Ok(recognition) = result else { return };
         let newer = self.latest.take_if(|words| words.index == heard.index);
         let is_old = newer.as_ref().is_some_and(|words| !settled || words.speech_end_ms > heard.speech_end_ms);
-        if settings.recognition.live_preview && !is_old {
+        if settings.recognition.live_preview && !is_old && !sound.lacks_speech(&text::clean(&recognition.text), &heard)
+        {
             self.show(&heard, &recognition, settled, &settings);
         }
         if settled {
             self.early.retain(|e| e.heard.index == heard.index);
             let recognition_ms = started.elapsed().as_millis() as u32;
-            self.early.push(Early { heard, chosen: stage.language.clone(), recognition, print, recognition_ms });
+            self.early.push(Early { heard, chosen: stage.language.clone(), recognition, sound, recognition_ms });
         }
         // The speaker may have gone on meanwhile.
         if let Some(words) = newer {
@@ -374,11 +389,11 @@ impl Desk {
         let is_answer = |e: &Early| e.heard.has_words_of(&heard) && e.chosen == stage.language;
         let early = self.early.iter().position(is_answer).map(|at| self.early.remove(at));
         let samples = early.as_ref().map_or(&heard.samples, |early| &early.heard.samples).clone();
-        let (recognition, print, recognition_ms) = match (heard.written.take(), early) {
+        let (recognition, sound, recognition_ms) = match (heard.written.take(), early) {
             (Some(written), _) => {
-                (written.recognition, self.meanwhile(voice_print(&session, &heard)).await, written.took_ms)
+                (written.recognition, self.meanwhile(listen_to(&session, &heard, true)).await, written.took_ms)
             }
-            (None, Some(early)) => (early.recognition, early.print, early.recognition_ms),
+            (None, Some(early)) => (early.recognition, early.sound, early.recognition_ms),
             (None, None) => {
                 let started = Instant::now();
                 // Word times are free on this computer and slow in the cloud. Those that come unasked are
@@ -388,12 +403,13 @@ impl Desk {
                 let request = self.request(&heard, &stage, words, false);
                 let work = async {
                     let _busy = session.board.busy(Work::Transcribing);
-                    tokio::join!(recognize(&session, &stage, heard.end_ms, request), voice_print(&session, &heard))
+                    let sound = listen_to(&session, &heard, true);
+                    tokio::join!(recognize(&session, &stage, heard.end_ms, request), sound)
                 };
-                let (result, print) = self.meanwhile(work).await;
+                let (result, sound) = self.meanwhile(work).await;
                 self.measure(&heard, started);
                 match result {
-                    Ok(recognition) => (recognition, print, started.elapsed().as_millis() as u32),
+                    Ok(recognition) => (recognition, sound, started.elapsed().as_millis() as u32),
                     Err(error) => return self.failed(&heard, error),
                 }
             }
@@ -402,14 +418,17 @@ impl Desk {
 
         let duration_ms = heard.end_ms - heard.start_ms;
         let text = text::clean(&recognition.text);
-        if text.is_empty() || text::is_implausible(&text, duration_ms, heard.level, self.level) {
+        if text.is_empty()
+            || text::is_implausible(&text, duration_ms, heard.level, self.level)
+            || sound.lacks_speech(&text, &heard)
+        {
             self.finish(heard.index);
             return self.publish_carried();
         }
         self.level = if self.level == 0.0 { heard.level } else { self.level * 0.8 + heard.level * 0.2 };
         let origin = Origin {
             language: self.language(&stage, &recognition, &text, duration_ms),
-            speaker_id: print.and_then(|p| self.speaker(&p, &heard)),
+            speaker_id: sound.print.and_then(|p| self.speaker(&p, &heard)),
             recognition_ms,
         };
         let said = Said { samples, text: recognition.text.clone() };
@@ -637,6 +656,20 @@ pub(super) fn waiting(line: &TranscriptSegment) -> TranslationStatus {
 pub(super) fn needs_translation(language: Option<&str>, settings: &Settings) -> bool {
     let is_foreign = language.is_none_or(|l| !same_language(l, &settings.translation.target_language));
     is_foreign && wants_translation(settings)
+}
+
+/// Listens to a line without understanding its words. While somebody still speaks it, nobody needs to know
+/// who that is.
+async fn listen_to(session: &Session, heard: &Heard, is_whole: bool) -> Sound {
+    let print = async { if is_whole { voice_print(session, heard).await } else { None } };
+    let (print, impression) = tokio::join!(print, impression(session, heard));
+    Sound { print, impression }
+}
+
+async fn impression(session: &Session, heard: &Heard) -> Option<Impression> {
+    let judged = session.judge()?.judge(heard.samples.clone()).await;
+    // Without a judgement every line counts as speech.
+    judged.inspect_err(|error| tracing::warn!(%error, "nobody has judged the sound of a line")).ok()
 }
 
 async fn voice_print(session: &Session, heard: &Heard) -> Option<Vec<f32>> {
