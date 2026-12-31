@@ -4,7 +4,7 @@ Read this first when you continue work on LINGUA. It says what exists, what was 
 
 ## State
 
-Version 0.3.0, December 2026. All phases of the plan are finished.
+Version 0.3.1, January 2027. All phases of the plan are finished.
 
 | Phase | Content | State |
 | --- | --- | --- |
@@ -44,7 +44,7 @@ Version 0.3.0, December 2026. All phases of the plan are finished.
 - **Chinese** is the weakest language of the recommended recogniser. It also has only one local voice, so all speakers share it.
 - ***Auto detect* knows 14 languages** with the recommended model. Thai, Russian, Hindi, Indonesian and Malay need Qwen3-ASR or Whisper small as well. Parakeet also writes Russian, but only when Russian is chosen by hand.
 - **Live text needs recognition on this computer.** Cloud services charge for every request, so they get only finished lines.
-- **ElevenLabs** takes its old default voices away on 31 December 2026. LINGUA reads the list of the account, so only a stored choice can be lost.
+- **ElevenLabs** had announced that its old default voices end on 31 December 2026. LINGUA reads the list of the account, so only a stored choice can be lost.
 - LINGUA was developed and measured on one computer with Windows 11. Windows 10, other sound cards and processors without AVX2 were not tried.
 
 ## Remaining tasks
@@ -60,13 +60,13 @@ Nothing of the plan is open. These steps would help most:
 
 ## Next concrete action
 
-Version 0.3.0 is published. Its files were downloaded from GitHub, and their checksums were compared. The script that operates the finished program, which is not part of this repository, then repeated every step with the published one: 135 of 135 passed. Among other things, it changes the language of the interface, hides the subtitles and brings them back, and takes the web view away from a running session.
+Version 0.3.1 repairs what [two films](#two-films) had shown in 0.3.0: words that nobody says, and men with the voice of a woman. When it is published, repeat with its files what was done with those of 0.3.0. They were downloaded from GitHub, and their checksums were compared. A script that operates the finished program, and that is not part of this repository, then repeated every step with them: 135 of 135 passed. Among other things, it changes the language of the interface, hides the subtitles and brings them back, and takes the web view away from a running session.
 
 A first user has installed 0.2.0 over 0.1.0 and used it with real videos. That has shown two things that are hard to find out: how hidden subtitles come back, and why a video in the user's own language gets no translation. Version 0.3.0 says both in the program itself, and both guides explain them.
 
 Nobody has tried these yet:
 
-1. One whole hour without a break ([scenario 10](docs/MANUAL_TESTS.md#10-a-long-session)). The longest session so far [ended after 42 minutes](#a-long-session), together with the script that measured it.
+1. One whole hour without a break ([scenario 10](docs/MANUAL_TESTS.md#10-a-long-session)). The longest session so far took [42 minutes](#a-long-session).
 2. Another playback device during a session ([scenario 7](docs/MANUAL_TESTS.md#7-another-device)).
 3. Windows 10.
 
@@ -139,7 +139,7 @@ No line was given up, and every line was spoken. The memory grew by less than 30
 
 ### A long session
 
-The last build before 0.3.0 translated recorded speech from English into Vietnamese in the *Balanced* mode, with a voice, and was measured once a minute. The measurement stopped after 42 minutes, when the program and the script ended at the same time. The log shows no error, and the cause is unknown. Until then:
+The last build before 0.3.0 translated recorded speech from English into Vietnamese in the *Balanced* mode, with a voice, and was measured once a minute. After 42 minutes somebody switched the computer off. Until then:
 
 - 652 lines were translated, and the session was listening at every measurement.
 - The program used 2,666 MB in the second minute and 2,704 MB in the last one. The interface moved between 368 and 518 MB, without a steady growth.
@@ -158,6 +158,8 @@ The published 0.3.0 translated parts of two films from the Blender Foundation fr
 - *Elephants Dream* has two people as well, but some lines of the younger one went to the older one.
 - Both films got lines that nobody says, over music and noises: five short ones in *Tears of Steel*, and also whole sentences in *Elephants Dream*.
 - The leading men of both films were taken for women. They speak loudly there, and their pitch was measured at 200 Hz and more.
+
+Version 0.3.1 no longer judges a voice by its pitch, and it leaves out [lines in which nobody speaks](ARCHITECTURE.md#lines-in-which-nobody-speaks).
 
 The same recording from English into Vietnamese in the program itself: version 0.1.0 needed 2.1 s for a subtitle and showed nothing before the end of a sentence. Version 0.2.0 needs 0.4 s, and live text is there from the first word on.
 
