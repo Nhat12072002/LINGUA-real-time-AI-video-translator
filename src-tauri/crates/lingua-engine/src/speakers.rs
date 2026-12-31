@@ -12,7 +12,7 @@ use std::collections::HashMap;
 const SAME_SPEAKER: f32 = 0.42;
 /// The same for all others. In a film there are dozens of them, and one resembles somebody new by chance.
 const RETURNING_SPEAKER: f32 = 0.50;
-/// So many speakers count as heard lately.
+/// So many speakers count as heard lately. What counts is the last line that taught something about a speaker.
 const LATELY: usize = 16;
 /// Below [`SAME_SPEAKER`] but close enough for a short, uncertain line.
 const PROBABLY_SAME: f32 = 0.30;
@@ -22,7 +22,7 @@ const OTHER_TYPE: f32 = 0.2;
 const MERGE: f32 = 0.65;
 /// A new speaker needs at least this much speech to be believed.
 const NEW_SPEAKER_MS: i64 = 1_400;
-/// The same for a voice that resembles a known one.
+/// The same for a voice that resembles somebody who was heard lately.
 const NEW_SIMILAR_SPEAKER_MS: i64 = 2_500;
 /// So many speakers are remembered. A film of two hours has about a hundred, with everybody who shouts once.
 const MAX_SPEAKERS: usize = 200;
@@ -162,8 +162,9 @@ impl SpeakerTracker {
     }
 
     /// The first of the lines that count as heard lately: the latest [`LATELY`] speakers have one of them.
+    /// Somebody whom the user added by hand has no voice print and takes none of these places.
     fn lately(&self) -> u64 {
-        let mut heard: Vec<_> = self.known.iter().map(|k| k.heard).collect();
+        let mut heard: Vec<_> = self.known.iter().filter(|k| !k.print.is_empty()).map(|k| k.heard).collect();
         heard.sort_unstable_by(|a, b| b.cmp(a));
         heard.get(LATELY - 1).copied().unwrap_or(0)
     }
@@ -434,6 +435,29 @@ mod tests {
         // A line that is too short for somebody new can only belong to somebody who was heard lately.
         assert_eq!(after(15, 0.35, 1000).as_deref(), Some("s1"));
         assert_eq!(after(16, 0.35, 1000), None);
+        // Only somebody who was heard lately makes a new voice wait for a longer line.
+        assert_eq!(after(15, 0.35, 2000).as_deref(), Some("s1"));
+        assert_eq!(after(16, 0.45, 2000).as_deref(), Some("s18"));
+    }
+
+    #[test]
+    fn a_line_that_teaches_nothing_keeps_nobody_among_those_heard_lately() {
+        let mut t = SpeakerTracker::new("x");
+        (0..16).for_each(|who| drop(assign(&mut t, &person(who, 0.0, 0), MAN, 3000)));
+        // A short line takes the name of the first speaker, and then somebody new speaks.
+        assert_eq!(assign(&mut t, &person(20, 0.35, 0), MAN, 1000).speaker_id.as_deref(), Some("s1"));
+        assert_eq!(assign(&mut t, &person(21, 0.0, 0), MAN, 3000).speaker_id.as_deref(), Some("s17"));
+        // Sixteen others have taught something since the first one did, so that one must sound more alike again.
+        assert_eq!(assign(&mut t, &person(22, 0.45, 0), MAN, 3000).speaker_id.as_deref(), Some("s18"));
+    }
+
+    #[test]
+    fn a_speaker_added_by_hand_is_not_among_those_heard_lately() {
+        let mut t = SpeakerTracker::new("x");
+        (0..16).for_each(|who| drop(assign(&mut t, &person(who, 0.0, 0), MAN, 3000)));
+        t.add("hand".into(), "Anna".into());
+        // Only fifteen others were heard after the first speaker, who therefore needs no more than the usual likeness.
+        assert_eq!(assign(&mut t, &person(20, 0.45, 0), MAN, 3000).speaker_id.as_deref(), Some("s1"));
     }
 
     #[test]
@@ -441,11 +465,25 @@ mod tests {
         let mut t = SpeakerTracker::new("x");
         assign(&mut t, &person(0, 0.0, 0), MAN, 3000);
         assert_eq!(assign(&mut t, &person(1, 0.55, 0), 0.0, 1000).speaker_id.as_deref(), Some("s1"));
+        // A line of a woman that is too short for somebody new still takes his name.
+        assert_eq!(assign(&mut t, &person(2, 0.55, 0), WOMAN, 2000).speaker_id.as_deref(), Some("s1"));
         assert_eq!(assign(&mut t, &person(2, 0.55, 0), WOMAN, 3000).speaker_id.as_deref(), Some("s2"));
         assert_eq!(assign(&mut t, &person(3, 0.8, 0), WOMAN, 3000).speaker_id.as_deref(), Some("s1"), "he shouts");
         // Without the sound model only the voice print counts.
         let unknown = t.assign(&person(4, 0.55, 0), None, 3000, || "new".into());
         assert_eq!(unknown.speaker_id.as_deref(), Some("s1"));
+    }
+
+    #[test]
+    fn the_type_of_a_voice_counts_only_when_line_and_speaker_are_clear() {
+        // A line that says little about its type goes on with a man.
+        let mut t = SpeakerTracker::new("x");
+        assign(&mut t, &person(0, 0.0, 0), MAN, 3000);
+        assert_eq!(assign(&mut t, &person(1, 0.55, 0), -0.5, 3000).speaker_id.as_deref(), Some("s1"));
+        // A clear line goes on with somebody whose type is not certain yet.
+        let mut t = SpeakerTracker::new("x");
+        assign(&mut t, &person(0, 0.0, 0), 2.0, 3000);
+        assert_eq!(assign(&mut t, &person(1, 0.55, 0), WOMAN, 3000).speaker_id.as_deref(), Some("s1"));
     }
 
     #[test]
@@ -523,6 +561,23 @@ mod tests {
             t.get(&id).unwrap().voice.clone().unwrap().voice_id
         };
         assert_eq!([0, 1, 0, 2, 0, 1, 3].map(&mut say), ["m1", "m2", "m1", "m2", "m1", "m2", "m1"]);
+    }
+
+    #[test]
+    fn a_joined_speaker_has_spoken_when_either_of_the_two_did() {
+        let voices = [voice("m1", Gender::Male, "vi"), voice("m2", Gender::Male, "vi")];
+        let mut t = SpeakerTracker::new("x");
+        let say = |t: &mut SpeakerTracker, who: usize| {
+            let id = assign(t, &person(who, 0.0, 0), MAN, 3000).speaker_id.unwrap();
+            t.cast(&voices, "vi", None, LatencyMode::Balanced);
+            t.get(&id).unwrap().voice.clone().unwrap().voice_id
+        };
+        assert_eq!([0, 1, 2].map(|who| say(&mut t, who)), ["m1", "m2", "m1"]);
+        // The third speaker turns out to be the first one, who has therefore spoken last.
+        t.known[2].print = t.known[0].print.clone();
+        assert_eq!(t.merge_similar(), Some(("s3".into(), "s1".into())));
+        assert_eq!((t.known[0].heard, t.known[0].spoke), (3, 3));
+        assert_eq!(say(&mut t, 3), "m2");
     }
 
     #[test]

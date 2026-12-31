@@ -218,11 +218,11 @@ It also cleans up behind people who read aloud. In 3,500 sentences in 13 languag
 
 Every line has a voice print, 192 numbers from CAM++, and belongs to the speaker with the most similar one (`lingua-engine/src/speakers.rs`). A film has a few main characters, dozens of people who appear in one scene, and some who shout once. So the number of speakers has no limit that a film reaches, but somebody new must not become an old acquaintance by chance:
 
-- A line belongs to a speaker from a similarity of 0.42. For somebody who is not among the last 16 who spoke, it takes 0.50.
+- A line belongs to a speaker from a similarity of 0.42. For somebody who is not among the last 16 speakers from whom something was learned, it takes 0.50.
 - A line that clearly has the other type of voice, a man instead of a woman, counts 0.2 less.
-- Somebody new needs 1.4 s of speech, or 2.5 s when the voice resembles a known one. A shorter line gets the name of the speaker from the last 16 whom it resembles, but nothing is learned from it.
+- Somebody new needs 1.4 s of speech, or 2.5 s when the voice resembles one of these 16. A shorter line gets the name of the one whom it resembles, but nothing is learned from it, and it keeps nobody among the 16.
 - Two speakers whose prints become more similar than 0.65 are joined.
-- When 200 speakers are known, whoever was silent for longest is forgotten. The history keeps them.
+- When 200 speakers are known, the one from whom nothing was learned for longest is forgotten. The history keeps them.
 
 Versions before 0.3.2 knew 16 speakers at most. In an hour with several films, that number was reached after 21 minutes, and nobody who came later had a name or a voice. Simulated films show the difference: 16 of them, each with 1,200 lines from recordings of 4,021 people, with 8 main characters, one more person in most scenes and 8 % single shouts. These are the shares after the first sixth of a film:
 
