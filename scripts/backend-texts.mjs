@@ -50,6 +50,7 @@ const EXCEPTIONS = [
   "src/lib.rs NO_WINDOW",
   // Only the log file has it.
   "crates/lingua-local/src/download.rs run_queue",
+  "crates/lingua-local/src/sound.rs with_engine",
   // Nobody is told about something that they have stopped themselves.
   "crates/lingua-types/src/error.rs cancelled",
 ];

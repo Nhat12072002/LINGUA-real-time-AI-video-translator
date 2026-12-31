@@ -6,13 +6,14 @@
 use crate::catalog::{self, CATALOG, CatalogEntry};
 use crate::download::ModelStore;
 use crate::recognition::{AutomaticRecognizer, LiveModel, LocalRecognizer, RecognitionModel};
+use crate::sound::SoundModel;
 use crate::speech::{self, LocalVoices};
 use crate::translation::{
     AutomaticTranslator, LocalTranslator, QuickTranslator, Students, connects, quick_is_good_enough,
 };
 use crate::vad::SileroDetector;
 use crate::voice_print::VoicePrints;
-use lingua_providers::{SpeakerIdentifier, SpeechRecognizer, SpeechSynthesizer, Translator, VoiceDetector};
+use lingua_providers::{SoundJudge, SpeakerIdentifier, SpeechRecognizer, SpeechSynthesizer, Translator, VoiceDetector};
 use lingua_types::{
     AppError, AppResult, Capabilities, ErrorCode, LANGUAGES, LatencyMode, LocalModelKind, ModelOption,
     ProviderDescriptor, ProviderKind, ServiceDescriptor, ServiceKind, find_language,
@@ -48,6 +49,7 @@ struct Kept {
     students: Option<Arc<Students>>,
     voices: Option<Arc<LocalVoices>>,
     voice_prints: Option<Arc<VoicePrints>>,
+    sound: Arc<SoundModel>,
 }
 
 impl Kept {
@@ -71,6 +73,7 @@ impl Kept {
         if let Some(voice_prints) = self.voice_prints {
             voice_prints.release().await;
         }
+        self.sound.release().await;
     }
 }
 
@@ -255,6 +258,11 @@ impl LocalRuntime {
         Ok(Box::new(SileroDetector::new(threshold)?))
     }
 
+    /// Its model is a part of the program.
+    pub fn sound_judge(&self) -> Arc<dyn SoundJudge> {
+        self.kept().sound.clone()
+    }
+
     /// `None` until the model for it is installed.
     pub fn speaker_identifier(&self) -> Option<Arc<dyn SpeakerIdentifier>> {
         let file = self.models.folder(SPEAKER_MODEL).ok()?.join(SPEAKER_FILE);
@@ -332,6 +340,7 @@ impl LocalRuntime {
                 students: kept.students.take_if(|_| is(LocalModelKind::QuickTranslation)),
                 voices: kept.voices.take_if(|_| is(LocalModelKind::Voice)),
                 voice_prints: kept.voice_prints.take_if(|_| is(LocalModelKind::SpeakerIdentification)),
+                ..Default::default()
             }
         };
         closed.release().await;

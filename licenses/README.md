@@ -1,12 +1,13 @@
 # Licences of the parts that others made
 
-LINGUA contains changed parts of two speech models, and libraries of others. This folder belongs to every copy of LINGUA, and the program is only complete with it.
+LINGUA contains two small models, changed parts of two larger ones, and libraries of others. This folder belongs to every copy of LINGUA, and the program is only complete with it.
 
 | Part | Licence |
 | --- | --- |
 | Changed graph of Supertonic 3 | Open RAIL-M, see [below](#supertonic-3) |
 | Changed encoder of Nemotron 3.5 ASR Streaming by NVIDIA | [OpenMDW-1.1](OpenMDW-1.1.txt). [`scripts/models`](../scripts/models/README.md) describes the changes |
 | Silero VAD | [MIT](Silero-VAD.txt) |
+| CED-Tiny by Xiaomi, which tells speech from other sounds | [Apache-2.0](CED.txt) |
 | List of frequent words in 32 languages, `src-tauri/crates/lingua-engine/src/words.txt` | Counted in the sentences of the contributors of [Tatoeba](https://tatoeba.org), [CC BY 2.0 FR](https://creativecommons.org/licenses/by/2.0/fr/). It contains no sentence |
 | German and French words with their sounds, `german.txt.gz` and `french.txt.gz` in `src-tauri/crates/lingua-local/assets` | From gruut-lang-de and gruut-lang-fr, [MIT](gruut.txt) |
 | ONNX Runtime, `onnxruntime.dll` | [MIT](ONNX-Runtime.txt), and the [notices](ONNX-Runtime-ThirdPartyNotices.txt) of the libraries inside |

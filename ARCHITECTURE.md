@@ -81,7 +81,7 @@ A new provider is one file in `lingua-providers` that implements `Provider`, plu
 
 - `SpeechRecognizer`, `Translator`, `SpeechSynthesizer`: the three jobs.
 - `LiveRecognizer`: a recogniser that writes along, for the ones that can.
-- `VoiceDetector`, `SpeakerIdentifier`: analysis that always runs on this computer.
+- `VoiceDetector`, `SoundJudge`, `SpeakerIdentifier`: analysis that always runs on this computer.
 - `Provider`: creates the services for a `ConnectionConfig`, describes itself, and tests a connection.
 
 A `Connection` is one configured account or server. One connection can serve several jobs, so a key is entered once. Two connections always exist: `local` for the models on this computer and `windows` for the Windows voices.
@@ -117,6 +117,7 @@ Everything runs inside the LINGUA process. There is no server, no Python and no 
 | Job | Model | Runtime |
 | --- | --- | --- |
 | Voice detection | Silero VAD, part of the program | ONNX Runtime |
+| Speech or another sound | CED-Tiny, part of the program | ONNX Runtime |
 | Recognition, 14 languages | Cohere Transcribe 2 Nano | ONNX Runtime |
 | Recognition, 30 languages | Qwen3-ASR 0.6B | sherpa-onnx |
 | Recognition, 24 European languages with word times | Parakeet TDT 0.6B v3 | sherpa-onnx |

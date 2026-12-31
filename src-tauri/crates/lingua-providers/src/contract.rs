@@ -146,6 +146,35 @@ pub trait SpeakerIdentifier: Send + Sync {
     async fn release(&self) {}
 }
 
+/// What a line sounds like. The numbers are log odds, so those of several witnesses can be added up.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Impression {
+    /// Above 0 when it is likely that somebody speaks. Singing is no speech.
+    pub speech: f32,
+    /// Above 0 when the voice is rather that of a man, below 0 when it is rather that of a woman.
+    pub man: f32,
+}
+
+/// Natural logarithm of the odds of something that has this probability, 0 for one half. The limits keep
+/// a single number from weighing more than all others together.
+pub fn log_odds(probability: f32) -> f32 {
+    let p = probability.clamp(1e-5, 1.0 - 1e-5);
+    (p / (1.0 - p)).ln()
+}
+
+/// Judges a whole line by its sound alone, without its words.
+#[async_trait]
+pub trait SoundJudge: Send + Sync {
+    async fn prepare(&self) -> AppResult<()> {
+        Ok(())
+    }
+
+    /// `samples` is 16 kHz mono.
+    async fn judge(&self, samples: Arc<[f32]>) -> AppResult<Impression>;
+
+    async fn release(&self) {}
+}
+
 /// An earlier line of the conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContextLine {

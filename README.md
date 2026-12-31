@@ -286,7 +286,7 @@ LINGUA runs all models inside its own process. There is no server to start, no P
 | | Paradee, one voice | Chinese, simplified and traditional | 16 MB | Apache-2.0 |
 | | Piper, two voices for each language | German, French, Spanish | 63 or 77 MB for each voice | CC0, CC-BY or CC-BY-SA |
 | Speakers | **CAM++** (recommended) | Any | 28 MB | Apache-2.0 |
-| Voice detection | Silero VAD | Any | Part of LINGUA | MIT |
+| Voice detection | Silero VAD finds the lines, and CED-Tiny by Xiaomi leaves out those in which nobody speaks | Any | Part of LINGUA | MIT, Apache-2.0 |
 
 With "Automatic", LINGUA uses the best installed recognition model for the language that is spoken. *Auto detect* starts with the recommended model, which tells its 14 languages apart. When Qwen3-ASR or Whisper small is installed as well, LINGUA asks it as soon as two lines in a row sound like none of them.
 
@@ -463,4 +463,4 @@ You are responsible for having the right to translate the content that you play.
 
 No open-source licence has been chosen yet. All rights are reserved by the author until a licence file is added.
 
-The models and libraries have their own licences. The models are listed under [Local models](#local-models), and their files are downloaded from their publishers. Only small parts belong to this repository: the Silero voice detector, three word lists, and the changed graphs of Supertonic 3 and Nemotron without their weights. [licenses/](licenses/README.md) names all of them, and every release contains this folder.
+The models and libraries have their own licences. The models are listed under [Local models](#local-models), and their files are downloaded from their publishers. Only small parts belong to this repository: the voice detector Silero, the sound model CED-Tiny, three word lists, and the changed graphs of Supertonic 3 and Nemotron without their weights. [licenses/](licenses/README.md) names all of them, and every release contains this folder.
