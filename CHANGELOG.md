@@ -6,7 +6,7 @@ What changed for people who use LINGUA. The version numbers follow [Semantic Ver
 
 ### For films
 
-- Music and noises hardly turn into words any more. A small model that belongs to LINGUA listens to every line as a whole, and a line in which nobody speaks is left out. Before, the recogniser wrote things like "Yeah" and "Thank you" there.
+- Music and noises rarely turn into words any more. A small model that belongs to LINGUA listens to every line as a whole, and a line in which nobody speaks is left out. Before, the recogniser wrote things like "Yeah" and "Thank you" there. A voice that nobody can understand can still become words that were guessed.
 - A man who shouts rarely gets the voice of a woman any more. LINGUA used to judge a voice by its pitch, and now it recognises how the voice sounds. When the first line of somebody was misleading, the voice is corrected as soon as LINGUA is sure. A young man with a light voice can still be mistaken for a woman. You can then give that speaker another voice on the live page.
 
 ## 0.3.0
