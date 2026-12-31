@@ -37,6 +37,8 @@ Version 0.3.0, December 2026. All phases of the plan are finished.
 - **The programs are not signed**, so Windows warns when somebody downloads them.
 - **Nonstop speech costs accuracy, most of all in *Fast*.** LINGUA cuts it into short lines so that nobody has to wait, and the recogniser hears less context then. *Balanced* and *Accurate* recognise such a line together with the one before it, which leaves 6.1 % wrong words in Vietnamese and in English instead of 8.1 % and 6.9 %. In *Fast* that would take too long.
 - **The quick packs see one line at a time.** In *Fast* and *Balanced* they also write the finished line of many pairs, such as English into Vietnamese, so a pronoun can be wrong there. *Accurate* gives every line to the large model, which reads the lines before.
+- **Music and noises can turn into words.** In quiet scenes of two films, the recogniser wrote short lines such as "Thank you" and "Yeah" that nobody says ([measurements](#two-films)).
+- **Speakers can be mixed up**, mostly in short lines and under loud music. The type of a voice is guessed from its pitch alone, so a man who shouts can get a woman's voice. Each speaker can be given another voice by hand.
 - **Names and numbers** are the most frequent mistakes of the local recognisers.
 - **15 of the 48 languages have no local voice**: Thai, Malay, Norwegian, Serbian, Hebrew, Persian, Urdu, Bengali, Tamil, Telugu, Filipino, Khmer, Lao, Burmese and Cantonese. Windows has voices for Thai, Malay, Norwegian, Hebrew, Tamil and Cantonese, and Azure and ElevenLabs list all 15 ([README](README.md#languages)).
 - **Chinese** is the weakest language of the recommended recogniser. It also has only one local voice, so all speakers share it.
@@ -54,20 +56,20 @@ Nothing of the plan is open. These steps would help most:
 3. Sign the programs.
 4. Choose a licence for the repository.
 5. Let native speakers read the interface, one language after the other.
-6. A streaming recogniser as good as Cohere Transcribe would make the final text as quick as the live text.
+6. Reject words that the recogniser hears in music and noises, and recognise the type of a voice by more than its pitch.
+7. A streaming recogniser as good as Cohere Transcribe would make the final text as quick as the live text.
 
 ## Next concrete action
 
-Version 0.2.0 is published. Its files were downloaded from GitHub, and their checksums were compared. The script that operates the finished program, which is not part of this repository, then repeated every step with the published one: 89 of 89 passed. A first user has installed it over 0.1.0 and used it with real videos.
+Version 0.3.0 is published. Its files were downloaded from GitHub, and their checksums were compared. The script that operates the finished program, which is not part of this repository, then repeated every step with the published one: 135 of 135 passed. Among other things, it changes the language of the interface, hides the subtitles and brings them back, and takes the web view away from a running session.
 
-Real use has shown two things that are hard to find out: how hidden subtitles come back, and why a video in the user's own language gets no translation. Both guides explain them now.
+A first user has installed 0.2.0 over 0.1.0 and used it with real videos. That has shown two things that are hard to find out: how hidden subtitles come back, and why a video in the user's own language gets no translation. Version 0.3.0 says both in the program itself, and both guides explain them.
 
 Nobody has tried these yet:
 
-1. One hour without a break ([scenario 10](docs/MANUAL_TESTS.md#10-a-long-session)).
-2. Several speakers in a real film ([scenario 6](docs/MANUAL_TESTS.md#6-several-speakers)).
-3. Another playback device during a session ([scenario 7](docs/MANUAL_TESTS.md#7-another-device)).
-4. Windows 10.
+1. One whole hour without a break ([scenario 10](docs/MANUAL_TESTS.md#10-a-long-session)). The longest session so far [ended after 42 minutes](#a-long-session), together with the script that measured it.
+2. Another playback device during a session ([scenario 7](docs/MANUAL_TESTS.md#7-another-device)).
+3. Windows 10.
 
 Try them with the [published version](https://github.com/Nhat12072002/LINGUA-real-time-AI-video-translator/releases/latest), and write down what went wrong. Then continue with the first remaining task.
 
@@ -135,6 +137,28 @@ The finished program, four sessions of six minutes one after the other, with the
 | *Balanced*, Vietnamese to English | 89 | 0.33 | 0.74 | 1.94 | 3.6 |
 
 No line was given up, and every line was spoken. The memory grew by less than 30 MB during a session, mostly for the recordings of spoken lines, which are limited to 25 MB, and was given back afterwards.
+
+### A long session
+
+The last build before 0.3.0 translated recorded speech from English into Vietnamese in the *Balanced* mode, with a voice, and was measured once a minute. The measurement stopped after 42 minutes, when the program and the script ended at the same time. The log shows no error, and the cause is unknown. Until then:
+
+- 652 lines were translated, and the session was listening at every measurement.
+- The program used 2,666 MB in the second minute and 2,704 MB in the last one. The interface moved between 368 and 518 MB, without a steady growth.
+- The delays did not grow. The median of the subtitles moved between 0.4 and 1.1 s, and that of the voice between 0.8 and 2.7 s.
+
+### Two films
+
+The published 0.3.0 translated parts of two films from the Blender Foundation from English into Vietnamese, in the *Balanced* mode and without a voice. A browser played them.
+
+| Film | Part | Lines | Speakers found | Median delay of the subtitle |
+|---|---|---|---|---|
+| Tears of Steel | 3 minutes | 20 | 7 | 0.4 s |
+| Elephants Dream | 5 minutes | 38 | 2 | 0.4 s |
+
+- In the argument at the beginning of *Tears of Steel*, all seven recognised lines went to the right one of the two people. The first sentence of the film was missing.
+- *Elephants Dream* has two people as well, but some lines of the younger one went to the older one.
+- Both films got lines that nobody says, over music and noises: five short ones in *Tears of Steel*, and also whole sentences in *Elephants Dream*.
+- The leading men of both films were taken for women. They speak loudly there, and their pitch was measured at 200 Hz and more.
 
 The same recording from English into Vietnamese in the program itself: version 0.1.0 needed 2.1 s for a subtitle and showed nothing before the end of a sentence. Version 0.2.0 needs 0.4 s, and live text is there from the first word on.
 
