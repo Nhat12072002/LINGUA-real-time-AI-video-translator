@@ -112,8 +112,13 @@ struct Sound {
 impl Sound {
     /// Whether nobody speaks, and the recogniser has only heard words in music or noise.
     fn lacks_speech(&self, text: &str, heard: &Heard) -> bool {
-        self.impression.is_some_and(|it| text::is_invented(text, it.speech + log_odds(heard.certainty)))
+        lacks_speech(self.impression, text, heard)
     }
+}
+
+/// The same for what the sound model said about a line, if it has listened.
+fn lacks_speech(sound: Option<Impression>, text: &str, heard: &Heard) -> bool {
+    sound.is_some_and(|it| text::is_invented(text, it.speech + log_odds(heard.certainty)))
 }
 
 /// A line that the next one may go on from.
@@ -204,12 +209,14 @@ impl Desk {
     /// Shows what somebody has written along.
     fn words(&mut self, heard: Heard) {
         let settings = self.session.settings();
-        let Some(Written { recognition, .. }) = &heard.written else { return };
+        let Some(Written { recognition, sound, .. }) = &heard.written else { return };
         if heard.index < self.done || !settings.recognition.live_preview {
             return;
         }
         let stage = self.session.recognition();
         let is_beginning = |early: &&Early| early.heard.index == heard.index && early.chosen == stage.language;
+        // Words for music or noise stay unseen. That somebody writes along counts all the same.
+        let is_spoken = |text: &str| !lacks_speech(*sound, &text::clean(text), &heard);
         // The careful text is better, as far as it goes.
         match self.early.iter().rfind(is_beginning) {
             Some(early) if early.heard.speech_end_ms >= heard.speech_end_ms => {}
@@ -217,9 +224,12 @@ impl Desk {
                 let after_ms = early.heard.speech_end_ms - heard.start_ms;
                 let news = recognition.words.iter().skip_while(|w| w.start_ms < after_ms).map(|w| w.text.as_str());
                 let text = news.fold(early.recognition.text.clone(), |text, word| text::append(&text, word));
-                self.show(&heard, &Recognition { text, ..recognition.clone() }, false, &settings);
+                if is_spoken(&text) {
+                    self.show(&heard, &Recognition { text, ..recognition.clone() }, false, &settings);
+                }
             }
-            None => self.show(&heard, recognition, false, &settings),
+            None if is_spoken(&recognition.text) => self.show(&heard, recognition, false, &settings),
+            None => {}
         }
         self.latest = Some(heard);
     }

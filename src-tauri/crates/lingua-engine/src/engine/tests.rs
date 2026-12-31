@@ -559,6 +559,22 @@ async fn a_draft_is_replaced_by_the_careful_text() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn words_that_are_written_along_with_music_stay_unseen() {
+    let dialogue = vec![vec![(200, " yeah"), (700, " oh")]];
+    let (engine, fakes) = drafted(&[Speech(1_600), Gate, Silence(800)], dialogue, &["Yeah, oh."]);
+    *fakes.script.speech.lock().unwrap() = [-6.0; 50].into();
+    engine.start().await.unwrap();
+    eventually("the sound model has listened to the open line", || fakes.script.speech.lock().unwrap().len() < 50)
+        .await;
+    fakes.sound.go_on();
+    eventually("a finished line", || fakes.script.recognised.load(Ordering::Relaxed) > 0).await;
+    engine.stop().await;
+    assert!(fakes.recorder.segments().is_empty(), "{:?}", fakes.recorder.segments());
+    // The careful recogniser still got the words that were written along.
+    assert_eq!(fakes.script.hints.lock().unwrap()[0].draft.as_deref(), Some("yeah oh"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_next_words_appear_while_the_last_line_is_recognised() {
     let takes = [Speech(4_000), Silence(800), Speech(1_600), Gate, Silence(800)];
     let dialogue = vec![vec![(200, " eye have been"), (3_000, " looking")], vec![(300, " hear i"), (900, " am")]];
