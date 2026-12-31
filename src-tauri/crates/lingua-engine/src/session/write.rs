@@ -246,10 +246,10 @@ struct Open {
     /// Samples that the sound model had heard when it was asked last, and from how many on it is asked first.
     judged: usize,
     first: usize,
-    /// It has heard somebody speak in this line, or cannot tell. Nobody has to ask it again.
+    /// It has clearly heard somebody speak in this line, or cannot tell. Nobody has to ask it again.
     speaks: bool,
-    /// The line goes on from one whose words were shown. That counts until the sound model has listened to
-    /// this line by itself.
+    /// The line goes on from one whose words were shown, and the sound model has heard nothing in it that
+    /// would leave the line out.
     assumed: bool,
     /// Tokens of the lines before.
     before: usize,
@@ -265,7 +265,7 @@ impl Open {
 
     /// Whether the words so far may be shown.
     fn is_spoken(&self) -> bool {
-        self.speaks || self.judged == 0 && self.assumed
+        self.speaks || self.assumed
     }
 
     /// Whether it is time for the sound model to listen: at the first word, and then after more sound, until
@@ -275,11 +275,19 @@ impl Open {
         !self.speaks && self.judged < LISTENS_TO && self.samples.len() >= from
     }
 
-    /// Lets the sound model listen to the line so far. Without an answer, the line counts as speech.
-    fn listen(&mut self, judge: &Judge) {
+    /// Lets the sound model listen to the line so far, which has these words. Without an answer, the line
+    /// counts as speech.
+    fn listen(&mut self, judge: &Judge, words: &str) {
         self.judged = self.samples.len();
-        let sound = judge(self.samples.as_slice().into());
-        self.speaks = sound.is_none_or(|it| text::is_spoken(it.speech + log_odds(self.certainty)));
+        let Some(sound) = judge(self.samples.as_slice().into()) else {
+            self.speaks = true;
+            return;
+        };
+        let evidence = sound.speech + log_odds(self.certainty);
+        self.speaks = text::is_spoken(evidence);
+        // Words that follow visible ones stand still when they are taken back, in the middle of a sentence. So
+        // it takes as much as it takes to leave out the line.
+        self.assumed &= !text::is_invented(words, evidence);
     }
 
     /// Another line begins with this much of the sound, without a pause. The sound model has not heard it by
@@ -407,9 +415,15 @@ impl Lines {
                     open.before = written.partition_point(|t| open.moment(t) < open.start_ms);
                 }
             }
-            // Words that wait for the sound model get its next answer without another word as well.
-            Some(open) if self.judge.is_some() && open.before < written.len() && !open.is_spoken() && open.is_due() => {
-                return self.show_open(out);
+            // The sound model listens again when more sound has come, without waiting for another word. Words
+            // that have waited for its answer appear then.
+            Some(open) if self.judge.is_some() && open.before < written.len() && open.is_due() => {
+                let waited = !open.is_spoken();
+                self.listen();
+                if waited && self.open.as_ref().is_some_and(Open::is_spoken) {
+                    self.show_open(out);
+                }
+                return;
             }
             _ => return,
         }
@@ -425,18 +439,24 @@ impl Lines {
         self.show_open(out);
     }
 
-    /// Shows the words of the open line, and says whether somebody speaks in it.
-    fn show_open(&mut self, out: &mut Vec<Heard>) {
-        let written = self.live.writer.written().len();
-        // It listens from the first word on, so a line without words costs nothing.
+    /// Lets the sound model listen to the open line when it is time. It listens from the first word on, so a
+    /// line without words costs nothing.
+    fn listen(&mut self) {
+        let written = self.live.writer.written();
         if let (Some(open), Some(judge)) = (&mut self.open, &self.judge)
-            && written > open.before
+            && written.len() > open.before
             && open.is_due()
         {
-            open.listen(judge);
+            let words: String = written[open.before..].iter().map(|t| t.text.as_str()).collect();
+            open.listen(judge, &words);
         }
+    }
+
+    /// Shows the words of the open line, and says whether somebody speaks in it.
+    fn show_open(&mut self, out: &mut Vec<Heard>) {
+        self.listen();
         if let Some(open) = &self.open {
-            self.show(open, open.before..written, out);
+            self.show(open, open.before..self.live.writer.written().len(), out);
         }
     }
 
@@ -784,15 +804,49 @@ mod tests {
         let mut desk = Desk::new(vec![words], false);
         let (model, asked) = sound_model(&[5.0, -6.0]);
         desk.lines.judge = Some(model);
-        desk.speak(0, 1_632);
+        desk.speak(0, 1_600);
         assert_eq!(desk.texts(true), [line(0, "Where have you been?")]);
-        // The second line begins after 500 ms. Until 400 ms of sound have come since the cut, its words are
-        // shown as those of the line before were.
+        // The second line begins after 500 ms. Its words are shown as those of the line before were.
         assert_eq!(desk.texts(false), [line(0, "Where have you been?"), line(1, "And"), line(1, "And why")]);
         assert_eq!((shown(&desk.out), asked.lock().unwrap().clone()), (vec![true; 4], vec![416]));
-        desk.speak(0, 608);
+        // When 400 ms of sound have come since the cut, the sound model listens to the second line alone, and
+        // does not wait for a word. It clearly hears nobody, so the words that follow stay unseen.
+        desk.speak(0, 640);
         assert_eq!(desk.texts(false).last(), Some(&line(1, "And why not?")));
-        assert_eq!((shown(&desk.out).last(), asked.lock().unwrap().clone()), (Some(&false), vec![416, 1_708]));
+        assert_eq!((shown(&desk.out).last(), asked.lock().unwrap().clone()), (Some(&false), vec![416, 1_132]));
+    }
+
+    #[test]
+    fn words_after_visible_ones_stay_while_the_sound_model_is_in_doubt() {
+        let words = vec![(200, " Where have you been?"), (900, " And"), (1_200, " why"), (2_000, " not?")];
+        let mut desk = Desk::new(vec![words], true);
+        // After the cut it does not clearly hear somebody, but nothing that would leave the line out either.
+        let (model, asked) = sound_model(&[5.0, -3.0, -3.0]);
+        desk.lines.judge = Some(model);
+        desk.speak(4, 1_536);
+        desk.line(4, HeardKind::Final { end: SegmentEnd::MaxLength }, 1_800);
+        desk.speak(5, 1_280);
+        // Words that stand still in the middle of a sentence disturb more than a few words of a song.
+        assert_eq!(desk.texts(false).last(), Some(&line(5, "And why not?")));
+        assert!(shown(&desk.out).iter().all(|shown| *shown));
+        // It goes on listening until it is sure.
+        assert_eq!(*asked.lock().unwrap(), [512, 1_152, 1_952]);
+    }
+
+    #[test]
+    fn a_line_that_goes_on_from_unseen_words_starts_unseen() {
+        let mut desk = Desk::new(vec![vec![(200, " la"), (900, " la"), (1_200, " la")]], true);
+        let (model, asked) = sound_model(&[-6.0, -6.0, 5.0]);
+        desk.lines.judge = Some(model);
+        desk.speak(4, 1_536);
+        desk.line(4, HeardKind::Final { end: SegmentEnd::MaxLength }, 1_800);
+        // Nobody spoke in the line before, so the words after the cut wait as well,
+        assert_eq!(desk.texts(false).last(), Some(&line(5, "la la")));
+        assert!(shown(&desk.out).iter().all(|shown| !shown));
+        // until the sound model has listened to their line alone and has heard somebody.
+        desk.speak(5, 448);
+        assert_eq!(desk.texts(false).last(), Some(&line(5, "la la")));
+        assert_eq!((shown(&desk.out).last(), asked.lock().unwrap().clone()), (Some(&true), vec![512, 1_312, 1_152]));
     }
 
     #[test]
@@ -808,11 +862,12 @@ mod tests {
         desk.line(4, HeardKind::Final { end: SegmentEnd::MaxLength }, 1_800);
         assert_eq!(desk.texts(false)[3..], [line(4, "Where have you been?"), line(5, "la la")]);
         assert_eq!((shown(&desk.out), asked.lock().unwrap().clone()), (vec![true; 5], vec![512]));
-        // It is less sure of the music that follows, and what it thought of the line before does not count.
+        // It is less sure of the music that follows, and what it thought of the line before does not count. With
+        // that, the line would be left out if it ended here, so its next words stay unseen.
         desk.certainty = 0.6;
         desk.speak(5, 800);
         assert_eq!(desk.texts(false).last(), Some(&line(5, "la la la")));
-        assert_eq!((shown(&desk.out).last(), asked.lock().unwrap().clone()), (Some(&false), vec![512, 1_504]));
+        assert_eq!((shown(&desk.out).last(), asked.lock().unwrap().clone()), (Some(&false), vec![512, 1_152]));
     }
 
     #[test]
