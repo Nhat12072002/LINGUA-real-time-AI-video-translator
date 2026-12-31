@@ -90,7 +90,7 @@ export function SpeakerVoices() {
         // A film can have a hundred. What stands below the list must stay within reach.
         <ul
           aria-label={t("Speakers")}
-          className={cn("flex flex-col", speakers.length > MANY && "-mr-3 max-h-[65vh] overflow-y-auto pr-3")}
+          className={cn("flex flex-col", speakers.length > MANY && "-mr-3 max-h-[65vh] overflow-y-auto pr-3 pb-1")}
         >
           {speakers.map((speaker) => (
             <SpeakerRow key={speaker.id} speaker={speaker} autoAssign={autoAssign} />
