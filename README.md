@@ -405,7 +405,7 @@ flowchart LR
 
 1. **Capture.** Windows hands LINGUA the sound of all programs except LINGUA itself. A dubbed voice can therefore not return to the recogniser. A microphone would hear it from the speakers, so LINGUA does not listen to the microphone while it speaks.
 2. **Segmentation.** A neural voice detector separates speech from music and noise. Pauses decide where a line ends. When somebody speaks without a pause, a line ends at a short dip between two words.
-3. **Recognition.** Every line is turned into text. When recognition runs on this computer, a preview appears while the sentence is still being spoken. Recognisers also hear words in music, so a second small model listens to the whole line and leaves it out when nobody speaks in it.
+3. **Recognition.** Every line is turned into text. When recognition runs on this computer, a preview appears while the sentence is still being spoken. Recognisers also hear words in music, so a second small model listens as well. The words of a line appear only when it clearly hears somebody speak, and a line in which nobody speaks is left out.
 4. **Translation.** A translator that can use them also gets the last lines and your glossary, so that pronouns, names and tone stay consistent. OpenAI and compatible servers get the names of the speakers as well. The quick packs see one line at a time.
 5. **Output.** Subtitles appear at once. With dubbing, a voice is generated line by line and scheduled so that lines never overlap and never play long after the scene.
 

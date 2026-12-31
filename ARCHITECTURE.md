@@ -183,7 +183,7 @@ A violin or a cheering crowd can pass the voice detector for a moment, and recog
 - Both answers become log odds, which are added up. A line below -2 is left out. A text of more than 20 letters has to fall below -3.5, because inventions are seldom that long, while songs are, and singing sounds little like speech.
 - The model was trained with pieces of ten seconds. In half of all single words it heard no speech, until they got a second of silence before and behind them. Every line of less than three seconds gets it now.
 - How sure the recogniser is of its text does not count. It was measured and did not help.
-- The same holds for the preview of an open line. Only the live text of the streaming recogniser appears without this check, and it disappears again with the line.
+- A line that is still being spoken has to show more. Its words appear from 1 log odds on (`is_spoken`), be they a preview of the careful recogniser or the live text of the streaming one. For the live text, the sound model listens when the first word of a line is written, and again after every 0.8 s until it clearly hears somebody (`session/write.rs`).
 - When the sound model fails, every line counts as speech.
 
 This is what the rule does to the lines of the recommended recogniser in the *Balanced* mode:
@@ -195,6 +195,21 @@ This is what the rule does to the lines of the recommended recogniser in the *Ba
 | Between those subtitles | 33 of 60 |
 | Songs | 14 of 44 |
 | Single words, clean or with film sound behind them (Speech Commands) | 21 of 757 |
+
+The words of an open line wait for more evidence because nothing is lost by it: they come with the next look, or with the finished line. Words that appear and vanish again disturb more than words that come late, the model knows little after half a second, and every look at an open line gives music one more chance to pass for speech. This is what the higher limit changes:
+
+| | With the limits of a finished line | With the limit of an open one |
+| --- | ---: | ---: |
+| Lines in music and noises that show words while they are open | 24 of 138 | 4 of 138 |
+| Lines of songs that do | 31 of 50 | 19 of 50 |
+| Lines of film dialogue that do | 135 of 139 | 131 of 139 |
+| Of these, with the first word | 129 | 115 |
+| Spoken lines whose first 0.7 s are not enough (8,500 in three sets) | 2 to 3 % | 3 to 5 % |
+| The same for expressive speech, with whispers and laughter (Expresso) | 4 % | 12 % |
+
+For the first four rows, the model looked after 0.4, 1.2 and 2.0 s of a line.
+
+In the program itself, eight minutes of music with two songs in it used to show words in 40 open lines, and 6 of them vanished again, after up to 6 s. With the higher limit, 16 lines show words, and none vanished. In return, 23 of the 39 lines that stayed had no words before their end.
 
 It also cleans up behind people who read aloud. In 3,500 sentences in 13 languages, once clean and once with film sound behind them (Common Voice and FLEURS), 422 of 12,600 lines fell below -2, most of them breaths and clicks. 153 of these had no words anyway, 207 had words that are not in the sentence, and at most 40 had one that is. What can still be lost is a single word that somebody shouts or laughs, or that loud music covers.
 

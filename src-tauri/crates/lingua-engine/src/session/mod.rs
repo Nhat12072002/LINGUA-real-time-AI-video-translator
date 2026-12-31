@@ -79,6 +79,8 @@ pub(crate) struct Session {
     /// A line has words that nobody has translated yet.
     new_words: Notify,
     tasks: TaskTracker,
+    /// Where the async tasks run. A thread of the session can wait for one of them there.
+    runtime: tokio::runtime::Handle,
     record: Mutex<lingua_types::Session>,
     settings: watch::Sender<Arc<Settings>>,
     /// What has changed besides the settings and has not reached the services yet.
@@ -350,6 +352,7 @@ impl Session {
             stats: Mutex::default(),
             new_words: Notify::new(),
             tasks: TaskTracker::new(),
+            runtime: tokio::runtime::Handle::current(),
             record: Mutex::new(record),
             settings: changes,
             renewals: watch::Sender::default(),

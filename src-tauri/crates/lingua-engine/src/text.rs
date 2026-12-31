@@ -161,6 +161,19 @@ pub fn is_invented(text: &str, evidence: f32) -> bool {
     evidence < if weight(text) <= SHORT_TEXT { -2.0 } else { -3.5 }
 }
 
+/// Evidence from which the words of a line that is still being spoken are shown.
+const SPEAKS: f32 = 1.0;
+
+/// True when somebody clearly speaks in a line so far. `evidence` as for [`is_invented`].
+///
+/// This asks for much more than a finished line has to show, because nothing is lost here: the words come a
+/// moment later, or with the finished line. Music gets a new chance to pass for speech with every look at an
+/// open line, and words that appear and vanish again disturb more than words that come late. At this limit,
+/// 92 of the 95 invented lines stay unseen until their end, and 6 of the 139 lines of film dialogue.
+pub fn is_spoken(evidence: f32) -> bool {
+    evidence >= SPEAKS
+}
+
 /// True when two lines say the same, apart from case and punctuation.
 pub fn same_words(a: &str, b: &str) -> bool {
     comparable(a) == comparable(b)

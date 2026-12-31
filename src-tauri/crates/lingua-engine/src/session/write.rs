@@ -7,6 +7,9 @@
 //! where a sentence ends, so a line can be finished although the speaker goes on. When it only
 //! writes a draft, it stands beside them: the ears finish the lines, another recogniser writes them,
 //! and nobody waits for the draft.
+//!
+//! Such a recogniser also writes words for music and noise. So the sound model listens to the open
+//! line, and its answer travels with the words.
 
 use super::Session;
 use crate::board::Work;
@@ -14,7 +17,7 @@ use crate::queue::{Heard, HeardKind, Written};
 use crate::text;
 use lingua_audio::dsp::SPEECH_RATE;
 use lingua_audio::dsp::segmenter::SegmentEnd;
-use lingua_providers::{Live, Recognition, Token};
+use lingua_providers::{Impression, Live, Recognition, Token, log_odds};
 use lingua_types::{AppError, AppResult, LatencyMode, Word, is_dense_script};
 use std::ops::Range;
 use std::sync::Arc;
@@ -28,6 +31,13 @@ const SAMPLES_PER_MS: usize = SPEECH_RATE as usize / 1000;
 const MAX_WAITING: Duration = Duration::from_secs(10);
 /// The same for a draft. Nobody can read along with text that comes later.
 const MAX_WAITING_DRAFT: Duration = Duration::from_secs(2);
+/// While the sound model has heard nobody speak in a line, it listens again after this much more sound.
+const LISTEN_AGAIN: usize = 800 * SAMPLES_PER_MS;
+/// It hears the first ten seconds of a line, so more sound than that changes nothing.
+const LISTENS_TO: usize = 10_000 * SAMPLES_PER_MS;
+
+/// Says what a piece of sound is like. `None` when nobody can tell.
+type Judge = Box<dyn Fn(Arc<[f32]>) -> Option<Impression> + Send>;
 
 enum Sound {
     /// The next sound of the open line, and when it was heard.
@@ -62,9 +72,16 @@ impl Writer {
         let (sounds, inbox) = channel();
         let is_draft = live.is_draft;
         let session = session.clone();
+        // The sound model works for the async tasks, and this thread waits for its answer.
+        let listener = session.clone();
+        let judge: Judge = Box::new(move |samples| {
+            let judge = listener.judge()?;
+            // An error comes up again with the finished line.
+            listener.runtime.block_on(judge.judge(samples)).ok()
+        });
         let thread = std::thread::Builder::new()
             .name("lingua-write".into())
-            .spawn(move || run(&session, Lines::new(live, first), &inbox))
+            .spawn(move || run(&session, Lines::new(live, first).heard_by(judge), &inbox))
             .map_err(|error| AppError::internal(format!("LINGUA could not begin to show live text: {error}")))?;
         Ok(Self { sounds, thread, is_draft })
     }
@@ -204,6 +221,8 @@ struct Lines {
     open: Option<Open>,
     /// End of the last sound.
     ended_ms: Option<i64>,
+    /// Listens to the open line. Without it, every line counts as speech.
+    judge: Option<Judge>,
 }
 
 /// What was heard since the speaker paused.
@@ -217,10 +236,15 @@ struct Open {
     now_ms: i64,
     /// End of the last word so far.
     speech_end_ms: i64,
-    /// Sound of the line. Not kept for a draft, because the ears have it.
+    /// Sound of the line so far. A draft keeps it for the sound model alone, because the ears have it as well.
     samples: Vec<f32>,
     level: f32,
     certainty: f32,
+    /// What the sound model has made of the line, and how many samples it had heard then.
+    sound: Option<Impression>,
+    judged: usize,
+    /// It has heard somebody speak, or cannot tell. Nobody has to ask it again.
+    speaks: bool,
     /// Tokens of the lines before.
     before: usize,
     /// Tokens that were looked at.
@@ -232,11 +256,31 @@ impl Open {
     fn moment(&self, token: &Token) -> i64 {
         self.began_ms + token.at_ms
     }
+
+    /// Lets the sound model listen to the line so far, until it has clearly heard somebody speak.
+    fn listen(&mut self, judge: &Judge) {
+        let is_due = self.judged == 0 || self.judged < LISTENS_TO && self.samples.len() >= self.judged + LISTEN_AGAIN;
+        if self.speaks || !is_due || self.samples.is_empty() {
+            return;
+        }
+        self.judged = self.samples.len();
+        self.sound = judge(self.samples.as_slice().into());
+        self.speaks = self.sound.is_none_or(|it| text::is_spoken(it.speech + log_odds(self.certainty)));
+    }
+
+    /// Another line begins with this much of the sound. Nobody has listened to it yet.
+    fn go_on_with(&mut self, samples: Vec<f32>) {
+        (self.samples, self.sound, self.judged, self.speaks) = (samples, None, 0, false);
+    }
 }
 
 impl Lines {
     fn new(live: Live, first: u64) -> Self {
-        Self { live, index: first, open: None, ended_ms: None }
+        Self { live, index: first, open: None, ended_ms: None, judge: None }
+    }
+
+    fn heard_by(self, judge: Judge) -> Self {
+        Self { judge: Some(judge), ..self }
     }
 
     /// Somebody starts to speak. `sound` is the first one of the line.
@@ -255,6 +299,9 @@ impl Lines {
             samples: vec![],
             level: 0.0,
             certainty: 0.0,
+            sound: None,
+            judged: 0,
+            speaks: false,
             before: 0,
             seen: 0,
         });
@@ -267,9 +314,7 @@ impl Lines {
         open.level = open.level.max(sound.level);
         open.certainty = open.certainty.max(sound.certainty);
         self.ended_ms = Some(open.now_ms);
-        if !self.live.is_draft {
-            open.samples.extend_from_slice(&sound.samples);
-        }
+        open.samples.extend_from_slice(&sound.samples);
         let result = self.live.writer.hear(&sound.samples);
         if result.is_err() {
             self.open = None;
@@ -317,7 +362,12 @@ impl Lines {
         self.index = heard.index;
         if let Some(open) = &mut self.open {
             let words = open.before..self.live.writer.written().partition_point(|t| open.moment(t) < heard.end_ms);
+            // The ears have the sound of the finished line.
+            let length = ((heard.end_ms - open.start_ms).max(0) as usize * SAMPLES_PER_MS).min(open.samples.len());
+            let rest = open.samples.split_off(length);
+            open.samples.clear();
             let finished = Open { now_ms: heard.end_ms, speech_end_ms: heard.speech_end_ms, ..open.clone() };
+            open.go_on_with(rest);
             open.before = words.end;
             open.start_ms = heard.end_ms;
             self.show(&finished, words, out);
@@ -351,10 +401,17 @@ impl Lines {
         self.show_open(out);
     }
 
-    /// Shows the words of the open line.
-    fn show_open(&self, out: &mut Vec<Heard>) {
+    /// Shows the words of the open line, and says whether somebody speaks in it.
+    fn show_open(&mut self, out: &mut Vec<Heard>) {
+        let written = self.live.writer.written().len();
+        // It listens from the first word on, so a line without words costs nothing.
+        if let (Some(open), Some(judge)) = (&mut self.open, &self.judge)
+            && written > open.before
+        {
+            open.listen(judge);
+        }
         if let Some(open) = &self.open {
-            self.show(open, open.before..self.live.writer.written().len(), out);
+            self.show(open, open.before..written, out);
         }
     }
 
@@ -371,7 +428,11 @@ impl Lines {
                 level: open.level,
                 certainty: open.certainty,
                 kind: HeardKind::Preview { settled: false },
-                written: Some(Written { recognition: self.recognition(tokens, open, open.now_ms), took_ms: 0 }),
+                written: Some(Written {
+                    recognition: self.recognition(tokens, open, open.now_ms),
+                    took_ms: 0,
+                    sound: open.sound,
+                }),
             });
         }
     }
@@ -401,15 +462,17 @@ impl Lines {
             speech_start_ms: open.start_ms,
             speech_end_ms: end_ms,
             end_ms,
-            samples: std::mem::replace(&mut open.samples, rest).into(),
+            samples: std::mem::take(&mut open.samples).into(),
             level: open.level,
             certainty: open.certainty,
             kind: HeardKind::Final { end: SegmentEnd::Pause },
-            written: Some(Written { recognition, took_ms }),
+            // Whoever recognises the line listens to all of it.
+            written: Some(Written { recognition, took_ms, sound: None }),
         });
         self.index += 1;
         open.before += count;
         open.start_ms = end_ms;
+        open.go_on_with(rest);
         self.open = Some(open);
     }
 
@@ -440,8 +503,26 @@ impl Lines {
 mod tests {
     use super::*;
     use crate::testing::{Dialogue, FakeWriter};
+    use std::collections::VecDeque;
+    use std::sync::Mutex;
 
     const FRAME: usize = 512;
+
+    /// A sound model with these answers about speech, and the milliseconds of sound that it was asked about.
+    fn sound_model(answers: &[f32]) -> (Judge, Arc<Mutex<Vec<usize>>>) {
+        let asked = Arc::new(Mutex::new(vec![]));
+        let (answers, heard) = (Mutex::new(VecDeque::from(answers.to_vec())), asked.clone());
+        let judge: Judge = Box::new(move |samples| {
+            heard.lock().unwrap().push(samples.len() / SAMPLES_PER_MS);
+            answers.lock().unwrap().pop_front().map(|speech| Impression { speech, man: 0.0 })
+        });
+        (judge, asked)
+    }
+
+    /// What the sound model said about speech, for every line that was shown.
+    fn sounds(out: &[Heard]) -> Vec<Option<f32>> {
+        out.iter().map(|h| h.written.as_ref().and_then(|w| w.sound).map(|it| it.speech)).collect()
+    }
 
     struct Desk {
         lines: Lines,
@@ -630,6 +711,51 @@ mod tests {
         assert_eq!(desk.texts(false).last(), Some(&line(0, "Where are you?")));
         desk.speak(1, 640);
         assert_eq!(desk.texts(false).last(), Some(&line(1, "Here.")));
+    }
+
+    #[test]
+    fn the_sound_model_listens_until_somebody_speaks() {
+        let words = vec![(100, " Oh"), (400, " yeah"), (1_300, " come"), (1_700, " on")];
+        let mut desk = Desk::new(vec![words], true);
+        let (model, asked) = sound_model(&[-6.0, 5.0]);
+        desk.lines.judge = Some(model);
+        desk.speak(0, 2_304);
+        assert_eq!(desk.texts(false).last(), Some(&line(0, "Oh yeah come on")));
+        // It is not asked for every word, and not at all once it has heard somebody.
+        assert_eq!(sounds(&desk.out), [Some(-6.0), Some(-6.0), Some(5.0), Some(5.0)]);
+        assert_eq!(*asked.lock().unwrap(), [416, 1_600]);
+    }
+
+    #[test]
+    fn every_line_is_listened_to_by_itself() {
+        let mut desk = Desk::new(vec![vec![(100, " Where have you been?"), (900, " And"), (1_300, " why?")]], false);
+        let (model, asked) = sound_model(&[5.0, -6.0]);
+        desk.lines.judge = Some(model);
+        desk.speak(0, 1_216);
+        assert_eq!(desk.texts(true), [line(0, "Where have you been?")]);
+        assert_eq!(desk.texts(false), [line(0, "Where have you been?"), line(1, "And")]);
+        // The finished line has no answer, because whoever recognises it listens to all of it.
+        assert_eq!(sounds(&desk.out), [Some(5.0), None, Some(-6.0)]);
+        assert_eq!(*asked.lock().unwrap(), [416, 716], "the second line begins after 500 ms");
+        // The ears cut a draft, and what follows is a line of its own as well.
+        let mut desk = Desk::new(vec![vec![(200, " Where have you been?"), (900, " I"), (1_200, " waited.")]], true);
+        let (model, asked) = sound_model(&[5.0, -6.0]);
+        desk.lines.judge = Some(model);
+        desk.speak(4, 1_536);
+        desk.line(4, HeardKind::Final { end: SegmentEnd::MaxLength }, 1_800);
+        assert_eq!(desk.texts(false)[3..], [line(4, "Where have you been?"), line(5, "I waited.")]);
+        assert_eq!(sounds(&desk.out)[3..], [Some(5.0), Some(-6.0)]);
+        assert_eq!(*asked.lock().unwrap(), [512, 736]);
+    }
+
+    #[test]
+    fn without_a_sound_model_every_line_counts_as_speech() {
+        let mut desk = Desk::new(vec![vec![(100, " Oh"), (1_300, " yeah")]], true);
+        let (model, asked) = sound_model(&[]);
+        desk.lines.judge = Some(model);
+        desk.speak(0, 1_696);
+        assert_eq!(sounds(&desk.out), [None, None]);
+        assert_eq!(asked.lock().unwrap().len(), 1, "it cannot tell, so nobody asks again");
     }
 
     #[test]
