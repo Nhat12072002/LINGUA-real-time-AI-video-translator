@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { disconnect } from "@/stores/start";
 import { exampleLine, startApp } from "@/test/app";
-import type { SessionDetail, TranscriptSegment } from "@/types";
+import type { SessionDetail, SpeakerProfile, TranscriptSegment } from "@/types";
 import { useStoredSession } from "./useStoredSession";
 
 afterEach(disconnect);
@@ -38,4 +38,19 @@ it("takes over answers and events of its own session, and no older version", asy
   expect(texts(result.current.data)).toEqual(["first", "corrected"]);
   await act(() => backend.emit({ type: "segment_removed", segmentId: "b" }));
   expect(texts(result.current.data)).toEqual(["corrected"]);
+});
+
+it("keeps a speaker whom the running session has forgotten, as long as a line needs that speaker", async () => {
+  const speaker = (id: string, number: number) => ({ id, sessionId: "s1", number }) as SpeakerProfile;
+  const lines = [exampleLine({ id: "a", speakerId: "old" }), exampleLine({ id: "b", sequence: 2, speakerId: "twin" })];
+  const speakers = [speaker("old", 1), speaker("twin", 2), speaker("kept", 3)];
+  const backend = await startApp({ commands: { get_session: () => ({ ...detail("s1", lines), speakers }) } });
+  const { result } = renderHook(() => useStoredSession("s1"));
+  await waitFor(() => expect(result.current.data).toBeDefined());
+
+  // Two speakers were joined: their lines move first, and then the list comes without the one that is gone.
+  const moved = exampleLine({ id: "b", sequence: 2, revision: 2, speakerId: "kept" });
+  await act(() => backend.emit({ type: "segment", segment: moved }));
+  await act(() => backend.emit({ type: "speakers", speakers: [speaker("kept", 3), speaker("new", 4)] }));
+  expect(result.current.data?.speakers.map((known) => known.id)).toEqual(["old", "kept", "new"]);
 });

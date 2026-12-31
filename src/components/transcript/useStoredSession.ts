@@ -31,9 +31,21 @@ function concerns(event: AppEvent, sessionId: string): boolean {
   return event.type === "segment_removed";
 }
 
+/**
+ * A running session reports the speakers that it still knows. After hundreds of them it has forgotten those
+ * who were silent for longest, and their lines keep them here.
+ */
+function withSpeakers(detail: SessionDetail, known: SpeakerProfile[]): SessionDetail {
+  const reported = new Set(known.map((speaker) => speaker.id));
+  const needed = new Set(detail.segments.map((line) => line.speakerId));
+  const forgotten = detail.speakers.filter((speaker) => !reported.has(speaker.id) && needed.has(speaker.id));
+  if (forgotten.length === 0) return { ...detail, speakers: known };
+  return { ...detail, speakers: [...forgotten, ...known].sort((a, b) => a.number - b.number) };
+}
+
 function withEvent(detail: SessionDetail, event: AppEvent): SessionDetail {
   if (event.type === "segment") return withLine(detail, event.segment);
-  if (event.type === "speakers") return { ...detail, speakers: event.speakers };
+  if (event.type === "speakers") return withSpeakers(detail, event.speakers);
   if (event.type !== "segment_removed") return detail;
   return { ...detail, segments: detail.segments.filter((line) => line.id !== event.segmentId) };
 }

@@ -509,9 +509,7 @@ impl Desk {
         let mut id = found.speaker_id;
         let merged = book.speakers.merge_similar();
         let cast = session.voice().on().is_some_and(|voice| voice.cast(&mut book.speakers, &session.settings()));
-        if found.changed || merged.is_some() || cast {
-            session.publish_speakers(&book);
-        }
+        let is_news = found.changed || merged.is_some() || cast;
         if let Some((gone, kept)) = merged {
             let theirs: Vec<i64> = book
                 .lines
@@ -526,6 +524,11 @@ impl Desk {
             if id.as_ref() == Some(&gone) {
                 id = Some(kept);
             }
+        }
+        // After the lines of a joined speaker have moved: whoever is missing in the list and still has lines was
+        // forgotten, not joined, and a page that shows the session keeps that speaker.
+        if is_news {
+            session.publish_speakers(&book);
         }
         id
     }
