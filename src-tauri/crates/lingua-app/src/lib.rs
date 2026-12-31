@@ -235,6 +235,12 @@ impl App {
         for service in quick.into_iter().chain(translator) {
             let _ = service.worker.prepare().await;
         }
+        // These two are small, and every line needs them.
+        let _ = self.0.desk.sound_judge().prepare().await;
+        let tells_apart = settings.recognition.identify_speakers;
+        if let Some(identifier) = tells_apart.then(|| self.0.desk.speaker_identifier(&settings)).flatten() {
+            let _ = identifier.prepare().await;
+        }
         let _ = self.warm_up_voices(&settings).await;
         // The user may not want to keep them any more.
         self.0.engine.free_memory();
