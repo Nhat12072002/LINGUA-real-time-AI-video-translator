@@ -219,7 +219,7 @@ Versions before 0.3.2 knew 16 speakers at most. In an hour with several films, t
 
 A main character has two profiles now and then, so 11 % of the lines are with the second one (6 % before). Real films are harder, because music and noises change the voice prints.
 
-A new speaker gets a voice of the fitting type that nobody has. When all are taken, it is the one that was silent for longest, so the people who talk with each other sound different.
+A new speaker gets a voice of the fitting type that nobody has. When all are taken, it is the one that was silent for longest, so the people who talk with each other sound different. A short line from which nothing is learned ends that silence as well, because its voice is heard all the same.
 
 ### A man or a woman
 
