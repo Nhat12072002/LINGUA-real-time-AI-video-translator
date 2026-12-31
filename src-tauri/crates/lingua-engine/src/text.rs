@@ -166,10 +166,11 @@ const SPEAKS: f32 = 1.0;
 
 /// True when somebody clearly speaks in a line so far. `evidence` as for [`is_invented`].
 ///
-/// This asks for much more than a finished line has to show, because nothing is lost here: the words come a
+/// This asks for much more than a finished line has to show, because little is lost here: the words come a
 /// moment later, or with the finished line. Music gets a new chance to pass for speech with every look at an
-/// open line, and words that appear and vanish again disturb more than words that come late. At this limit,
-/// 92 of the 95 invented lines stay unseen until their end, and 6 of the 139 lines of film dialogue.
+/// open line, and words that appear and vanish again disturb more than words that come late. Judged as whole
+/// lines, 92 of the 95 invented lines are below this limit, and 6 of the 139 lines of film dialogue.
+/// `ARCHITECTURE.md` has the numbers for lines that are judged while they are spoken.
 pub fn is_spoken(evidence: f32) -> bool {
     evidence >= SPEAKS
 }
@@ -425,6 +426,13 @@ mod tests {
         {
             assert!(is_invented(long, -4.0) && !is_invented(long, -2.5), "{long}");
         }
+    }
+
+    #[test]
+    fn the_words_of_an_open_line_need_clear_speech() {
+        assert!(is_spoken(1.0) && !is_spoken(0.9));
+        // The same evidence is enough for a finished line.
+        assert!(!is_invented("Yeah.", 0.9));
     }
 
     #[test]

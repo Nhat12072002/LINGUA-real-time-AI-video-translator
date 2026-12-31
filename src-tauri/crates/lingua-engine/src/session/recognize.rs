@@ -116,14 +116,10 @@ impl Sound {
     }
 
     /// Whether somebody clearly speaks in a line that is not finished yet, so that its words may be shown.
+    /// Without an answer of the sound model, every line counts as speech.
     fn speaks(&self, heard: &Heard) -> bool {
-        speaks(self.impression, heard)
+        self.impression.is_none_or(|it| text::is_spoken(it.speech + log_odds(heard.certainty)))
     }
-}
-
-/// The same for what the sound model said about a line. Without an answer, every line counts as speech.
-fn speaks(sound: Option<Impression>, heard: &Heard) -> bool {
-    sound.is_none_or(|it| text::is_spoken(it.speech + log_odds(heard.certainty)))
 }
 
 /// A line that the next one may go on from.
@@ -214,14 +210,14 @@ impl Desk {
     /// Shows what somebody has written along.
     fn words(&mut self, heard: Heard) {
         let settings = self.session.settings();
-        let Some(Written { recognition, sound, .. }) = &heard.written else { return };
+        let Some(Written { recognition, speaks, .. }) = &heard.written else { return };
         if heard.index < self.done || !settings.recognition.live_preview {
             return;
         }
         let stage = self.session.recognition();
         let is_beginning = |early: &&Early| early.heard.index == heard.index && early.chosen == stage.language;
         // Words for music or noise stay unseen. That somebody writes along counts all the same.
-        let is_spoken = speaks(*sound, &heard);
+        let is_spoken = *speaks;
         // The careful text is better, as far as it goes.
         match self.early.iter().rfind(is_beginning) {
             Some(early) if early.heard.speech_end_ms >= heard.speech_end_ms => {}

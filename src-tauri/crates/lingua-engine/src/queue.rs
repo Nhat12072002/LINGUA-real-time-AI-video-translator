@@ -4,7 +4,7 @@
 //! provider is too slow, previews go first and then the oldest lines.
 
 use lingua_audio::dsp::segmenter::SegmentEnd;
-use lingua_providers::{Impression, Recognition};
+use lingua_providers::Recognition;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 use tokio::sync::Notify;
@@ -34,8 +34,9 @@ pub struct Written {
     pub recognition: Recognition,
     /// Time that was needed after the last word.
     pub took_ms: u32,
-    /// What the open line sounds like so far, when the sound model has listened to it.
-    pub sound: Option<Impression>,
+    /// Somebody speaks in the line so far, as far as the sound model can tell. The words of music and noise
+    /// stay unseen while their line is open.
+    pub speaks: bool,
 }
 
 impl Heard {
@@ -239,7 +240,7 @@ mod tests {
     /// Somebody has written so many words of the line.
     fn text(index: u64, words: usize) -> Heard {
         let recognition = Recognition { text: "word ".repeat(words), ..Default::default() };
-        Heard { written: Some(Written { recognition, took_ms: 0, sound: None }), ..item(index, PREVIEW) }
+        Heard { written: Some(Written { recognition, took_ms: 0, speaks: true }), ..item(index, PREVIEW) }
     }
 
     #[tokio::test]

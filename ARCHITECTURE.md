@@ -178,12 +178,13 @@ When the user has not chosen the spoken language, LINGUA finds it out line by li
 
 A violin or a cheering crowd can pass the voice detector for a moment, and recognisers write words for nearly everything that they get, mostly short ones such as "Yeah" and "Thank you". So LINGUA asks two witnesses before it shows the words of a line (`is_invented` in `lingua-engine/src/text.rs`).
 
-- The voice detector judges 32 ms at a time. What counts here is the surest moment of the line.
+- The voice detector judges 32 ms at a time. What counts here is the surest moment of the line, for every line by itself.
 - The sound model (`lingua-local/src/sound.rs`) hears the whole line and names what is in it. It was trained with two million pieces of videos and knows 527 classes, among them speech, singing and music. It works beside the recogniser and needs about 15 ms for a line.
 - Both answers become log odds, which are added up. A line below -2 is left out. A text of more than 20 letters has to fall below -3.5, because inventions are seldom that long, while songs are, and singing sounds little like speech.
 - The model was trained with pieces of ten seconds. In half of all single words it heard no speech, until they got a second of silence before and behind them. Every line of less than three seconds gets it now.
 - How sure the recogniser is of its text does not count. It was measured and did not help.
-- A line that is still being spoken has to show more. Its words appear from 1 log odds on (`is_spoken`), be they a preview of the careful recogniser or the live text of the streaming one. For the live text, the sound model listens when the first word of a line is written, and again after every 0.8 s until it clearly hears somebody (`session/write.rs`).
+- A line that is still being spoken has to show more. Its words appear from 1 log odds on (`is_spoken`), be they a preview of the careful recogniser or the live text of the streaming one. For the live text, the sound model listens when the first word of a line is written, and again after every 0.8 s of sound, until it clearly hears somebody (`session/write.rs`). It takes in ten seconds, so it stops asking after the first ten seconds of a line.
+- A line that goes on from the one before without a pause starts as that one ended: its words are shown when those before were. It is listened to by itself as soon as 0.4 s of sound have come since the cut, because less tells too little.
 - When the sound model fails, every line counts as speech.
 
 This is what the rule does to the lines of the recommended recogniser in the *Balanced* mode:
@@ -196,7 +197,7 @@ This is what the rule does to the lines of the recommended recogniser in the *Ba
 | Songs | 14 of 44 |
 | Single words, clean or with film sound behind them (Speech Commands) | 21 of 757 |
 
-The words of an open line wait for more evidence because nothing is lost by it: they come with the next look, or with the finished line. Words that appear and vanish again disturb more than words that come late, the model knows little after half a second, and every look at an open line gives music one more chance to pass for speech. This is what the higher limit changes:
+The words of an open line wait for more evidence because little is lost by it: they come with the next look, or with the finished line. A line that somebody speaks and that stays below the limit gets its text, and with it its translation and its voice, when the pause after it has lasted, and no longer when it begins. That is up to 0.4 s later in *Balanced* and 0.5 s in *Accurate*. Words that appear and vanish again disturb more than words that come late, the model knows little after half a second, and every look at an open line gives music one more chance to pass for speech. This is what the higher limit changes:
 
 | | With the limits of a finished line | With the limit of an open one |
 | --- | ---: | ---: |

@@ -174,6 +174,22 @@ async fn words_that_nobody_has_said_never_appear() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_preview_waits_until_somebody_clearly_speaks() {
+    let mut s = settings(false);
+    s.recognition.live_preview = true;
+    let (engine, fakes) = engine(&[Speech(1_500), Gate, Silence(800)], s);
+    // Enough for a finished line, and too little for words that could vanish again.
+    *fakes.script.speech.lock().unwrap() = [-2.0; 50].into();
+    engine.start().await.unwrap();
+    eventually("a preview", || fakes.script.previews.load(Ordering::Relaxed) > 0).await;
+    fakes.sound.go_on();
+    eventually("a translated line", || done(&engine, 1)).await;
+    engine.stop().await;
+    let lines = fakes.recorder.segments();
+    assert!(lines.iter().all(|line| line.transcription_status != TranscriptionStatus::Partial), "{lines:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn every_line_counts_when_nobody_can_judge_it() {
     let (engine, fakes) = engine(&LINE, settings(false));
     fakes.script.no_judge.store(true, Ordering::Relaxed);
@@ -559,6 +575,18 @@ async fn a_draft_is_replaced_by_the_careful_text() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn words_that_are_written_along_appear_when_nobody_can_judge_the_sound() {
+    let dialogue = vec![vec![(200, " wear"), (700, " are you")]];
+    let (engine, fakes) = drafted(&[Speech(1_600), Gate, Silence(800)], dialogue, &["Where are you?"]);
+    fakes.script.no_judge.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    eventually("the draft", || texts(&engine) == ["wear are you"]).await;
+    fakes.sound.go_on();
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert_eq!(texts(&engine), ["Where are you?"]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn words_that_are_written_along_with_music_stay_unseen() {
     let dialogue = vec![vec![(200, " yeah"), (700, " oh")]];
     let (engine, fakes) = drafted(&[Speech(1_600), Gate, Silence(800)], dialogue, &["Yeah, oh."]);
@@ -585,9 +613,28 @@ async fn words_wait_for_the_end_of_a_line_until_somebody_clearly_speaks() {
         .await;
     fakes.sound.go_on();
     eventually("a translated line", || done(&engine, 1)).await;
-    let shown: Vec<_> = fakes.recorder.segments().into_iter().map(|line| line.original_text).collect();
-    assert!(shown.iter().all(|text| text == "Where are you?"), "{shown:?}");
+    let lines = fakes.recorder.segments();
+    assert!(lines.iter().all(|line| line.original_text == "Where are you?"), "{lines:?}");
+    // The careful text of the pause had to wait for the end of the line as well.
+    assert!(lines.iter().all(|line| line.transcription_status != TranscriptionStatus::Partial), "{lines:?}");
     assert_eq!(live_text(&engine).samples, 0, "nobody has seen the words that were written along");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn words_after_a_short_pause_stay_unseen_in_music() {
+    let takes = [Speech(1_600), Silence(128), Gate, Speech(1_600), Gate, Silence(800)];
+    let dialogue = vec![vec![(200, " yeah"), (700, " oh"), (2_300, " yeah"), (2_700, " oh")]];
+    let (engine, fakes) = drafted(&takes, dialogue, &["Yeah, oh.", "Yeah, oh, yeah."]);
+    *fakes.script.speech.lock().unwrap() = [-6.0; 50].into();
+    engine.start().await.unwrap();
+    let recognised = || fakes.script.recognised.load(Ordering::Relaxed);
+    // The careful recogniser has written the text of the short pause, and the music goes on.
+    eventually("the text of the pause", || recognised() == 1).await;
+    fakes.sound.go_on();
+    fakes.sound.go_on();
+    eventually("a finished line", || recognised() == 2).await;
+    engine.stop().await;
+    assert!(fakes.recorder.segments().is_empty(), "{:?}", fakes.recorder.segments());
 }
 
 #[tokio::test(flavor = "multi_thread")]
