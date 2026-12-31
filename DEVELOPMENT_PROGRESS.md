@@ -37,7 +37,7 @@ Version 0.3.1, January 2027. All phases of the plan are finished.
 - **The programs are not signed**, so Windows warns when somebody downloads them.
 - **Nonstop speech costs accuracy, most of all in *Fast*.** LINGUA cuts it into short lines so that nobody has to wait, and the recogniser hears less context then. *Balanced* and *Accurate* recognise such a line together with the one before it, which leaves 6.1 % wrong words in Vietnamese and in English instead of 8.1 % and 6.9 %. In *Fast* that would take too long.
 - **The quick packs see one line at a time.** In *Fast* and *Balanced* they also write the finished line of many pairs, such as English into Vietnamese, so a pronoun can be wrong there. *Accurate* gives every line to the large model, which reads the lines before.
-- **Music and noises can still turn into words**, but seldom. LINGUA leaves out lines in which nobody speaks, and 16 of 95 inventions got through ([measurements](ARCHITECTURE.md#lines-in-which-nobody-speaks)). In return, a single word that is shouted, laughed or covered by loud music can be lost.
+- **Music and noises can still turn into words**, but seldom. LINGUA leaves out lines in which nobody speaks, and 16 of 95 inventions got through ([measurements](ARCHITECTURE.md#lines-in-which-nobody-speaks)). A voice that nobody can understand counts as speech, and the recogniser guesses its words. In one of [two films](#two-films) that still happened nine times in five minutes. In return, a single word that is shouted, laughed or covered by loud music can be lost.
 - **Speakers can be mixed up**, mostly in short lines and under loud music. A man with a light voice can get the voice of a woman ([measurements](ARCHITECTURE.md#the-voice-of-a-speaker)). Each speaker can be given another voice by hand.
 - **Names and numbers** are the most frequent mistakes of the local recognisers.
 - **15 of the 48 languages have no local voice**: Thai, Malay, Norwegian, Serbian, Hebrew, Persian, Urdu, Bengali, Tamil, Telugu, Filipino, Khmer, Lao, Burmese and Cantonese. Windows has voices for Thai, Malay, Norwegian, Hebrew, Tamil and Cantonese, and Azure and ElevenLabs list all 15 ([README](README.md#languages)).
@@ -67,7 +67,7 @@ A first user has installed 0.2.0 over 0.1.0 and used it with real videos. That h
 Nobody has tried these yet:
 
 1. One whole hour without a break ([scenario 10](docs/MANUAL_TESTS.md#10-a-long-session)). The longest session so far took [42 minutes](#a-long-session).
-2. Another playback device during a session ([scenario 7](docs/MANUAL_TESTS.md#7-another-device)).
+2. Another default device in Windows, or one that is unplugged, during a session ([scenario 7](docs/MANUAL_TESTS.md#7-another-device)). A script has moved the video and the voice to [other devices](#another-playback-device).
 3. Windows 10.
 
 Try them with the [published version](https://github.com/Nhat12072002/LINGUA-real-time-AI-video-translator/releases/latest), and write down what went wrong. Then continue with the first remaining task.
@@ -137,6 +137,8 @@ The finished program, four sessions of six minutes one after the other, with the
 
 No line was given up, and every line was spoken. The memory grew by less than 30 MB during a session, mostly for the recordings of spoken lines, which are limited to 25 MB, and was given back afterwards.
 
+The same recording from English into Vietnamese in the program itself: version 0.1.0 needed 2.1 s for a subtitle and showed nothing before the end of a sentence. Version 0.2.0 needs 0.4 s, and live text is there from the first word on.
+
 ### A long session
 
 The last build before 0.3.0 translated recorded speech from English into Vietnamese in the *Balanced* mode, with a voice, and was measured once a minute. After 42 minutes somebody switched the computer off. Until then:
@@ -147,21 +149,35 @@ The last build before 0.3.0 translated recorded speech from English into Vietnam
 
 ### Two films
 
-The published 0.3.0 translated parts of two films from the Blender Foundation from English into Vietnamese, in the *Balanced* mode and without a voice. A browser played them.
+Parts of two films from the Blender Foundation, translated from English into Vietnamese in the *Balanced* mode. A browser played the films, once for the published 0.3.0 and once for the program of 0.3.1:
 
-| Film | Part | Lines | Speakers found | Median delay of the subtitle |
-|---|---|---|---|---|
-| Tears of Steel | 3 minutes | 20 | 7 | 0.4 s |
-| Elephants Dream | 5 minutes | 38 | 2 | 0.4 s |
+| Film | Version | Lines | Of these, words that nobody says | Speakers with a fitting type of voice | Median delay of the subtitle |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Tears of Steel, 3 minutes | 0.3.0 | 20 | 5 | 3 of 7 | 0.4 s |
+| | 0.3.1 | 14 | 0 | 6 of 7 | 0.3 s |
+| Elephants Dream, 5 minutes | 0.3.0 | 38 | 11 | 0 of 2 | 0.4 s |
+| | 0.3.1 | 36 | 9 | 2 of 2 | 0.3 s |
 
-- In the argument at the beginning of *Tears of Steel*, all seven recognised lines went to the right one of the two people. The first sentence of the film was missing.
-- *Elephants Dream* has two people as well, but some lines of the younger one went to the older one.
-- Both films got lines that nobody says, over music and noises: five short ones in *Tears of Steel*, and also whole sentences in *Elephants Dream*.
-- The leading men of both films were taken for women. They speak loudly there, and their pitch was measured at 200 Hz and more.
+- What is left in *Elephants Dream* is not music. The voice detector and the sound model both hear a voice there, for seconds, but the film has no subtitle for it. The recogniser then guesses the words.
+- 0.3.0 judged a voice by its pitch, and took the older men for women as well. The young man in *Tears of Steel*, who has a light voice and shouts, still gets the voice of a woman.
+- In the argument at the beginning of *Tears of Steel*, every recognised line went to the right one of the two people. The two people in *Elephants Dream* became one speaker.
+- Small differences in the sound change the result. When both versions got a copy of it in mono with 16 kHz, 0.3.0 invented 2 and 6 lines, and 0.3.1 none and 5. The young man in *Elephants Dream* then was a speaker of his own, with the voice of a woman.
 
-Version 0.3.1 no longer judges a voice by its pitch, and it leaves out [lines in which nobody speaks](ARCHITECTURE.md#lines-in-which-nobody-speaks).
+### Another playback device
 
-The same recording from English into Vietnamese in the program itself: version 0.1.0 needed 2.1 s for a subtitle and showed nothing before the end of a sentence. Version 0.2.0 needs 0.4 s, and live text is there from the first word on.
+The program of 0.3.1 translated a recording and spoke the translation, while a script moved both to other playback devices of the same computer: its speakers, which are the default device of Windows, and two monitors. After every step, the script measured for 24 seconds what each program played on each device.
+
+| Step | The video was heard on | The voice was heard on | New lines |
+| --- | --- | --- | ---: |
+| Both on the default device | Speakers | Speakers | 6 |
+| The video moves to another device | Monitor 1 | Speakers | 10 |
+| The voice follows it | Monitor 1 | Monitor 1 | 6 |
+| The video moves on | Monitor 2 | Monitor 1 | 8 |
+| The device chosen for the voice does not exist | Monitor 2 | Speakers, and a message says why | 9 |
+| The voice goes back to the default device | Monitor 2 | Speakers | 6 |
+| LINGUA listens only to the device of the video | Monitor 2 | Speakers | 10 |
+
+The session listened all the time, and nothing was heard on a wrong device. Nobody has changed the default device of Windows during a session yet, or unplugged one.
 
 ### Sound
 
