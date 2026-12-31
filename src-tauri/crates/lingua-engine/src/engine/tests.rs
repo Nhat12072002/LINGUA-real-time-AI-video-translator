@@ -1032,6 +1032,16 @@ async fn a_cut_sentence_without_continuation_is_not_lost() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn the_rest_of_a_cut_line_is_not_lost_when_the_speaker_stops_at_the_cut() {
+    // Seven seconds without a pause are cut at a place that lies back. The speaker stops in that very moment,
+    // so the second line is nothing but what was heard before the cut, and that must count for it.
+    let (engine, _fakes) = engine(&[Speech(7_008), Silence(1_500)], settings(false));
+    engine.start().await.unwrap();
+    eventually("both parts", || done(&engine, 2)).await;
+    assert_eq!(texts(&engine), ["This is line 1.", "This is line 2."]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_original_survives_a_failed_translation() {
     let (engine, fakes) = engine(&[LINE, LINE].concat(), settings(true));
     fakes.script.translations.lock().unwrap().push_back(problem(ErrorCode::ProviderFailed));

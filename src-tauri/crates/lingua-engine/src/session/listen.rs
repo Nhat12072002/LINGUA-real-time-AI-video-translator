@@ -134,12 +134,38 @@ struct Ears {
 }
 
 /// What stood out in the open line so far.
-#[derive(Default, Clone, Copy)]
+#[derive(Default)]
 struct Peak {
     /// Loudness of the loudest frame, before the level control.
     level: f32,
     /// Certainty of the voice detector in its surest frame.
     certainty: f32,
+    /// The frames with speech: the session time at which each one ended, its loudness and its certainty. A
+    /// line can be cut at a place that lies back, and what came after that place belongs to the next line.
+    frames: Vec<(i64, f32, f32)>,
+}
+
+impl Peak {
+    /// Somebody spoke in the frame that ended at this time.
+    fn add(&mut self, end_ms: i64, level: f32, certainty: f32) {
+        self.level = self.level.max(level);
+        self.certainty = self.certainty.max(certainty);
+        self.frames.push((end_ms, level, certainty));
+    }
+
+    /// The line ends at this time. Returns its loudness and its certainty, and keeps what came later.
+    fn end(&mut self, end_ms: i64) -> (f32, f32) {
+        let later = self.frames.split_off(self.frames.partition_point(|frame| frame.0 <= end_ms));
+        let highest = |frames: &[(i64, f32, f32)]| {
+            frames
+                .iter()
+                .fold((0.0_f32, 0.0_f32), |(level, certainty), frame| (level.max(frame.1), certainty.max(frame.2)))
+        };
+        let line = highest(&self.frames);
+        let (level, certainty) = highest(&later);
+        *self = Self { level, certainty, frames: later };
+        line
+    }
 }
 
 impl Ears {
@@ -170,18 +196,22 @@ impl Ears {
             let loudness = rms(&frame);
             self.level.process(&mut frame);
             self.speech = self.detector.is_speech(&frame) && !session.hears_itself();
-            if self.speech {
-                self.peak.level = self.peak.level.max(loudness);
-                self.peak.certainty = self.peak.certainty.max(self.detector.certainty());
-            }
             self.segmenter.push(&frame, self.speech, &mut self.events);
+            if self.speech {
+                self.peak.add(self.segmenter.now_ms(), loudness, self.detector.certainty());
+            }
             session.clock.heard(self.segmenter.now_ms());
             // What ends a line must come before the sound of the next one.
             self.report(session);
+            if !self.segmenter.is_open() {
+                // A noise that was too short for a line ends without a word to anybody. It must not count for
+                // the line that comes next.
+                self.peak = Peak::default();
+            }
             if let Some(writer) = &self.writer
                 && let Some(Fresh { index, start_ms, speech_end_ms, samples }) = self.segmenter.fresh()
             {
-                let (samples, Peak { level, certainty }) = (samples.to_vec(), self.peak);
+                let (samples, level, certainty) = (samples.to_vec(), self.peak.level, self.peak.certainty);
                 writer.hear(Speech { index, start_ms, speech_end_ms, samples, level, certainty });
             }
         }
@@ -270,12 +300,16 @@ impl Ears {
     }
 }
 
-/// `peak` belongs to the open line. The next one begins with an empty one.
+/// `peak` belongs to the open line. Of a finished line, it keeps what came after the end for the next one.
 fn heard(event: SegmentEvent, peak: &mut Peak) -> Heard {
-    let Peak { level, certainty } = *peak;
-    if !matches!(event, SegmentEvent::Preview { .. }) {
-        *peak = Peak::default();
-    }
+    let (level, certainty) = match &event {
+        SegmentEvent::Preview { .. } => (peak.level, peak.certainty),
+        SegmentEvent::Finished { end_ms, .. } => peak.end(*end_ms),
+        SegmentEvent::Discarded { .. } => {
+            *peak = Peak::default();
+            (0.0, 0.0)
+        }
+    };
     match event {
         SegmentEvent::Preview { index, start_ms, speech_start_ms, speech_end_ms, samples, settled } => Heard {
             index,
@@ -313,5 +347,27 @@ fn heard(event: SegmentEvent, peak: &mut Peak) -> Heard {
             kind: HeardKind::Discarded,
             written: None,
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_line_that_is_cut_leaves_what_came_later_to_the_next_line() {
+        let mut peak = Peak::default();
+        // Speech for 96 ms. The voice detector is surest in the middle, and the end is the loudest.
+        peak.add(32, 0.1, 0.5);
+        peak.add(64, 0.2, 0.99);
+        peak.add(96, 0.4, 0.7);
+        assert_eq!((peak.level, peak.certainty), (0.4, 0.99));
+        // The line is cut after 64 ms, when 96 ms have been heard.
+        assert_eq!(peak.end(64), (0.2, 0.99));
+        assert_eq!((peak.level, peak.certainty), (0.4, 0.7));
+        // The next line ends after a pause, and nothing is left for the one after it.
+        peak.add(128, 0.3, 0.6);
+        assert_eq!(peak.end(400), (0.4, 0.7));
+        assert_eq!((peak.level, peak.certainty, peak.frames.len()), (0.0, 0.0, 0));
     }
 }
