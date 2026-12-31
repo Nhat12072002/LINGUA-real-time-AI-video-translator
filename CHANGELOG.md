@@ -7,6 +7,7 @@ What changed for people who use LINGUA. The version numbers follow [Semantic Ver
 - In a long film, people who appear late get a voice of their own as well. LINGUA used to know 16 speakers at most. An hour with several films reached that number after 21 minutes, and nobody who came later had a name or a voice. Now the number does not run out, and LINGUA mixes up fewer people, because a man is no longer taken for a woman who sounds alike.
 - When there are more speakers than voices, somebody new gets the voice that was silent for longest. The people who talk with each other then sound different.
 - A long list of speakers scrolls by itself, so the settings below it stay within reach.
+- Words rarely flash up in music any more. The live text used to show what the recogniser made of a song or a noise, and took the words away again when the line was left out. Now the words of a line appear only when LINGUA clearly hears somebody speak. In return, about one line in ten of a film shows its first words a moment later, and most lines of a song appear only when they are finished.
 
 ## 0.3.1
 
