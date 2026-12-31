@@ -638,6 +638,23 @@ async fn words_after_a_short_pause_stay_unseen_in_music() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn words_after_a_short_pause_follow_when_somebody_was_heard_in_the_pause() {
+    let takes = [Speech(1_600), Silence(128), Gate, Speech(1_600), Gate, Silence(800)];
+    let dialogue = vec![vec![(200, " wear"), (700, " are you"), (2_300, " i am"), (2_700, " here")]];
+    let (engine, fakes) = drafted(&takes, dialogue, &["Where are you?", "Where are you? I am here."]);
+    // Whoever writes along is never sure that somebody speaks. The one who listens at the pause is.
+    fakes.script.writer_in_doubt.store(true, Ordering::Relaxed);
+    engine.start().await.unwrap();
+    eventually("the careful text of the pause", || texts(&engine) == ["Where are you?"]).await;
+    fakes.sound.go_on();
+    // One of the two has heard somebody in this line, and that is enough for the words that follow.
+    eventually("the words after the pause", || texts(&engine) == ["Where are you? i am here"]).await;
+    fakes.sound.go_on();
+    eventually("a translated line", || done(&engine, 1)).await;
+    assert_eq!(texts(&engine), ["Where are you? I am here."]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_next_words_appear_while_the_last_line_is_recognised() {
     let takes = [Speech(4_000), Silence(800), Speech(1_600), Gate, Silence(800)];
     let dialogue = vec![vec![(200, " eye have been"), (3_000, " looking")], vec![(300, " hear i"), (900, " am")]];

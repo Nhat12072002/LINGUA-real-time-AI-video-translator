@@ -216,10 +216,12 @@ impl Desk {
         }
         let stage = self.session.recognition();
         let is_beginning = |early: &&Early| early.heard.index == heard.index && early.chosen == stage.language;
-        // Words for music or noise stay unseen. That somebody writes along counts all the same.
-        let is_spoken = *speaks;
+        let early = self.early.iter().rfind(is_beginning);
+        // Words for music or noise stay unseen. That somebody writes along counts all the same. Whoever listened
+        // to the line up to a pause may have heard somebody as well, and then the words after the pause follow.
+        let is_spoken = *speaks || early.is_some_and(|early| early.sound.speaks(&early.heard));
         // The careful text is better, as far as it goes.
-        match self.early.iter().rfind(is_beginning) {
+        match early {
             Some(early) if early.heard.speech_end_ms >= heard.speech_end_ms => {}
             Some(early) if is_spoken => {
                 let after_ms = early.heard.speech_end_ms - heard.start_ms;

@@ -442,6 +442,8 @@ pub struct Script {
     pub man: Mutex<VecDeque<f32>>,
     /// Nobody can judge the sound of a line.
     pub no_judge: AtomicBool,
+    /// Whoever writes along never clearly hears somebody speak. The others answer as the script says.
+    pub writer_in_doubt: AtomicBool,
     pub refuse_recognizer: Mutex<Option<AppError>>,
     pub refuse_translator: Mutex<Option<AppError>>,
     pub refuse_identifier: Mutex<Option<AppError>>,
@@ -680,6 +682,10 @@ impl SoundJudge for Worker {
     async fn judge(&self, _: Arc<[f32]>) -> AppResult<Impression> {
         if self.0.no_judge.load(Ordering::Relaxed) {
             return Err(problem(lingua_types::ErrorCode::ModelLoadFailed));
+        }
+        // The one who writes along asks from a thread of its own.
+        if self.0.writer_in_doubt.load(Ordering::Relaxed) && std::thread::current().name() == Some("lingua-write") {
+            return Ok(Impression { speech: -2.0, man: 0.0 });
         }
         let next = |script: &Mutex<VecDeque<f32>>| lock(script).pop_front();
         Ok(Impression { speech: next(&self.0.speech).unwrap_or(5.0), man: next(&self.0.man).unwrap_or(0.0) })
