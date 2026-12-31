@@ -1,7 +1,6 @@
 //! Signal processing without any dependency on Windows, so all of it is unit tested.
 
 pub mod level;
-pub mod pitch;
 pub mod resample;
 pub mod segmenter;
 pub mod stretch;

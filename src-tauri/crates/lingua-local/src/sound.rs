@@ -22,6 +22,7 @@ static MODEL: &[u8] = include_bytes!("../assets/ced_tiny.onnx");
 const SPEECH: usize = 0;
 const MAN: usize = 1;
 const WOMAN: usize = 2;
+const CHILD: usize = 3;
 
 /// The model was trained with pieces of ten seconds.
 const LONGEST: usize = 10 * SPEECH_RATE as usize;
@@ -29,6 +30,9 @@ const LONGEST: usize = 10 * SPEECH_RATE as usize;
 /// speech in half of all the single words that it was tested with.
 const SHORT: usize = 3 * SPEECH_RATE as usize;
 const SILENCE_AROUND: usize = SPEECH_RATE as usize;
+/// This silence makes a voice sound more like that of a man. In 2,900 short lines of women it was this much,
+/// in log odds.
+const SILENCE_SOUNDS_MALE: f32 = 1.0;
 
 /// Judges lines with a model that is a part of the program. Loads on first use.
 #[derive(Default)]
@@ -87,13 +91,15 @@ impl Engine {
 
     fn judge(&mut self, samples: &[f32]) -> Result<Impression> {
         let samples = &samples[..samples.len().min(LONGEST)];
-        let silence = vec![0.0; if samples.len() < SHORT { SILENCE_AROUND } else { 0 }];
+        let (around, correction) = if samples.len() < SHORT { (SILENCE_AROUND, SILENCE_SOUNDS_MALE) } else { (0, 0.0) };
+        let silence = vec![0.0; around];
         let values = self.spectrum.decibels(&[&silence, samples, &silence].concat());
         let input = Tensor::from_array(([1, BANDS, values.len() / BANDS], values))?;
         let output = self.session.run(ort::inputs!["feats" => input])?;
         let (_, classes) = output["prob"].try_extract_tensor::<f32>()?;
         let odds = |class: usize| classes.get(class).copied().map(log_odds).ok_or_else(|| failed("a class is missing"));
-        Ok(Impression { speech: odds(SPEECH)?, man: odds(MAN)? - odds(WOMAN)? })
+        let higher = odds(WOMAN)?.max(odds(CHILD)?);
+        Ok(Impression { speech: odds(SPEECH)?, man: odds(MAN)? - higher - correction })
     }
 }
 

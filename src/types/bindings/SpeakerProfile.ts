@@ -11,7 +11,7 @@ export type SpeakerProfile = { id: string, sessionId: string,
  */
 number: number, name: string | null, 
 /**
- * Estimated from the pitch of the voice. A hint for voice assignment, nothing more.
+ * Estimated from the sound of the voice. A hint for voice assignment, nothing more.
  */
 voiceType: Gender, 
 /**

@@ -1,6 +1,5 @@
 //! Tells speakers apart by their voice print and gives each one a voice.
 
-use lingua_audio::dsp::pitch;
 use lingua_types::{Gender, LatencyMode, Settings, SpeakerProfile, Voice, VoiceRef};
 use std::collections::HashMap;
 
@@ -20,15 +19,38 @@ const NEW_SPEAKER_MS: i64 = 1_400;
 /// The same for a voice that resembles a known one.
 const NEW_SIMILAR_SPEAKER_MS: i64 = 2_500;
 const MAX_SPEAKERS: usize = 16;
+/// Log odds that change the type of a known voice. An ordinary line has three or four.
+const CERTAIN: f32 = 3.0;
 
 struct Known {
     profile: SpeakerProfile,
     /// Average voice print, normalised.
     print: Vec<f32>,
     weight: f32,
-    /// Sum of `ln(pitch) * weight`, so the average is not pulled up by shouting.
-    pitch_sum: f32,
-    pitch_weight: f32,
+    /// Log odds that this is the voice of a man, added up over all lines.
+    man: f32,
+}
+
+impl Known {
+    /// Learns from one more line, or from many, what type of voice this is.
+    ///
+    /// The first impression counts at once, because the first line needs a voice as well. Later the type
+    /// changes only when all lines together clearly speak against it, so one shout is not enough. Then the
+    /// speaker also needs another voice, unless the user has chosen it.
+    fn hear(&mut self, man: f32) {
+        self.man += man;
+        let before = self.profile.voice_type;
+        self.profile.voice_type = match before {
+            Gender::Male if self.man > -CERTAIN => Gender::Male,
+            Gender::Female if self.man < CERTAIN => Gender::Female,
+            _ if self.man > 0.0 => Gender::Male,
+            _ if self.man < 0.0 => Gender::Female,
+            _ => before,
+        };
+        if self.profile.voice_type != before && !self.profile.voice_locked {
+            self.profile.voice = None;
+        }
+    }
 }
 
 #[derive(Default)]
@@ -59,11 +81,11 @@ impl SpeakerTracker {
         Self { known: vec![], session_id: session_id.into() }
     }
 
-    /// Finds the speaker of a line. `print` is the voice print, `pitch_hz` the median pitch.
+    /// Finds the speaker of a line. `print` is the voice print, and `man` are the log odds that a man speaks.
     pub fn assign(
         &mut self,
         print: &[f32],
-        pitch_hz: Option<f32>,
+        man: Option<f32>,
         duration_ms: i64,
         new_id: impl FnOnce() -> String,
     ) -> Assignment {
@@ -99,10 +121,8 @@ impl SpeakerTracker {
         known.weight += weight;
         known.profile.speech_ms += duration_ms;
         let before = known.profile.voice_type;
-        if let Some(hz) = pitch_hz {
-            known.pitch_sum += hz.ln() * weight;
-            known.pitch_weight += weight;
-            known.profile.voice_type = pitch::voice_type((known.pitch_sum / known.pitch_weight).exp());
+        if let Some(man) = man {
+            known.hear(man);
         }
         let id = known.profile.id.clone();
         let changed = fresh || before != known.profile.voice_type;
@@ -120,7 +140,7 @@ impl SpeakerTracker {
             voice_locked: false,
             speech_ms: 0,
         };
-        self.known.push(Known { profile, print, weight: 0.0, pitch_sum: 0.0, pitch_weight: 0.0 });
+        self.known.push(Known { profile, print, weight: 0.0, man: 0.0 });
         &mut self.known.last_mut().expect("just added").profile
     }
 
@@ -144,13 +164,12 @@ impl SpeakerTracker {
                     kept.print.iter().zip(&gone.print).map(|(x, y)| x * kept.weight + y * gone.weight).collect();
                 kept.print = normalized(&mixed);
                 kept.weight += gone.weight;
-                kept.pitch_sum += gone.pitch_sum;
-                kept.pitch_weight += gone.pitch_weight;
                 kept.profile.speech_ms += gone.profile.speech_ms;
                 kept.profile.name = kept.profile.name.take().or(gone.profile.name);
                 if !kept.profile.voice_locked && gone.profile.voice_locked {
                     (kept.profile.voice, kept.profile.voice_locked) = (gone.profile.voice, true);
                 }
+                kept.hear(gone.man);
                 return Some((gone.profile.id, kept.profile.id.clone()));
             }
         }
@@ -270,9 +289,13 @@ mod tests {
         (0..8).map(|i| if i == direction { 1.0 } else { noise * ((i * 7 + direction) % 3) as f32 }).collect()
     }
 
-    fn assign(t: &mut SpeakerTracker, p: &[f32], hz: f32, ms: i64) -> Assignment {
+    // What an ordinary line of a man and of a woman says.
+    const MAN: f32 = 4.0;
+    const WOMAN: f32 = -4.0;
+
+    fn assign(t: &mut SpeakerTracker, p: &[f32], man: f32, ms: i64) -> Assignment {
         let n = t.known.len() + 1;
-        t.assign(p, Some(hz), ms, || format!("s{n}"))
+        t.assign(p, Some(man), ms, || format!("s{n}"))
     }
 
     fn voice(id: &str, gender: Gender, language: &str) -> Voice {
@@ -298,9 +321,9 @@ mod tests {
     #[test]
     fn recognises_returning_speakers() {
         let mut t = SpeakerTracker::new("x");
-        assert_eq!(assign(&mut t, &print(0, 0.0), 110.0, 3000).speaker_id.as_deref(), Some("s1"));
-        assert_eq!(assign(&mut t, &print(1, 0.0), 220.0, 3000).speaker_id.as_deref(), Some("s2"));
-        let again = assign(&mut t, &print(0, 0.1), 115.0, 2000);
+        assert_eq!(assign(&mut t, &print(0, 0.0), MAN, 3000).speaker_id.as_deref(), Some("s1"));
+        assert_eq!(assign(&mut t, &print(1, 0.0), WOMAN, 3000).speaker_id.as_deref(), Some("s2"));
+        let again = assign(&mut t, &print(0, 0.1), MAN, 2000);
         assert_eq!((again.speaker_id.as_deref(), again.changed), (Some("s1"), false));
         assert_eq!(t.get("s1").unwrap().voice_type, Gender::Male);
         assert_eq!(t.get("s2").unwrap().voice_type, Gender::Female);
@@ -312,17 +335,17 @@ mod tests {
         // Similarity to the first speaker is 0.35.
         let near: Vec<f32> = (0..8).map(|i| [0.35, 0.936].get(i).copied().unwrap_or(0.0)).collect();
         let mut t = SpeakerTracker::new("x");
-        assign(&mut t, &print(0, 0.0), 110.0, 3000);
-        assert_eq!(assign(&mut t, &near, 110.0, 2000).speaker_id.as_deref(), Some("s1"));
+        assign(&mut t, &print(0, 0.0), MAN, 3000);
+        assert_eq!(assign(&mut t, &near, MAN, 2000).speaker_id.as_deref(), Some("s1"));
         assert_eq!(t.get("s1").unwrap().speech_ms, 3000, "an uncertain line must not blur the voice print");
-        assert_eq!(assign(&mut t, &near, 110.0, 2600).speaker_id.as_deref(), Some("s2"));
+        assert_eq!(assign(&mut t, &near, MAN, 2600).speaker_id.as_deref(), Some("s2"));
     }
 
     #[test]
     fn a_speaker_added_by_hand_is_never_assigned_automatically() {
         let mut t = SpeakerTracker::new("x");
         assert_eq!(t.add("hand".into(), "Anna".into()).number, 1);
-        assert_eq!(assign(&mut t, &print(0, 0.0), 110.0, 3000).speaker_id.as_deref(), Some("s2"));
+        assert_eq!(assign(&mut t, &print(0, 0.0), MAN, 3000).speaker_id.as_deref(), Some("s2"));
         assert_eq!(t.merge_similar(), None);
         assert_eq!(t.profiles().len(), 2);
     }
@@ -330,16 +353,16 @@ mod tests {
     #[test]
     fn a_short_unknown_voice_creates_no_speaker() {
         let mut t = SpeakerTracker::new("x");
-        assign(&mut t, &print(0, 0.0), 110.0, 3000);
-        assert_eq!(assign(&mut t, &print(3, 0.0), 200.0, 600).speaker_id, None);
+        assign(&mut t, &print(0, 0.0), MAN, 3000);
+        assert_eq!(assign(&mut t, &print(3, 0.0), WOMAN, 600).speaker_id, None);
         assert_eq!(t.profiles().len(), 1);
     }
 
     #[test]
     fn profiles_of_one_person_are_joined_and_a_chosen_voice_survives() {
         let mut t = SpeakerTracker::new("x");
-        assign(&mut t, &print(0, 0.0), 110.0, 3000);
-        assign(&mut t, &print(1, 0.0), 112.0, 3000);
+        assign(&mut t, &print(0, 0.0), MAN, 3000);
+        assign(&mut t, &print(1, 0.0), MAN, 3000);
         assert_eq!(t.merge_similar(), None);
         t.known[1].print = normalized(&print(0, 0.05));
         t.known[1].profile.voice = Some(voice("m1", Gender::Male, "vi").reference());
@@ -351,9 +374,9 @@ mod tests {
     #[test]
     fn every_speaker_gets_a_fitting_voice_of_their_own() {
         let mut t = SpeakerTracker::new("x");
-        assign(&mut t, &print(0, 0.0), 110.0, 3000);
-        assign(&mut t, &print(1, 0.0), 220.0, 3000);
-        assign(&mut t, &print(2, 0.0), 115.0, 3000);
+        assign(&mut t, &print(0, 0.0), MAN, 3000);
+        assign(&mut t, &print(1, 0.0), WOMAN, 3000);
+        assign(&mut t, &print(2, 0.0), MAN, 3000);
         let voices = [
             voice("f1", Gender::Female, "vi"),
             voice("m1", Gender::Male, "vi"),
@@ -367,6 +390,33 @@ mod tests {
         // After a change of language the voices no longer fit.
         assert!(t.cast(&voices, "en", None, LatencyMode::Balanced));
         assert_eq!(t.get("s1").unwrap().voice.as_ref().unwrap().voice_id, "en");
+    }
+
+    #[test]
+    fn the_type_of_a_voice_changes_only_when_all_lines_speak_against_it() {
+        let voices = [voice("f1", Gender::Female, "vi"), voice("m1", Gender::Male, "vi")];
+        let mut t = SpeakerTracker::new("x");
+        let mut say = |man: f32| {
+            let changed = assign(&mut t, &print(0, 0.0), man, 3000).changed;
+            assert_eq!(t.cast(&voices, "vi", None, LatencyMode::Balanced), changed);
+            t.profiles()[0].voice.clone().unwrap().voice_id
+        };
+        assert_eq!(say(2.0), "m1");
+        assert_eq!(say(-4.5), "m1", "he shouts once");
+        assert_eq!(say(-1.0), "f1", "all lines together sound like a woman");
+        assert_eq!(say(4.0), "f1");
+        assert_eq!(say(-0.5), "f1");
+    }
+
+    #[test]
+    fn a_voice_that_the_user_has_chosen_stays() {
+        let mut t = SpeakerTracker::new("x");
+        assign(&mut t, &print(0, 0.0), WOMAN, 3000);
+        let chosen = voice("f1", Gender::Female, "vi").reference();
+        let profile = t.get_mut("s1").unwrap();
+        (profile.voice, profile.voice_locked) = (Some(chosen.clone()), true);
+        assert!(assign(&mut t, &print(0, 0.0), 3.0 * MAN, 3000).changed);
+        assert_eq!((t.get("s1").unwrap().voice_type, &t.get("s1").unwrap().voice), (Gender::Male, &Some(chosen)));
     }
 
     #[test]
@@ -390,8 +440,8 @@ mod tests {
     #[test]
     fn few_voices_are_shared_and_none_is_no_error() {
         let mut t = SpeakerTracker::new("x");
-        assign(&mut t, &print(0, 0.0), 110.0, 3000);
-        assign(&mut t, &print(1, 0.0), 220.0, 3000);
+        assign(&mut t, &print(0, 0.0), MAN, 3000);
+        assign(&mut t, &print(1, 0.0), WOMAN, 3000);
         t.cast(&[voice("only", Gender::Female, "vi")], "vi", None, LatencyMode::Balanced);
         assert!(t.profiles().iter().all(|p| p.voice.as_ref().unwrap().voice_id == "only"));
         t.uncast();
@@ -402,7 +452,7 @@ mod tests {
     #[test]
     fn a_voice_that_is_not_downloaded_is_never_picked() {
         let mut t = SpeakerTracker::new("x");
-        assign(&mut t, &print(0, 0.0), 110.0, 3000);
+        assign(&mut t, &print(0, 0.0), MAN, 3000);
         let mut v = voice("m1", Gender::Male, "vi");
         v.installed = false;
         t.cast(&[v], "vi", None, LatencyMode::Balanced);
