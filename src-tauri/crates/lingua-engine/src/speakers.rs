@@ -40,6 +40,9 @@ struct Known {
     man: f32,
     /// The number of the last line that taught something about this speaker.
     heard: u64,
+    /// The number of the last line that this speaker got. A short one may teach nothing, but its voice is heard
+    /// all the same.
+    spoke: u64,
 }
 
 impl Known {
@@ -76,7 +79,7 @@ impl Known {
 pub struct SpeakerTracker {
     known: Vec<Known>,
     session_id: String,
-    /// How many lines have taught something.
+    /// How many lines have got a speaker.
     lines: u64,
     /// The speaker of the last one of them, as an index of `known`.
     learned: usize,
@@ -130,6 +133,8 @@ impl SpeakerTracker {
             }
             // Too short to learn from, so only the name is taken.
             Some((i, ..)) => {
+                self.lines += 1;
+                self.known[i].spoke = self.lines;
                 return Assignment { speaker_id: Some(self.known[i].profile.id.clone()), changed: false };
             }
             None => return Assignment { speaker_id: None, changed: false },
@@ -138,7 +143,7 @@ impl SpeakerTracker {
         self.lines += 1;
         self.learned = index;
         let known = &mut self.known[index];
-        known.heard = self.lines;
+        (known.heard, known.spoke) = (self.lines, self.lines);
         let fresh = known.weight == 0.0;
         // Long lines describe a voice better, but no single line may dominate.
         let weight = (duration_ms as f32 / 1000.0).clamp(0.3, 6.0);
@@ -186,7 +191,7 @@ impl SpeakerTracker {
             voice_locked: false,
             speech_ms: 0,
         };
-        self.known.push(Known { profile, print, weight: 0.0, man: 0.0, heard: self.lines });
+        self.known.push(Known { profile, print, weight: 0.0, man: 0.0, heard: self.lines, spoke: self.lines });
         &mut self.known.last_mut().expect("just added").profile
     }
 
@@ -214,6 +219,7 @@ impl SpeakerTracker {
         kept.print = normalized(&mixed);
         kept.weight += gone.weight;
         kept.heard = kept.heard.max(gone.heard);
+        kept.spoke = kept.spoke.max(gone.spoke);
         kept.profile.speech_ms += gone.profile.speech_ms;
         kept.profile.name = kept.profile.name.take().or(gone.profile.name);
         if !kept.profile.voice_locked && gone.profile.voice_locked {
@@ -245,7 +251,7 @@ impl SpeakerTracker {
         let mut heard = self.voices_heard();
         let mut open: Vec<_> = self.known.iter_mut().filter(|k| k.profile.voice.is_none()).collect();
         // Whoever spoke last chooses last, so the people who talk with each other get different voices.
-        open.sort_by_key(|k| k.heard);
+        open.sort_by_key(|k| k.spoke);
         for k in &mut open {
             k.profile.voice = pick_voice(&usable, k.profile.voice_type, preferred, &heard, mode);
             note(&mut heard, k);
@@ -286,7 +292,7 @@ impl SpeakerTracker {
 fn note(heard: &mut HashMap<VoiceRef, u64>, speaker: &Known) {
     if let Some(voice) = &speaker.profile.voice {
         let last = heard.entry(voice.clone()).or_default();
-        *last = (*last).max(speaker.heard + 1);
+        *last = (*last).max(speaker.spoke + 1);
     }
 }
 
@@ -517,6 +523,23 @@ mod tests {
             t.get(&id).unwrap().voice.clone().unwrap().voice_id
         };
         assert_eq!([0, 1, 0, 2, 0, 1, 3].map(&mut say), ["m1", "m2", "m1", "m2", "m1", "m2", "m1"]);
+    }
+
+    #[test]
+    fn a_voice_is_heard_with_a_line_that_teaches_nothing_as_well() {
+        let voices = [voice("m1", Gender::Male, "vi"), voice("m2", Gender::Male, "vi")];
+        let mut t = SpeakerTracker::new("x");
+        let mut say = |print: Vec<f32>, ms: i64| {
+            let id = assign(&mut t, &print, MAN, ms).speaker_id.unwrap();
+            t.cast(&voices, "vi", None, LatencyMode::Balanced);
+            let voice = t.get(&id).unwrap().voice.clone().unwrap().voice_id;
+            (id, voice)
+        };
+        assert_eq!(say(person(0, 0.0, 0), 3000), ("s1".into(), "m1".into()));
+        assert_eq!(say(person(1, 0.0, 0), 3000), ("s2".into(), "m2".into()));
+        // A short line that sounds a little like the first speaker takes the name alone.
+        assert_eq!(say(person(2, 0.35, 0), 1000), ("s1".into(), "m1".into()));
+        assert_eq!(say(person(3, 0.0, 0), 3000), ("s3".into(), "m2".into()), "the first voice was heard a moment ago");
     }
 
     #[test]
