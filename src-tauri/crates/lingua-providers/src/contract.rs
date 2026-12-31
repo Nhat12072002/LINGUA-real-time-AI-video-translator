@@ -154,7 +154,7 @@ pub trait SpeakerIdentifier: Send + Sync {
 pub struct Impression {
     /// Above 0 when it is likely that somebody speaks. Singing is no speech.
     pub speech: f32,
-    /// Above 0 when the voice is rather that of a man, below 0 when it is rather that of a woman.
+    /// Above 0 when the voice is rather that of a man, below 0 when it is rather that of a woman or a child.
     pub man: f32,
 }
 

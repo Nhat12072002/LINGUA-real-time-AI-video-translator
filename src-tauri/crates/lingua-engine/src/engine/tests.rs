@@ -5,8 +5,8 @@ use crate::testing::{Dialogue, FakeWriter, Fakes, Take, Take::*, eventually, pro
 use lingua_audio::playback::PlayerEvent;
 use lingua_audio::volume::VolumeTarget;
 use lingua_types::{
-    CaptureSource, ErrorCode, LanguageGuess, LatencyMode, LocalModelKind, OperatingMode, OriginalAudio, OutputFeatures,
-    PreviewState, StageLatency, TranscriptionStatus, TranslationStatus, VoiceRef, VoiceStatus,
+    CaptureSource, ErrorCode, Gender, LanguageGuess, LatencyMode, LocalModelKind, OperatingMode, OriginalAudio,
+    OutputFeatures, PreviewState, StageLatency, TranscriptionStatus, TranslationStatus, VoiceRef, VoiceStatus,
 };
 use std::sync::atomic::Ordering;
 use std::time::Instant;
@@ -2025,6 +2025,19 @@ async fn a_language_without_a_model_leaves_the_old_one_in_place() {
     assert_eq!(engine.segments()[1].source_language.as_deref(), Some("en"));
     let hints = fakes.script.hints.lock().unwrap();
     assert!(hints.iter().all(|request| request.language.as_deref() == Some("en")));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_speaker_gets_a_voice_that_fits() {
+    let (engine, fakes) = engine(&[LINE, LINE, LINE].concat(), settings(true));
+    // A man and a woman take turns. In his first line, he sounds like a woman.
+    *fakes.script.man.lock().unwrap() = [-1.0, -5.0, 6.0].into();
+    engine.start().await.unwrap();
+    eventually("three spoken lines", || fakes.script.spoken.lock().unwrap().len() == 3).await;
+    let speakers = engine.speakers();
+    let voice = |i: usize| speakers[i].voice.as_ref().unwrap().voice_id.clone();
+    assert_eq!((speakers[0].voice_type, voice(0).as_str()), (Gender::Male, "ben"));
+    assert_eq!((speakers[1].voice_type, voice(1).as_str()), (Gender::Female, "cleo"));
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -438,6 +438,8 @@ pub struct Script {
     pub prints: AtomicUsize,
     /// How much the next lines sound like speech, in log odds. When it is empty, they clearly do.
     pub speech: Mutex<VecDeque<f32>>,
+    /// The same for the voice of a man. When it is empty, nobody can say whose voice it is.
+    pub man: Mutex<VecDeque<f32>>,
     /// Nobody can judge the sound of a line.
     pub no_judge: AtomicBool,
     pub refuse_recognizer: Mutex<Option<AppError>>,
@@ -679,7 +681,8 @@ impl SoundJudge for Worker {
         if self.0.no_judge.load(Ordering::Relaxed) {
             return Err(problem(lingua_types::ErrorCode::ModelLoadFailed));
         }
-        Ok(Impression { speech: lock(&self.0.speech).pop_front().unwrap_or(5.0), man: 0.0 })
+        let next = |script: &Mutex<VecDeque<f32>>| lock(script).pop_front();
+        Ok(Impression { speech: next(&self.0.speech).unwrap_or(5.0), man: next(&self.0.man).unwrap_or(0.0) })
     }
 }
 

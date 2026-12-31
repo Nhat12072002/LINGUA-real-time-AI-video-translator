@@ -9,7 +9,6 @@ use crate::detect::detect;
 use crate::language;
 use crate::queue::{Heard, HeardKind, Written};
 use crate::text::{self, Piece};
-use lingua_audio::dsp::pitch;
 use lingua_audio::dsp::segmenter::SegmentEnd;
 use lingua_providers::{Impression, Recognition, RecognitionRequest, Said, log_odds};
 use lingua_types::{
@@ -428,7 +427,7 @@ impl Desk {
         self.level = if self.level == 0.0 { heard.level } else { self.level * 0.8 + heard.level * 0.2 };
         let origin = Origin {
             language: self.language(&stage, &recognition, &text, duration_ms),
-            speaker_id: sound.print.and_then(|p| self.speaker(&p, &heard)),
+            speaker_id: sound.print.and_then(|p| self.speaker(&p, sound.impression, &heard)),
             recognition_ms,
         };
         let said = Said { samples, text: recognition.text.clone() };
@@ -494,11 +493,11 @@ impl Desk {
     }
 
     /// Finds out who said the line, and gives a new person a voice.
-    fn speaker(&self, print: &[f32], heard: &Heard) -> Option<String> {
+    fn speaker(&self, print: &[f32], impression: Option<Impression>, heard: &Heard) -> Option<String> {
         let session = &self.session;
-        let pitch = pitch::median_pitch(&heard.samples);
+        let man = impression.map(|it| it.man);
         let mut book = session.book();
-        let found = book.speakers.assign(print, pitch, heard.end_ms - heard.start_ms, new_id);
+        let found = book.speakers.assign(print, man, heard.end_ms - heard.start_ms, new_id);
         let mut id = found.speaker_id;
         let merged = book.speakers.merge_similar();
         let cast = session.voice().on().is_some_and(|voice| voice.cast(&mut book.speakers, &session.settings()));

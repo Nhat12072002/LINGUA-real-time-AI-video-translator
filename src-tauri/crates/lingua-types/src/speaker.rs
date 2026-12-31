@@ -12,7 +12,7 @@ pub struct SpeakerProfile {
     /// 1-based. Shown as "Speaker 1" until the user picks a name.
     pub number: u32,
     pub name: Option<String>,
-    /// Estimated from the pitch of the voice. A hint for voice assignment, nothing more.
+    /// Estimated from the sound of the voice. A hint for voice assignment, nothing more.
     pub voice_type: Gender,
     /// Assigned automatically or by the user.
     pub voice: Option<VoiceRef>,
