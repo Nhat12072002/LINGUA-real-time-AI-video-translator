@@ -128,6 +128,9 @@ pub trait VoiceDetector: Send {
     /// `frame` has [`lingua_audio::dsp::FRAME_LEN`] samples of 16 kHz mono audio.
     fn is_speech(&mut self, frame: &[f32]) -> bool;
 
+    /// How sure it was that somebody spoke in the last frame, from 0 to 1.
+    fn certainty(&self) -> f32;
+
     /// Forgets the past, for example after a gap in the audio.
     fn reset(&mut self);
 }
@@ -142,6 +145,35 @@ pub trait SpeakerIdentifier: Send + Sync {
 
     /// `samples` is 16 kHz mono. `None` when the line is too short to tell.
     async fn voice_print(&self, samples: Arc<[f32]>) -> AppResult<Option<Vec<f32>>>;
+
+    async fn release(&self) {}
+}
+
+/// What a line sounds like. The numbers are log odds, so those of several witnesses can be added up.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Impression {
+    /// Above 0 when it is likely that somebody speaks. Singing is no speech.
+    pub speech: f32,
+    /// Above 0 when the voice is rather that of a man, below 0 when it is rather that of a woman.
+    pub man: f32,
+}
+
+/// Natural logarithm of the odds of something that has this probability, 0 for one half. The limits keep
+/// a single number from weighing more than all others together.
+pub fn log_odds(probability: f32) -> f32 {
+    let p = probability.clamp(1e-5, 1.0 - 1e-5);
+    (p / (1.0 - p)).ln()
+}
+
+/// Judges a whole line by its sound alone, without its words.
+#[async_trait]
+pub trait SoundJudge: Send + Sync {
+    async fn prepare(&self) -> AppResult<()> {
+        Ok(())
+    }
+
+    /// `samples` is 16 kHz mono.
+    async fn judge(&self, samples: Arc<[f32]>) -> AppResult<Impression>;
 
     async fn release(&self) {}
 }

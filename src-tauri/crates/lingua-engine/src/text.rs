@@ -148,6 +148,19 @@ pub fn is_implausible(text: &str, duration_ms: i64, speech_level: f32, usual_lev
     weight(text) > 60 && per_second > 45.0
 }
 
+/// Most of what recognisers invent is no longer than this, such as "Thank you so much".
+const SHORT_TEXT: usize = 20;
+
+/// True for words that a recogniser has heard in music or noise. `evidence` are the log odds that somebody
+/// spoke, added up over all who have listened.
+///
+/// A long text is seldom an invention, and songs have long texts as well. Singing sounds little like speech,
+/// so it takes more to doubt them. The limits leave out 79 of 95 lines that were invented in music and noises,
+/// and none of 139 that films have a subtitle for (see `ARCHITECTURE.md`).
+pub fn is_invented(text: &str, evidence: f32) -> bool {
+    evidence < if weight(text) <= SHORT_TEXT { -2.0 } else { -3.5 }
+}
+
 /// True when two lines say the same, apart from case and punctuation.
 pub fn same_words(a: &str, b: &str) -> bool {
     comparable(a) == comparable(b)
@@ -387,6 +400,18 @@ mod tests {
         assert!(is_implausible("Thank you.", 800, 0.005, 0.09));
         assert!(!is_implausible("Thank you.", 800, 0.02, 0.09), "somebody says it softly");
         assert!(!is_implausible("Thank you.", 800, 0.005, 0.0), "nothing is known about the first line");
+    }
+
+    #[test]
+    fn it_takes_more_to_doubt_a_long_text() {
+        for short in ["Yeah.", "Thank you so much.", "谢谢大家", "Cảm ơn bạn."] {
+            assert!(is_invented(short, -2.5) && !is_invented(short, -1.5), "{short}");
+        }
+        for long in
+            ["I have been waiting all this time.", "I'm gonna put this on my head.", "我们一起去看那片美丽的大海吧"]
+        {
+            assert!(is_invented(long, -4.0) && !is_invented(long, -2.5), "{long}");
+        }
     }
 
     #[test]

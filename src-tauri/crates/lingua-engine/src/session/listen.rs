@@ -129,9 +129,17 @@ struct Ears {
     /// Samples that do not fill a frame yet.
     rest: Vec<f32>,
     events: Vec<SegmentEvent>,
-    /// Loudest frame of the open line, before the level control.
-    loudest: f32,
+    peak: Peak,
     speech: bool,
+}
+
+/// What stood out in the open line so far.
+#[derive(Default, Clone, Copy)]
+struct Peak {
+    /// Loudness of the loudest frame, before the level control.
+    level: f32,
+    /// Certainty of the voice detector in its surest frame.
+    certainty: f32,
 }
 
 impl Ears {
@@ -146,7 +154,7 @@ impl Ears {
             metered: 0,
             rest: vec![],
             events: vec![],
-            loudest: 0.0,
+            peak: Peak::default(),
             speech: false,
         }
     }
@@ -163,7 +171,8 @@ impl Ears {
             self.level.process(&mut frame);
             self.speech = self.detector.is_speech(&frame) && !session.hears_itself();
             if self.speech {
-                self.loudest = self.loudest.max(loudness);
+                self.peak.level = self.peak.level.max(loudness);
+                self.peak.certainty = self.peak.certainty.max(self.detector.certainty());
             }
             self.segmenter.push(&frame, self.speech, &mut self.events);
             session.clock.heard(self.segmenter.now_ms());
@@ -172,8 +181,8 @@ impl Ears {
             if let Some(writer) = &self.writer
                 && let Some(Fresh { index, start_ms, speech_end_ms, samples }) = self.segmenter.fresh()
             {
-                let (samples, level) = (samples.to_vec(), self.loudest);
-                writer.hear(Speech { index, start_ms, speech_end_ms, samples, level });
+                let (samples, Peak { level, certainty }) = (samples.to_vec(), self.peak);
+                writer.hear(Speech { index, start_ms, speech_end_ms, samples, level, certainty });
             }
         }
         let hearing = self.segmenter.is_open();
@@ -197,7 +206,7 @@ impl Ears {
     /// for a draft.
     fn report(&mut self, session: &Session) {
         for event in self.events.drain(..) {
-            let heard = heard(event, &mut self.loudest);
+            let heard = heard(event, &mut self.peak);
             match &self.writer {
                 Some(writer) if writer.is_draft => {
                     // The end of a line must be known before the last words of its draft arrive.
@@ -261,8 +270,12 @@ impl Ears {
     }
 }
 
-/// `loudest` is the loudest frame of the open line.
-fn heard(event: SegmentEvent, loudest: &mut f32) -> Heard {
+/// `peak` belongs to the open line. The next one begins with an empty one.
+fn heard(event: SegmentEvent, peak: &mut Peak) -> Heard {
+    let Peak { level, certainty } = *peak;
+    if !matches!(event, SegmentEvent::Preview { .. }) {
+        *peak = Peak::default();
+    }
     match event {
         SegmentEvent::Preview { index, start_ms, speech_start_ms, speech_end_ms, samples, settled } => Heard {
             index,
@@ -271,7 +284,8 @@ fn heard(event: SegmentEvent, loudest: &mut f32) -> Heard {
             speech_end_ms,
             end_ms: start_ms + (samples.len() as i64 * 1000 / SPEECH_RATE as i64),
             samples: samples.into(),
-            level: *loudest,
+            level,
+            certainty,
             kind: HeardKind::Preview { settled },
             written: None,
         },
@@ -282,23 +296,22 @@ fn heard(event: SegmentEvent, loudest: &mut f32) -> Heard {
             speech_end_ms,
             end_ms,
             samples: samples.into(),
-            level: std::mem::take(loudest),
+            level,
+            certainty,
             kind: HeardKind::Final { end },
             written: None,
         },
-        SegmentEvent::Discarded { index } => {
-            *loudest = 0.0;
-            Heard {
-                index,
-                start_ms: 0,
-                speech_start_ms: 0,
-                speech_end_ms: 0,
-                end_ms: 0,
-                samples: Arc::from([]),
-                level: 0.0,
-                kind: HeardKind::Discarded,
-                written: None,
-            }
-        }
+        SegmentEvent::Discarded { index } => Heard {
+            index,
+            start_ms: 0,
+            speech_start_ms: 0,
+            speech_end_ms: 0,
+            end_ms: 0,
+            samples: Arc::from([]),
+            level: 0.0,
+            certainty: 0.0,
+            kind: HeardKind::Discarded,
+            written: None,
+        },
     }
 }

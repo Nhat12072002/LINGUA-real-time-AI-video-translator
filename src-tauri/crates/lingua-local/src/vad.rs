@@ -26,6 +26,7 @@ pub struct SileroDetector {
     memory: Option<(DynValue, DynValue)>,
     threshold: f32,
     speaking: bool,
+    certainty: f32,
     hiss: Hiss,
     /// A failure is logged once and not for every frame.
     failing: bool,
@@ -38,7 +39,7 @@ impl SileroDetector {
             AppError::new(ErrorCode::ModelLoadFailed, format!("The voice detector could not start: {reason}"))
                 .with_hint("Install LINGUA again to repair its files.")
         })?;
-        Ok(Self { session, memory: None, threshold, speaking: false, hiss: Hiss(1), failing: false })
+        Ok(Self { session, memory: None, threshold, speaking: false, certainty: 0.0, hiss: Hiss(1), failing: false })
     }
 
     /// Probability that `frame` contains speech. Frames must follow each other without gaps.
@@ -77,7 +78,7 @@ impl VoiceDetector for SileroDetector {
     fn is_speech(&mut self, frame: &[f32]) -> bool {
         match self.probability(frame) {
             Ok(p) => {
-                self.failing = false;
+                (self.failing, self.certainty) = (false, p);
                 self.speaking = p >= if self.speaking { end_threshold(self.threshold) } else { self.threshold };
             }
             Err(Failure(reason)) => {
@@ -85,10 +86,14 @@ impl VoiceDetector for SileroDetector {
                     tracing::error!(reason, "the voice detector failed, everything counts as speech now");
                 }
                 // Losing dialogue is worse than recognising noise.
-                (self.failing, self.speaking) = (true, true);
+                (self.failing, self.speaking, self.certainty) = (true, true, 1.0);
             }
         }
         self.speaking
+    }
+
+    fn certainty(&self) -> f32 {
+        self.certainty
     }
 
     fn reset(&mut self) {
@@ -181,6 +186,8 @@ pub(crate) mod tests {
     fn a_broken_frame_does_not_hide_speech() {
         let mut detector = SileroDetector::new(0.5).unwrap();
         assert!(detector.is_speech(&[0.0; 100]));
+        assert_eq!(detector.certainty(), 1.0);
         assert!(!detector.is_speech(&[0.0; FRAME_LEN]), "it recovers with the next frame");
+        assert!(detector.certainty() < 0.5);
     }
 }

@@ -6,7 +6,7 @@ use lingua_audio::capture::{AudioCapture, CaptureControl, CaptureStream, WasapiC
 use lingua_audio::devices;
 use lingua_audio::playback::{Player, PlayerEvent, VoiceLine};
 use lingua_audio::volume::{OriginalVolume, VolumeTarget, Volumes};
-use lingua_providers::{SpeakerIdentifier, SpeechRecognizer, SpeechSynthesizer, Translator, VoiceDetector};
+use lingua_providers::{SoundJudge, SpeakerIdentifier, SpeechRecognizer, SpeechSynthesizer, Translator, VoiceDetector};
 use lingua_types::{
     ActiveService, AppEvent, AppResult, AudioLevels, CaptureSource, Session, Settings, SpeakerProfile,
     TranscriptSegment,
@@ -38,6 +38,8 @@ pub trait Services: Send + Sync {
     /// The voices for the target language of the settings.
     fn synthesizer(&self, settings: &Settings) -> AppResult<Service<dyn SpeechSynthesizer>>;
     fn voice_detector(&self, settings: &Settings) -> AppResult<Box<dyn VoiceDetector>>;
+    /// Says whether somebody speaks in a line at all.
+    fn sound_judge(&self) -> Arc<dyn SoundJudge>;
     /// `None` when speakers cannot be told apart, because the model is not there.
     fn speaker_identifier(&self, settings: &Settings) -> Option<Arc<dyn SpeakerIdentifier>>;
     /// Frees the memory of all models that were loaded. A service loads its model again when it is used.

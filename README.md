@@ -286,7 +286,7 @@ LINGUA runs all models inside its own process. There is no server to start, no P
 | | Paradee, one voice | Chinese, simplified and traditional | 16 MB | Apache-2.0 |
 | | Piper, two voices for each language | German, French, Spanish | 63 or 77 MB for each voice | CC0, CC-BY or CC-BY-SA |
 | Speakers | **CAM++** (recommended) | Any | 28 MB | Apache-2.0 |
-| Voice detection | Silero VAD | Any | Part of LINGUA | MIT |
+| Voice detection | Silero VAD finds the lines, and CED-Tiny by Xiaomi leaves out those in which nobody speaks | Any | Part of LINGUA | MIT, Apache-2.0 |
 
 With "Automatic", LINGUA uses the best installed recognition model for the language that is spoken. *Auto detect* starts with the recommended model, which tells its 14 languages apart. When Qwen3-ASR or Whisper small is installed as well, LINGUA asks it as soon as two lines in a row sound like none of them.
 
@@ -380,7 +380,7 @@ An AI has written the translations of the interface, and no native speaker has c
 | The voice falls behind | Speech in one language can take longer than in another. Leave *Catch up* on, or choose a faster voice in the voice library. |
 | The subtitle window is on the wrong screen, or out of sight | *Settings › Subtitle appearance › Position* brings it back to the bottom of the screen that shows the LINGUA window. |
 | I cannot move the subtitle window | It is locked. `Ctrl+Shift+K` unlocks it. |
-| Music is recognised as speech | Lower *Voice sensitivity* in *Settings › Advanced*. |
+| Music is recognised as speech | LINGUA leaves out most lines in which nobody speaks. When too many remain, lower *Voice sensitivity* in *Settings › Advanced*. |
 | A shortcut does nothing | Another program uses the same keys. Choose others in *Settings › Keyboard shortcuts*. |
 | A program does not get quieter while LINGUA speaks | Its sound bypasses the volume mixer of Windows (exclusive mode, some HDMI receivers). |
 | "Windows protected your PC" | The program has no paid signature. **More info**, then **Run anyway**. |
@@ -405,7 +405,7 @@ flowchart LR
 
 1. **Capture.** Windows hands LINGUA the sound of all programs except LINGUA itself. A dubbed voice can therefore not return to the recogniser. A microphone would hear it from the speakers, so LINGUA does not listen to the microphone while it speaks.
 2. **Segmentation.** A neural voice detector separates speech from music and noise. Pauses decide where a line ends. When somebody speaks without a pause, a line ends at a short dip between two words.
-3. **Recognition.** Every line is turned into text. When recognition runs on this computer, a preview appears while the sentence is still being spoken.
+3. **Recognition.** Every line is turned into text. When recognition runs on this computer, a preview appears while the sentence is still being spoken. Recognisers also hear words in music, so a second small model listens to the whole line and leaves it out when nobody speaks in it.
 4. **Translation.** A translator that can use them also gets the last lines and your glossary, so that pronouns, names and tone stay consistent. OpenAI and compatible servers get the names of the speakers as well. The quick packs see one line at a time.
 5. **Output.** Subtitles appear at once. With dubbing, a voice is generated line by line and scheduled so that lines never overlap and never play long after the scene.
 
@@ -463,4 +463,4 @@ You are responsible for having the right to translate the content that you play.
 
 No open-source licence has been chosen yet. All rights are reserved by the author until a licence file is added.
 
-The models and libraries have their own licences. The models are listed under [Local models](#local-models), and their files are downloaded from their publishers. Only small parts belong to this repository: the Silero voice detector, three word lists, and the changed graphs of Supertonic 3 and Nemotron without their weights. [licenses/](licenses/README.md) names all of them, and every release contains this folder.
+The models and libraries have their own licences. The models are listed under [Local models](#local-models), and their files are downloaded from their publishers. Only small parts belong to this repository: the voice detector Silero, the sound model CED-Tiny, three word lists, and the changed graphs of Supertonic 3 and Nemotron without their weights. [licenses/](licenses/README.md) names all of them, and every release contains this folder.
