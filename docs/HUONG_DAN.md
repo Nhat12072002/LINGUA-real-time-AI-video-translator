@@ -34,14 +34,14 @@ LINGUA được phát triển và thử nghiệm trên một chiếc laptop ch�
 
 | Cách dùng | Tệp | Ghi chú |
 | --- | --- | --- |
-| **Bản cài đặt** | `LINGUA_0.3.1_x64-setup.exe` | Cài cho tài khoản Windows của bạn, có mục trong Start |
-| **Bản chạy ngay** | `LINGUA_0.3.1_x64-portable.zip` | Không cần cài đặt. Giải nén thư mục rồi mở `LINGUA.exe` bên trong |
+| **Bản cài đặt** | `LINGUA_0.3.2_x64-setup.exe` | Cài cho tài khoản Windows của bạn, có mục trong Start |
+| **Bản chạy ngay** | `LINGUA_0.3.2_x64-portable.zip` | Không cần cài đặt. Giải nén thư mục rồi mở `LINGUA.exe` bên trong |
 
 Tải một trong hai tệp ở **[trang phát hành](https://github.com/Nhat12072002/LINGUA-real-time-AI-video-translator/releases/latest)**. GitHub tạo chúng từ chính mã nguồn của bản đó. Bạn cũng có thể tự tạo bằng lệnh `npm run release`, xem [DEVELOPMENT.md](../DEVELOPMENT.md).
 
 Chương trình chưa có chữ ký số trả phí, nên lần đầu Windows có thể báo "Windows protected your PC". Bấm **More info**, rồi **Run anyway**.
 
-**Nâng cấp từ bản 0.2.0 hoặc 0.3.0:** chạy bộ cài mới, hoặc dùng thư mục mới thay cho thư mục cũ. Cài đặt, lịch sử và các mô hình đã tải vẫn còn, và không phải tải thêm gì.
+**Nâng cấp từ bản 0.2.0 trở lên:** chạy bộ cài mới, hoặc dùng thư mục mới thay cho thư mục cũ. Cài đặt, lịch sử và các mô hình đã tải vẫn còn, và không phải tải thêm gì.
 
 **Nâng cấp từ bản 0.1.0:** cũng làm như vậy. Sau đó mở trang *Trang chủ* và bấm **Tải về** ở thẻ *LINGUA có thể nhanh hơn*, vì LINGUA nhanh hơn chủ yếu là nhờ vài mô hình tải thêm. Nếu bạn dùng giọng tiếng Việt VAIS1000, hãy tải lại giọng này, vì tệp của nó đã đổi. Sau khi nâng cấp, bản 0.1.0 không chạy được nữa, vì nó không đọc được dữ liệu mới.
 
