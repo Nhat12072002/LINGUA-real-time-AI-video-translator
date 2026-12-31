@@ -133,7 +133,7 @@ Trò chơi chạy ở chế độ *exclusive full screen* sẽ che mọi cửa s
 <img src="images/vi/voices.png" alt="Thư viện giọng đọc với ô tìm kiếm, bộ lọc và nút nghe thử" width="860">
 
 - Trang *Thư viện giọng đọc* cho bạn tìm, lọc và nghe thử mọi giọng. Mỗi ngôn ngữ có thể có một giọng riêng, và LINGUA nhớ lựa chọn đó.
-- **Mỗi người nói một giọng** cho mỗi người trong video một giọng riêng. LINGUA đoán giọng nam hay nữ theo độ cao của giọng gốc, nên người nói to hoặc hét có thể bị gán nhầm. Bạn có thể đổi giọng của từng người. Nếu số người nói nhiều hơn số giọng đã tải, một vài người sẽ dùng chung giọng. Riêng tiếng Trung chỉ có một giọng để tải về, nên mọi người nói chung giọng đó.
+- **Mỗi người nói một giọng** cho mỗi người trong video một giọng riêng. LINGUA nghe giọng gốc để biết là nam hay nữ. Nếu câu đầu tiên dễ gây nhầm, LINGUA tự đổi lại giọng cho đúng ngay khi đã chắc chắn. Bạn cũng có thể tự chọn giọng cho từng người. Nếu số người nói nhiều hơn số giọng đã tải, một vài người sẽ dùng chung giọng. Riêng tiếng Trung chỉ có một giọng để tải về, nên mọi người nói chung giọng đó.
 - 15 trong số 48 ngôn ngữ chưa có giọng để tải về, chẳng hạn tiếng Thái và tiếng Mã Lai. Khi dịch sang các ngôn ngữ này, hãy dùng giọng của Windows hoặc của một dịch vụ trực tuyến. Danh sách nằm trong phần [Languages](../README.md#languages) của README.
 - Giọng tiếng Việt miễn phí VAIS1000 là giọng miền Bắc. Giọng miền Nam và miền Trung có thể lấy từ tài khoản ElevenLabs.
 - Nút **Mở cài đặt Windows** trong mục *Thêm giọng miễn phí* mở phần cài đặt của Windows để thêm giọng miễn phí cho nhiều ngôn ngữ.

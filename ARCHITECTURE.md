@@ -198,6 +198,25 @@ This is what the rule does to the lines of the recommended recogniser in the *Ba
 
 It also cleans up behind people who read aloud. In 3,500 sentences in 13 languages, once clean and once with film sound behind them (Common Voice and FLEURS), 422 of 12,600 lines fell below -2, most of them breaths and clicks. 153 of these had no words anyway, 207 had words that are not in the sentence, and at most 40 had one that is. What can still be lost is a single word that somebody shouts or laughs, or that loud music covers.
 
+## The voice of a speaker
+
+The voice print says who speaks (`lingua-engine/src/speakers.rs`), and the sound model says whether that is the voice of a man or a higher one, of a woman or a child. LINGUA adds up the log odds of all lines of a speaker.
+
+- The first line decides at once, because it needs a voice as well.
+- Later the type changes only when all lines together clearly speak against it (3 log odds), so one shout is not enough. The speaker then gets a voice that fits. A voice that the user has chosen stays.
+
+The type used to depend on the pitch alone, and people who shout speak higher. This is how often it is right, with the lines of at least one second that *Balanced* makes:
+
+| Recordings | Men: pitch | Men: sound model | Women: pitch | Women: sound model |
+| --- | ---: | ---: | ---: | ---: |
+| Actors, four lines (CREMA-D) | 34 % | 100 % | 100 % | 97 % |
+| The same with film sound behind them | 27 % | 100 % | 96 % | 97 % |
+| Read books, four lines (LibriSpeech) | 83 % | 93 % | 93 % | 100 % |
+| 18 languages, one line (Common Voice) | 87 % | 95 % | 92 % | 97 % |
+| The same with film sound behind them | 82 % | 95 % | 87 % | 95 % |
+
+It errs most often with men who have a light voice. Two of the four men who read Vietnamese in FLEURS were taken for women. Another zero point would harm more women than it helps men, and a second witness, be it the pitch or a classifier of the voice prints, was worth only one or two points.
+
 ## Storage
 
 - `%APPDATA%\app.lingua.desktop\lingua.db`: SQLite with migrations. Settings, connections without keys, favourite voices, glossary, sessions, lines, speakers.
