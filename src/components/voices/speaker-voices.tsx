@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Switch } from "@/components/ui/switch";
 import { type Message, msg, t, tr } from "@/i18n";
+import { cn } from "@/lib/cn";
 import { formatDuration, speakerName } from "@/lib/format";
 import { ipc } from "@/lib/ipc";
 import { showError } from "@/lib/notify";
@@ -19,6 +20,9 @@ import { SpeakerMark } from "./speaker-mark";
 import { VoicePicker } from "./voice-picker";
 
 const SAME_FOR_ALL = msg("Same voice for all");
+
+/** A longer list scrolls by itself. */
+const MANY = 8;
 
 const ESTIMATES: Record<Gender, Message | null> = {
   female: msg("sounds female"),
@@ -83,7 +87,11 @@ export function SpeakerVoices() {
         />
       </div>
       {speakers.length > 0 ? (
-        <ul aria-label={t("Speakers")} className="flex flex-col">
+        // A film can have a hundred. What stands below the list must stay within reach.
+        <ul
+          aria-label={t("Speakers")}
+          className={cn("flex flex-col", speakers.length > MANY && "-mr-3 max-h-[65vh] overflow-y-auto pr-3")}
+        >
           {speakers.map((speaker) => (
             <SpeakerRow key={speaker.id} speaker={speaker} autoAssign={autoAssign} />
           ))}
