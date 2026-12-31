@@ -198,9 +198,32 @@ This is what the rule does to the lines of the recommended recogniser in the *Ba
 
 It also cleans up behind people who read aloud. In 3,500 sentences in 13 languages, once clean and once with film sound behind them (Common Voice and FLEURS), 422 of 12,600 lines fell below -2, most of them breaths and clicks. 153 of these had no words anyway, 207 had words that are not in the sentence, and at most 40 had one that is. What can still be lost is a single word that somebody shouts or laughs, or that loud music covers.
 
-## The voice of a speaker
+## Who speaks
 
-The voice print says who speaks (`lingua-engine/src/speakers.rs`), and the sound model says whether that is the voice of a man or a higher one, of a woman or a child. LINGUA adds up the log odds of all lines of a speaker.
+Every line has a voice print, 192 numbers from CAM++, and belongs to the speaker with the most similar one (`lingua-engine/src/speakers.rs`). A film has a few main characters, dozens of people who appear in one scene, and some who shout once. So the number of speakers has no limit that a film reaches, but somebody new must not become an old acquaintance by chance:
+
+- A line belongs to a speaker from a similarity of 0.42. For somebody who is not among the last 16 who spoke, it takes 0.50.
+- A line that clearly has the other type of voice, a man instead of a woman, counts 0.2 less.
+- Somebody new needs 1.4 s of speech, or 2.5 s when the voice resembles a known one. A shorter line gets the name of the speaker from the last 16 whom it resembles, but nothing is learned from it.
+- Two speakers whose prints become more similar than 0.65 are joined.
+- When 200 speakers are known, whoever was silent for longest is forgotten. The history keeps them.
+
+Versions before 0.3.2 knew 16 speakers at most. In an hour with several films, that number was reached after 21 minutes, and nobody who came later had a name or a voice. Simulated films show the difference: 16 of them, each with 1,200 lines from recordings of 4,021 people, with 8 main characters, one more person in most scenes and 8 % single shouts. These are the shares after the first sixth of a film:
+
+| Lines | Main characters: 0.3.1 | 0.3.2 | People in one scene: 0.3.1 | 0.3.2 |
+| --- | ---: | ---: | ---: | ---: |
+| Go to a speaker of their own | 72 % | 82 % | 4 % | 54 % |
+| Go to somebody else | 24 % | 17 % | 65 % | 45 % |
+| Stay without a speaker | 4 % | 0.5 % | 31 % | 2 % |
+| Get a voice of the fitting type | 91 % | 97 % | 55 % | 94 % |
+
+A main character has two profiles now and then, so 11 % of the lines are with the second one (6 % before). Real films are harder, because music and noises change the voice prints.
+
+A new speaker gets a voice of the fitting type that nobody has. When all are taken, it is the one that was silent for longest, so the people who talk with each other sound different.
+
+### A man or a woman
+
+The sound model says whether a line has the voice of a man or a higher one, of a woman or a child. LINGUA adds up the log odds of all lines of a speaker.
 
 - The first line decides at once, because it needs a voice as well.
 - Later the type changes only when all lines together clearly speak against it (3 log odds), so one shout is not enough. The speaker then gets a voice that fits. A voice that the user has chosen stays.

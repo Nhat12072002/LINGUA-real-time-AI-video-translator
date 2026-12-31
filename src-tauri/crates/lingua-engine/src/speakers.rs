@@ -8,19 +8,28 @@ use std::collections::HashMap;
 // of 0.70 when they are longer. Two different people stay below 0.28 in 95 of 100
 // cases and below 0.40 in 99.
 
-/// Similarity from which a line belongs to a known speaker.
+/// Similarity from which a line belongs to a speaker who was heard lately.
 const SAME_SPEAKER: f32 = 0.42;
+/// The same for all others. In a film there are dozens of them, and one resembles somebody new by chance.
+const RETURNING_SPEAKER: f32 = 0.50;
+/// So many speakers count as heard lately.
+const LATELY: usize = 16;
 /// Below [`SAME_SPEAKER`] but close enough for a short, uncertain line.
 const PROBABLY_SAME: f32 = 0.30;
+/// So much less alike is a line that clearly has another type of voice than the speaker.
+const OTHER_TYPE: f32 = 0.2;
 /// Two profiles this similar were the same person from the start.
 const MERGE: f32 = 0.65;
 /// A new speaker needs at least this much speech to be believed.
 const NEW_SPEAKER_MS: i64 = 1_400;
 /// The same for a voice that resembles a known one.
 const NEW_SIMILAR_SPEAKER_MS: i64 = 2_500;
-const MAX_SPEAKERS: usize = 16;
+/// So many speakers are remembered. A film of two hours has about a hundred, with everybody who shouts once.
+const MAX_SPEAKERS: usize = 200;
 /// Log odds that change the type of a known voice. An ordinary line has three or four.
 const CERTAIN: f32 = 3.0;
+/// Log odds from which a single line says something about the type.
+const CLEAR: f32 = 1.0;
 
 struct Known {
     profile: SpeakerProfile,
@@ -29,9 +38,19 @@ struct Known {
     weight: f32,
     /// Log odds that this is the voice of a man, added up over all lines.
     man: f32,
+    /// The number of the last line that taught something about this speaker.
+    heard: u64,
 }
 
 impl Known {
+    /// How much a line sounds like this speaker. A man does not go on as a woman.
+    fn resembles(&self, print: &[f32], man: Option<f32>) -> f32 {
+        let differs = man.is_some_and(|man| {
+            man.abs() > CLEAR && self.man.abs() > CERTAIN && man.is_sign_positive() != self.man.is_sign_positive()
+        });
+        similarity(&self.print, print) - if differs { OTHER_TYPE } else { 0.0 }
+    }
+
     /// Learns from one more line, or from many, what type of voice this is.
     ///
     /// The first impression counts at once, because the first line needs a voice as well. Later the type
@@ -57,6 +76,10 @@ impl Known {
 pub struct SpeakerTracker {
     known: Vec<Known>,
     session_id: String,
+    /// How many lines have taught something.
+    lines: u64,
+    /// The speaker of the last one of them, as an index of `known`.
+    learned: usize,
 }
 
 fn normalized(v: &[f32]) -> Vec<f32> {
@@ -78,7 +101,7 @@ pub struct Assignment {
 
 impl SpeakerTracker {
     pub fn new(session_id: impl Into<String>) -> Self {
-        Self { known: vec![], session_id: session_id.into() }
+        Self { session_id: session_id.into(), ..Self::default() }
     }
 
     /// Finds the speaker of a line. `print` is the voice print, and `man` are the log odds that a man speaks.
@@ -90,28 +113,32 @@ impl SpeakerTracker {
         new_id: impl FnOnce() -> String,
     ) -> Assignment {
         let print = normalized(print);
+        let lately = self.lately();
         let best = self
             .known
             .iter()
             .enumerate()
-            .map(|(i, k)| (i, similarity(&k.print, &print)))
+            .map(|(i, k)| (i, k.resembles(&print, man), k.heard >= lately))
+            .filter(|(_, score, lately)| *score >= if *lately { PROBABLY_SAME } else { RETURNING_SPEAKER })
             .max_by(|a, b| a.1.total_cmp(&b.1));
-        let resembles = best.is_some_and(|(_, score)| score >= PROBABLY_SAME);
-        let enough = if resembles { NEW_SIMILAR_SPEAKER_MS } else { NEW_SPEAKER_MS };
+        let enough = if best.is_some() { NEW_SIMILAR_SPEAKER_MS } else { NEW_SPEAKER_MS };
         let index = match best {
-            Some((i, score)) if score >= SAME_SPEAKER => i,
-            _ if duration_ms >= enough && self.known.len() < MAX_SPEAKERS => {
+            Some((i, score, _)) if score >= SAME_SPEAKER => i,
+            _ if duration_ms >= enough && self.make_room() => {
                 self.insert(new_id(), print.clone());
                 self.known.len() - 1
             }
             // Too short to learn from, so only the name is taken.
-            Some((i, _)) if resembles => {
+            Some((i, ..)) => {
                 return Assignment { speaker_id: Some(self.known[i].profile.id.clone()), changed: false };
             }
-            _ => return Assignment { speaker_id: None, changed: false },
+            None => return Assignment { speaker_id: None, changed: false },
         };
 
+        self.lines += 1;
+        self.learned = index;
         let known = &mut self.known[index];
+        known.heard = self.lines;
         let fresh = known.weight == 0.0;
         // Long lines describe a voice better, but no single line may dominate.
         let weight = (duration_ms as f32 / 1000.0).clamp(0.3, 6.0);
@@ -129,6 +156,25 @@ impl SpeakerTracker {
         Assignment { speaker_id: Some(id), changed }
     }
 
+    /// The first of the lines that count as heard lately: the latest [`LATELY`] speakers have one of them.
+    fn lately(&self) -> u64 {
+        let mut heard: Vec<_> = self.known.iter().map(|k| k.heard).collect();
+        heard.sort_unstable_by(|a, b| b.cmp(a));
+        heard.get(LATELY - 1).copied().unwrap_or(0)
+    }
+
+    /// Makes sure that one more speaker can be remembered. In a very long session, whoever has been silent for longest
+    /// is forgotten for it, but nobody whom the user has named or given a voice. The history keeps them all.
+    /// Returns false when nobody can be forgotten.
+    fn make_room(&mut self) -> bool {
+        if self.known.len() < MAX_SPEAKERS {
+            return true;
+        }
+        let is_free = |k: &Known| k.profile.name.is_none() && !k.profile.voice_locked;
+        let silent = (0..self.known.len()).filter(|&i| is_free(&self.known[i])).min_by_key(|&i| self.known[i].heard);
+        silent.map(|i| self.known.remove(i)).is_some()
+    }
+
     fn insert(&mut self, id: String, print: Vec<f32>) -> &mut SpeakerProfile {
         let profile = SpeakerProfile {
             id,
@@ -140,7 +186,7 @@ impl SpeakerTracker {
             voice_locked: false,
             speech_ms: 0,
         };
-        self.known.push(Known { profile, print, weight: 0.0, man: 0.0 });
+        self.known.push(Known { profile, print, weight: 0.0, man: 0.0, heard: self.lines });
         &mut self.known.last_mut().expect("just added").profile
     }
 
@@ -151,29 +197,30 @@ impl SpeakerTracker {
         profile.clone()
     }
 
-    /// Joins profiles that turned out to be one person. Returns `(old id, kept id)`.
+    /// Joins the speaker of the last line with another one when both turned out to be one person.
+    /// Returns `(old id, kept id)`.
     pub fn merge_similar(&mut self) -> Option<(String, String)> {
-        for a in 0..self.known.len() {
-            for b in a + 1..self.known.len() {
-                if similarity(&self.known[a].print, &self.known[b].print) < MERGE {
-                    continue;
-                }
-                let gone = self.known.remove(b);
-                let kept = &mut self.known[a];
-                let mixed: Vec<f32> =
-                    kept.print.iter().zip(&gone.print).map(|(x, y)| x * kept.weight + y * gone.weight).collect();
-                kept.print = normalized(&mixed);
-                kept.weight += gone.weight;
-                kept.profile.speech_ms += gone.profile.speech_ms;
-                kept.profile.name = kept.profile.name.take().or(gone.profile.name);
-                if !kept.profile.voice_locked && gone.profile.voice_locked {
-                    (kept.profile.voice, kept.profile.voice_locked) = (gone.profile.voice, true);
-                }
-                kept.hear(gone.man);
-                return Some((gone.profile.id, kept.profile.id.clone()));
-            }
+        let print = &self.known.get(self.learned)?.print;
+        let others = self.known.iter().enumerate().filter(|(i, _)| *i != self.learned);
+        let (twin, _) = others
+            .map(|(i, k)| (i, similarity(&k.print, print)))
+            .filter(|(_, score)| *score >= MERGE)
+            .max_by(|a, b| a.1.total_cmp(&b.1))?;
+        let gone = self.known.remove(self.learned.max(twin));
+        self.learned = self.learned.min(twin);
+        let kept = &mut self.known[self.learned];
+        let mixed: Vec<f32> =
+            kept.print.iter().zip(&gone.print).map(|(x, y)| x * kept.weight + y * gone.weight).collect();
+        kept.print = normalized(&mixed);
+        kept.weight += gone.weight;
+        kept.heard = kept.heard.max(gone.heard);
+        kept.profile.speech_ms += gone.profile.speech_ms;
+        kept.profile.name = kept.profile.name.take().or(gone.profile.name);
+        if !kept.profile.voice_locked && gone.profile.voice_locked {
+            (kept.profile.voice, kept.profile.voice_locked) = (gone.profile.voice, true);
         }
-        None
+        kept.hear(gone.man);
+        Some((gone.profile.id, kept.profile.id.clone()))
     }
 
     pub fn profiles(&self) -> Vec<SpeakerProfile> {
@@ -191,25 +238,26 @@ impl SpeakerTracker {
     /// Gives every speaker without a voice one of their own. Returns true when something changed.
     pub fn cast(&mut self, voices: &[Voice], language: &str, preferred: Option<&VoiceRef>, mode: LatencyMode) -> bool {
         let usable = usable(voices, language);
-        let mut used: HashMap<VoiceRef, usize> = HashMap::new();
-        let mut open = vec![];
-        for (i, k) in self.known.iter().enumerate() {
-            match &k.profile.voice {
-                // A voice that no longer exists or speaks another language is replaced.
-                Some(v) if k.profile.voice_locked || usable.iter().any(|u| u.reference() == *v) => {
-                    *used.entry(v.clone()).or_default() += 1;
-                }
-                _ => open.push(i),
-            }
+        for profile in self.known.iter_mut().map(|k| &mut k.profile).filter(|p| !p.voice_locked) {
+            // A voice that no longer exists or speaks another language is replaced.
+            profile.voice.take_if(|v| !usable.iter().any(|u| u.reference() == *v));
         }
-        for i in &open {
-            let voice = pick_voice(&usable, self.known[*i].profile.voice_type, preferred, &used, mode);
-            if let Some(v) = &voice {
-                *used.entry(v.clone()).or_default() += 1;
-            }
-            self.known[*i].profile.voice = voice;
+        let mut heard = self.voices_heard();
+        let mut open: Vec<_> = self.known.iter_mut().filter(|k| k.profile.voice.is_none()).collect();
+        // Whoever spoke last chooses last, so the people who talk with each other get different voices.
+        open.sort_by_key(|k| k.heard);
+        for k in &mut open {
+            k.profile.voice = pick_voice(&usable, k.profile.voice_type, preferred, &heard, mode);
+            note(&mut heard, k);
         }
         !open.is_empty()
+    }
+
+    /// When each voice was heard last.
+    fn voices_heard(&self) -> HashMap<VoiceRef, u64> {
+        let mut heard = HashMap::new();
+        self.known.iter().for_each(|k| note(&mut heard, k));
+        heard
     }
 
     /// The voices that the next man and the next woman would get.
@@ -221,11 +269,8 @@ impl SpeakerTracker {
         mode: LatencyMode,
     ) -> Vec<VoiceRef> {
         let usable = usable(voices, language);
-        let mut used: HashMap<VoiceRef, usize> = HashMap::new();
-        for voice in self.known.iter().filter_map(|k| k.profile.voice.clone()) {
-            *used.entry(voice).or_default() += 1;
-        }
-        let next = |wanted| pick_voice(&usable, wanted, preferred, &used, mode);
+        let heard = self.voices_heard();
+        let next = |wanted| pick_voice(&usable, wanted, preferred, &heard, mode);
         [Gender::Male, Gender::Female].into_iter().filter_map(next).collect()
     }
 
@@ -234,6 +279,14 @@ impl SpeakerTracker {
         for k in self.known.iter_mut().filter(|k| !k.profile.voice_locked) {
             k.profile.voice = None;
         }
+    }
+}
+
+/// Remembers when the voice of a speaker was heard last. Zero is left for a voice that nobody has.
+fn note(heard: &mut HashMap<VoiceRef, u64>, speaker: &Known) {
+    if let Some(voice) = &speaker.profile.voice {
+        let last = heard.entry(voice.clone()).or_default();
+        *last = (*last).max(speaker.heard + 1);
     }
 }
 
@@ -254,13 +307,14 @@ pub fn first_voices(voices: &[Voice], settings: &Settings, tells_apart: bool) ->
     first
 }
 
-/// The best free voice: right voice type first, then unused, then the user's favourites. After that the voices
-/// come first that speak nearly at once, as long as the user does not want accuracy above all.
+/// The best voice for somebody new: right voice type first, then one that nobody has or that was silent for longest,
+/// then the user's favourites. After that the voices come first that speak nearly at once, as long as the user does
+/// not want accuracy above all.
 pub fn pick_voice(
     voices: &[&Voice],
     wanted: Gender,
     preferred: Option<&VoiceRef>,
-    used: &HashMap<VoiceRef, usize>,
+    heard: &HashMap<VoiceRef, u64>,
     mode: LatencyMode,
 ) -> Option<VoiceRef> {
     voices
@@ -274,9 +328,9 @@ pub fn pick_voice(
                 (_, Gender::Unknown | Gender::Neutral) => 1,
                 _ => 2,
             };
-            let taken = used.get(&reference).copied().unwrap_or(0);
+            let last = heard.get(&reference).copied().unwrap_or(0);
             let is_slow = mode.prefers_fast_voices() && !v.is_fast();
-            (mismatch, taken, preferred != Some(&reference), !v.favorite, is_slow, *order)
+            (mismatch, last, preferred != Some(&reference), !v.favorite, is_slow, *order)
         })
         .map(|(_, v)| v.reference())
 }
@@ -341,6 +395,67 @@ mod tests {
         assert_eq!(assign(&mut t, &near, MAN, 2600).speaker_id.as_deref(), Some("s2"));
     }
 
+    /// The voice of one of many people, with some of the voice of another one in it.
+    fn person(who: usize, likeness: f32, other: usize) -> Vec<f32> {
+        let mut print = vec![0.0; 2 * MAX_SPEAKERS];
+        print[who] = (1.0 - likeness * likeness).sqrt();
+        print[other] += likeness;
+        print
+    }
+
+    #[test]
+    fn a_film_has_more_people_than_can_talk_with_each_other() {
+        let mut t = SpeakerTracker::new("x");
+        for who in 0..60 {
+            let id = assign(&mut t, &person(who, 0.0, 0), MAN, 2000).speaker_id;
+            assert_eq!(id, Some(format!("s{}", who + 1)));
+        }
+        assert_eq!(assign(&mut t, &person(0, 0.0, 0), MAN, 2000).speaker_id.as_deref(), Some("s1"), "is back");
+        assert_eq!(t.profiles().len(), 60);
+    }
+
+    #[test]
+    fn somebody_who_was_silent_for_long_must_sound_more_alike() {
+        let after = |others: usize, likeness: f32, ms: i64| {
+            let mut t = SpeakerTracker::new("x");
+            assign(&mut t, &person(0, 0.0, 0), MAN, 3000);
+            (0..others).for_each(|who| drop(assign(&mut t, &person(100 + who, 0.0, 0), MAN, 3000)));
+            assign(&mut t, &person(1, likeness, 0), MAN, ms).speaker_id
+        };
+        assert_eq!(after(15, 0.45, 3000).as_deref(), Some("s1"));
+        assert_eq!(after(16, 0.45, 3000).as_deref(), Some("s18"), "somebody new");
+        assert_eq!(after(16, 0.55, 3000).as_deref(), Some("s1"));
+        // A line that is too short for somebody new can only belong to somebody who was heard lately.
+        assert_eq!(after(15, 0.35, 1000).as_deref(), Some("s1"));
+        assert_eq!(after(16, 0.35, 1000), None);
+    }
+
+    #[test]
+    fn a_man_does_not_go_on_as_a_woman() {
+        let mut t = SpeakerTracker::new("x");
+        assign(&mut t, &person(0, 0.0, 0), MAN, 3000);
+        assert_eq!(assign(&mut t, &person(1, 0.55, 0), 0.0, 1000).speaker_id.as_deref(), Some("s1"));
+        assert_eq!(assign(&mut t, &person(2, 0.55, 0), WOMAN, 3000).speaker_id.as_deref(), Some("s2"));
+        assert_eq!(assign(&mut t, &person(3, 0.8, 0), WOMAN, 3000).speaker_id.as_deref(), Some("s1"), "he shouts");
+        // Without the sound model only the voice print counts.
+        let unknown = t.assign(&person(4, 0.55, 0), None, 3000, || "new".into());
+        assert_eq!(unknown.speaker_id.as_deref(), Some("s1"));
+    }
+
+    #[test]
+    fn a_session_of_days_forgets_whoever_was_silent_for_longest() {
+        let mut t = SpeakerTracker::new("x");
+        (0..MAX_SPEAKERS).for_each(|who| drop(assign(&mut t, &person(who, 0.0, 0), MAN, 3000)));
+        t.get_mut("s1").unwrap().name = Some("Anna".into());
+        t.get_mut("s2").unwrap().voice_locked = true;
+        assign(&mut t, &person(2, 0.0, 0), MAN, 3000);
+        let fresh = t.assign(&person(MAX_SPEAKERS, 0.0, 0), Some(MAN), 3000, || "new".into());
+        assert_eq!((fresh.speaker_id.as_deref(), t.profiles().len()), (Some("new"), MAX_SPEAKERS));
+        assert_eq!(t.get("new").unwrap().number, MAX_SPEAKERS as u32 + 1);
+        assert!(t.get("s4").is_none());
+        assert!(["s1", "s2", "s3", "s5"].iter().all(|id| t.get(id).is_some()));
+    }
+
     #[test]
     fn a_speaker_added_by_hand_is_never_assigned_automatically() {
         let mut t = SpeakerTracker::new("x");
@@ -390,6 +505,28 @@ mod tests {
         // After a change of language the voices no longer fit.
         assert!(t.cast(&voices, "en", None, LatencyMode::Balanced));
         assert_eq!(t.get("s1").unwrap().voice.as_ref().unwrap().voice_id, "en");
+    }
+
+    #[test]
+    fn when_the_voices_run_out_the_one_that_was_silent_for_longest_is_shared() {
+        let voices = [voice("m1", Gender::Male, "vi"), voice("m2", Gender::Male, "vi")];
+        let mut t = SpeakerTracker::new("x");
+        let mut say = |who: usize| {
+            let id = assign(&mut t, &person(who, 0.0, 0), MAN, 3000).speaker_id.unwrap();
+            t.cast(&voices, "vi", None, LatencyMode::Balanced);
+            t.get(&id).unwrap().voice.clone().unwrap().voice_id
+        };
+        assert_eq!([0, 1, 0, 2, 0, 1, 3].map(&mut say), ["m1", "m2", "m1", "m2", "m1", "m2", "m1"]);
+    }
+
+    #[test]
+    fn after_a_change_of_language_the_last_speakers_have_different_voices() {
+        let mut t = SpeakerTracker::new("x");
+        [0, 1, 2, 3, 0].into_iter().for_each(|who| drop(assign(&mut t, &person(who, 0.0, 0), MAN, 3000)));
+        let voices = [voice("m1", Gender::Male, "vi"), voice("m2", Gender::Male, "vi")];
+        t.cast(&voices, "vi", None, LatencyMode::Balanced);
+        let ids: Vec<_> = t.profiles().into_iter().map(|p| p.voice.unwrap().voice_id).collect();
+        assert_eq!(ids, ["m2", "m1", "m2", "m1"], "the first one spoke last, after the fourth one");
     }
 
     #[test]
