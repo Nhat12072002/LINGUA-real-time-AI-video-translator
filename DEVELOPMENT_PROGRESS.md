@@ -37,7 +37,7 @@ Version 0.3.0, December 2026. All phases of the plan are finished.
 - **The programs are not signed**, so Windows warns when somebody downloads them.
 - **Nonstop speech costs accuracy, most of all in *Fast*.** LINGUA cuts it into short lines so that nobody has to wait, and the recogniser hears less context then. *Balanced* and *Accurate* recognise such a line together with the one before it, which leaves 6.1 % wrong words in Vietnamese and in English instead of 8.1 % and 6.9 %. In *Fast* that would take too long.
 - **The quick packs see one line at a time.** In *Fast* and *Balanced* they also write the finished line of many pairs, such as English into Vietnamese, so a pronoun can be wrong there. *Accurate* gives every line to the large model, which reads the lines before.
-- **Music and noises can turn into words.** In quiet scenes of two films, the recogniser wrote short lines such as "Thank you" and "Yeah" that nobody says ([measurements](#two-films)).
+- **Music and noises can still turn into words**, but seldom. LINGUA leaves out lines in which nobody speaks, and 16 of 95 inventions got through ([measurements](ARCHITECTURE.md#lines-in-which-nobody-speaks)). In return, a single word that is shouted, laughed or covered by loud music can be lost.
 - **Speakers can be mixed up**, mostly in short lines and under loud music. The type of a voice is guessed from its pitch alone, so a man who shouts can get a woman's voice. Each speaker can be given another voice by hand.
 - **Names and numbers** are the most frequent mistakes of the local recognisers.
 - **15 of the 48 languages have no local voice**: Thai, Malay, Norwegian, Serbian, Hebrew, Persian, Urdu, Bengali, Tamil, Telugu, Filipino, Khmer, Lao, Burmese and Cantonese. Windows has voices for Thai, Malay, Norwegian, Hebrew, Tamil and Cantonese, and Azure and ElevenLabs list all 15 ([README](README.md#languages)).
@@ -56,7 +56,7 @@ Nothing of the plan is open. These steps would help most:
 3. Sign the programs.
 4. Choose a licence for the repository.
 5. Let native speakers read the interface, one language after the other.
-6. Reject words that the recogniser hears in music and noises, and recognise the type of a voice by more than its pitch.
+6. Recognise the type of a voice by more than its pitch.
 7. A streaming recogniser as good as Cohere Transcribe would make the final text as quick as the live text.
 
 ## Next concrete action

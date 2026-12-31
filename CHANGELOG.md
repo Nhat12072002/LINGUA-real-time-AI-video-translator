@@ -2,6 +2,12 @@
 
 What changed for people who use LINGUA. The version numbers follow [Semantic Versioning](https://semver.org).
 
+## 0.3.1
+
+### For films
+
+- Music and noises hardly turn into words any more. A small model that belongs to LINGUA listens to every line as a whole, and a line in which nobody speaks is left out. Before, the recogniser wrote things like "Yeah" and "Thank you" there.
+
 ## 0.3.0
 
 ### In your language

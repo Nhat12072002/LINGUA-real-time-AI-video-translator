@@ -16,7 +16,7 @@ This document describes how LINGUA is built and why. [DEVELOPMENT_PROGRESS.md](D
         ▼
  HeardQueue ── previews and finished lines, bounded, previews are given up first
         ▼
- recognition ── one line at a time ── text clean-up, language, speaker
+ recognition ── one line at a time ── is it speech, text clean-up, language, speaker
         ▼
  translation ── drafts of the open line with every new word (quick translator),
         │       then the finished line with dialogue context and glossary
@@ -173,6 +173,30 @@ When the user has not chosen the spoken language, LINGUA finds it out line by li
 - Recognisers do not tell the two kinds of Chinese apart, but the characters do. When the user has chosen the traditional kind, LINGUA turns the simplified characters of the local models into traditional ones.
 - Two models listen when a second installed one knows more languages (`lingua-local/src/recognition/opinion.rs`). The better one takes every line. When it is not sure about two whole lines in a row, the other one is loaded in the background, and nobody waits for it. It is asked for the language of the next doubtful line, which costs less than writing its text. When that is a language that the first model does not know, the second one writes the lines until it hears a language of the first one again. Cohere Transcribe hears Polish in Russian and is almost sure of it, so a guess of Polish counts only when it is surer than that.
 - When the recogniser is unsure about three long lines in a row, it probably does not know the language. Then the user is asked to choose it.
+
+## Lines in which nobody speaks
+
+A violin or a cheering crowd can pass the voice detector for a moment, and recognisers write words for nearly everything that they get, mostly short ones such as "Yeah" and "Thank you". So LINGUA asks two witnesses before it shows the words of a line (`is_invented` in `lingua-engine/src/text.rs`).
+
+- The voice detector judges 32 ms at a time. What counts here is the surest moment of the line.
+- The sound model (`lingua-local/src/sound.rs`) hears the whole line and names what is in it. It was trained with two million pieces of videos and knows 527 classes, among them speech, singing and music. It works beside the recogniser and needs about 15 ms for a line.
+- Both answers become log odds, which are added up. A line below -2 is left out. A text of more than 20 letters has to fall below -3.5, because inventions are seldom that long, while songs are, and singing sounds little like speech.
+- The model was trained with pieces of ten seconds. In half of all single words it heard no speech, until they got a second of silence before and behind them. Every line of less than three seconds gets it now.
+- How sure the recogniser is of its text does not count. It was measured and did not help.
+- The same holds for the preview of an open line. Only the live text of the streaming recogniser appears without this check, and it disappears again with the line.
+- When the sound model fails, every line counts as speech.
+
+This is what the rule does to the lines of the recommended recogniser in the *Balanced* mode:
+
+| Lines | Left out |
+| --- | ---: |
+| Invented in music, noises and films without dialogue | 79 of 95 |
+| Dialogue of four films, where the film has a subtitle | 0 of 139 |
+| Between those subtitles | 33 of 60 |
+| Songs | 14 of 44 |
+| Single words, clean or with film sound behind them (Speech Commands) | 21 of 757 |
+
+It also cleans up behind people who read aloud. In 3,500 sentences in 13 languages, once clean and once with film sound behind them (Common Voice and FLEURS), 422 of 12,600 lines fell below -2, most of them breaths and clicks. 153 of these had no words anyway, 207 had words that are not in the sentence, and at most 40 had one that is. What can still be lost is a single word that somebody shouts or laughs, or that loud music covers.
 
 ## Storage
 

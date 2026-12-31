@@ -380,7 +380,7 @@ An AI has written the translations of the interface, and no native speaker has c
 | The voice falls behind | Speech in one language can take longer than in another. Leave *Catch up* on, or choose a faster voice in the voice library. |
 | The subtitle window is on the wrong screen, or out of sight | *Settings › Subtitle appearance › Position* brings it back to the bottom of the screen that shows the LINGUA window. |
 | I cannot move the subtitle window | It is locked. `Ctrl+Shift+K` unlocks it. |
-| Music is recognised as speech | Lower *Voice sensitivity* in *Settings › Advanced*. |
+| Music is recognised as speech | LINGUA leaves out most lines in which nobody speaks. When too many remain, lower *Voice sensitivity* in *Settings › Advanced*. |
 | A shortcut does nothing | Another program uses the same keys. Choose others in *Settings › Keyboard shortcuts*. |
 | A program does not get quieter while LINGUA speaks | Its sound bypasses the volume mixer of Windows (exclusive mode, some HDMI receivers). |
 | "Windows protected your PC" | The program has no paid signature. **More info**, then **Run anyway**. |
@@ -405,7 +405,7 @@ flowchart LR
 
 1. **Capture.** Windows hands LINGUA the sound of all programs except LINGUA itself. A dubbed voice can therefore not return to the recogniser. A microphone would hear it from the speakers, so LINGUA does not listen to the microphone while it speaks.
 2. **Segmentation.** A neural voice detector separates speech from music and noise. Pauses decide where a line ends. When somebody speaks without a pause, a line ends at a short dip between two words.
-3. **Recognition.** Every line is turned into text. When recognition runs on this computer, a preview appears while the sentence is still being spoken.
+3. **Recognition.** Every line is turned into text. When recognition runs on this computer, a preview appears while the sentence is still being spoken. Recognisers also hear words in music, so a second small model listens to the whole line and leaves it out when nobody speaks in it.
 4. **Translation.** A translator that can use them also gets the last lines and your glossary, so that pronouns, names and tone stay consistent. OpenAI and compatible servers get the names of the speakers as well. The quick packs see one line at a time.
 5. **Output.** Subtitles appear at once. With dubbing, a voice is generated line by line and scheduled so that lines never overlap and never play long after the scene.
 

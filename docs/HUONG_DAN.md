@@ -186,7 +186,7 @@ Các phím này dùng được trong mọi chương trình. Bạn có thể đ�
 | Sai ngôn ngữ | Tự chọn ngôn ngữ đang nói thay vì *Tự động phát hiện* |
 | Cửa sổ phụ đề nằm ở màn hình khác, hoặc ra ngoài tầm nhìn | *Cài đặt › Kiểu phụ đề › Vị trí* đưa nó về cuối màn hình đang có cửa sổ LINGUA |
 | Không kéo được cửa sổ phụ đề | Cửa sổ đang khóa. Nhấn `Ctrl+Shift+K` |
-| Nhạc bị nhận nhầm thành lời nói | Giảm *Độ nhạy giọng nói* trong *Cài đặt › Nâng cao* |
+| Nhạc bị nhận nhầm thành lời nói | LINGUA tự bỏ phần lớn các dòng không có ai nói. Nếu vẫn còn nhiều, hãy giảm *Độ nhạy giọng nói* trong *Cài đặt › Nâng cao* |
 | Phím tắt không có tác dụng | Chương trình khác đang dùng phím đó. Chọn phím khác trong *Cài đặt › Phím tắt* |
 
 Bảng đầy đủ nằm trong phần [Troubleshooting](../README.md#troubleshooting) của README.
