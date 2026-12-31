@@ -575,6 +575,22 @@ async fn words_that_are_written_along_with_music_stay_unseen() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn words_wait_for_the_end_of_a_line_until_somebody_clearly_speaks() {
+    let dialogue = vec![vec![(200, " wear"), (700, " are you")]];
+    let (engine, fakes) = drafted(&[Speech(1_600), Gate, Silence(800)], dialogue, &["Where are you?"]);
+    // Enough for a finished line, and too little for words that could vanish again.
+    *fakes.script.speech.lock().unwrap() = [-2.0; 50].into();
+    engine.start().await.unwrap();
+    eventually("the sound model has listened to the open line", || fakes.script.speech.lock().unwrap().len() < 50)
+        .await;
+    fakes.sound.go_on();
+    eventually("a translated line", || done(&engine, 1)).await;
+    let shown: Vec<_> = fakes.recorder.segments().into_iter().map(|line| line.original_text).collect();
+    assert!(shown.iter().all(|text| text == "Where are you?"), "{shown:?}");
+    assert_eq!(live_text(&engine).samples, 0, "nobody has seen the words that were written along");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_next_words_appear_while_the_last_line_is_recognised() {
     let takes = [Speech(4_000), Silence(800), Speech(1_600), Gate, Silence(800)];
     let dialogue = vec![vec![(200, " eye have been"), (3_000, " looking")], vec![(300, " hear i"), (900, " am")]];

@@ -112,13 +112,18 @@ struct Sound {
 impl Sound {
     /// Whether nobody speaks, and the recogniser has only heard words in music or noise.
     fn lacks_speech(&self, text: &str, heard: &Heard) -> bool {
-        lacks_speech(self.impression, text, heard)
+        self.impression.is_some_and(|it| text::is_invented(text, it.speech + log_odds(heard.certainty)))
+    }
+
+    /// Whether somebody clearly speaks in a line that is not finished yet, so that its words may be shown.
+    fn speaks(&self, heard: &Heard) -> bool {
+        speaks(self.impression, heard)
     }
 }
 
-/// The same for what the sound model said about a line, if it has listened.
-fn lacks_speech(sound: Option<Impression>, text: &str, heard: &Heard) -> bool {
-    sound.is_some_and(|it| text::is_invented(text, it.speech + log_odds(heard.certainty)))
+/// The same for what the sound model said about a line. Without an answer, every line counts as speech.
+fn speaks(sound: Option<Impression>, heard: &Heard) -> bool {
+    sound.is_none_or(|it| text::is_spoken(it.speech + log_odds(heard.certainty)))
 }
 
 /// A line that the next one may go on from.
@@ -216,20 +221,18 @@ impl Desk {
         let stage = self.session.recognition();
         let is_beginning = |early: &&Early| early.heard.index == heard.index && early.chosen == stage.language;
         // Words for music or noise stay unseen. That somebody writes along counts all the same.
-        let is_spoken = |text: &str| !lacks_speech(*sound, &text::clean(text), &heard);
+        let is_spoken = speaks(*sound, &heard);
         // The careful text is better, as far as it goes.
         match self.early.iter().rfind(is_beginning) {
             Some(early) if early.heard.speech_end_ms >= heard.speech_end_ms => {}
-            Some(early) => {
+            Some(early) if is_spoken => {
                 let after_ms = early.heard.speech_end_ms - heard.start_ms;
                 let news = recognition.words.iter().skip_while(|w| w.start_ms < after_ms).map(|w| w.text.as_str());
                 let text = news.fold(early.recognition.text.clone(), |text, word| text::append(&text, word));
-                if is_spoken(&text) {
-                    self.show(&heard, &Recognition { text, ..recognition.clone() }, false, &settings);
-                }
+                self.show(&heard, &Recognition { text, ..recognition.clone() }, false, &settings);
             }
-            None if is_spoken(&recognition.text) => self.show(&heard, recognition, false, &settings),
-            None => {}
+            None if is_spoken => self.show(&heard, recognition, false, &settings),
+            _ => {}
         }
         self.latest = Some(heard);
     }
@@ -268,8 +271,7 @@ impl Desk {
         let Ok(recognition) = result else { return };
         let newer = self.latest.take_if(|words| words.index == heard.index);
         let is_old = newer.as_ref().is_some_and(|words| !settled || words.speech_end_ms > heard.speech_end_ms);
-        if settings.recognition.live_preview && !is_old && !sound.lacks_speech(&text::clean(&recognition.text), &heard)
-        {
+        if settings.recognition.live_preview && !is_old && sound.speaks(&heard) {
             self.show(&heard, &recognition, settled, &settings);
         }
         if settled {

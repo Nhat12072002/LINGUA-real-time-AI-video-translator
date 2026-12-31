@@ -257,17 +257,15 @@ impl Open {
         self.began_ms + token.at_ms
     }
 
-    /// Lets the sound model listen to the line so far, until it has heard somebody speak. `text` is what was
-    /// written for the line.
-    fn listen(&mut self, text: &str, judge: &Judge) {
+    /// Lets the sound model listen to the line so far, until it has clearly heard somebody speak.
+    fn listen(&mut self, judge: &Judge) {
         let is_due = self.judged == 0 || self.judged < LISTENS_TO && self.samples.len() >= self.judged + LISTEN_AGAIN;
         if self.speaks || !is_due || self.samples.is_empty() {
             return;
         }
         self.judged = self.samples.len();
         self.sound = judge(self.samples.as_slice().into());
-        let is_invented = |it: Impression| text::is_invented(&text::clean(text), it.speech + log_odds(self.certainty));
-        self.speaks = !self.sound.is_some_and(is_invented);
+        self.speaks = self.sound.is_none_or(|it| text::is_spoken(it.speech + log_odds(self.certainty)));
     }
 
     /// Another line begins with this much of the sound. Nobody has listened to it yet.
@@ -405,14 +403,15 @@ impl Lines {
 
     /// Shows the words of the open line, and says whether somebody speaks in it.
     fn show_open(&mut self, out: &mut Vec<Heard>) {
-        let written = self.live.writer.written();
+        let written = self.live.writer.written().len();
+        // It listens from the first word on, so a line without words costs nothing.
         if let (Some(open), Some(judge)) = (&mut self.open, &self.judge)
-            && let Some(tokens) = written.get(open.before..).filter(|tokens| !tokens.is_empty())
+            && written > open.before
         {
-            open.listen(&tokens.iter().map(|t| t.text.as_str()).collect::<String>(), judge);
+            open.listen(judge);
         }
         if let Some(open) = &self.open {
-            self.show(open, open.before..written.len(), out);
+            self.show(open, open.before..written, out);
         }
     }
 
